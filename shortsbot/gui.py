@@ -1552,6 +1552,8 @@ class App(ctk.CTk):
             self.ypp["views"][0].configure(text=f"▶ {num(y.get('shorts_views'), L, short=True)} / "
                                                 f"{num(10_000_000, L, short=True)} {self.tr('ypp_views90')}")
             self.ypp["views"][1].set(min(1.0, (y.get("shorts_views") or 0) / 10_000_000))
+        elif time.time() - (d.kv_get("analytics_off") or {}).get("at", 0) < 7 * 86400:
+            self.ypp["subs"][0].configure(text=self.tr("ypp_analytics_off"))
         else:
             self.ypp["subs"][0].configure(text=self.tr("ypp_waiting"))
         tz = self.ch.get("timezone")

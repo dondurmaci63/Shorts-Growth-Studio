@@ -18,6 +18,7 @@
 - 💰 **Partner Programı takibi**: panelde abone (1.000) ve 90 günlük Shorts izlenmesi (10 Mn) ilerleme çubukları. Raporlarda para kazanmaya uygunluk notları: özgün değer, reklamveren dostu içerik.
 - 🛡 **Güvenlik**: kapatılabilir küfür filtresi (9 dil), YouTube kuralları ve reklamveren uygunluğu kontrolü. Sorunlu metin yayından önce durduruluyor.
 - 📉 YouTube kotası korunuyor: aramalar önbellekli ve sınırlı, cevaplar ve yorumlar kota kontrolünden geçiyor.
+- 🛠 Gelen hata raporu (#2): Google Cloud projesinde YouTube Analytics API kapalıysa artık her yenilemede uzun hata yerine günde bir kez açması kolay, Türkçe bir uyarı ve tek tık açma bağlantısı çıkıyor. Panelde de ne yapman gerektiği yazıyor.
 
 ## 1.1.0
 - 🛟 Gemini "503 / aşırı yoğunluk" hatası çözüldü: bot önce birkaç kez bekleyip yeniden deniyor, olmazsa otomatik olarak başka bir Gemini modeline geçiyor. O da olmazsa 20 dakika sonra işi kendisi tekrar deniyor (en fazla 3 kez). Bu geçici hatalar artık hata raporuna da düşmüyor.

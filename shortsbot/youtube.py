@@ -23,6 +23,31 @@ class YouTubeError(RuntimeError):
     pass
 
 
+ANALYTICS_LIBRARY = "https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com"
+
+
+class AnalyticsDisabled(YouTubeError):
+    """The YouTube Analytics API is not enabled in the user's Google Cloud project."""
+
+    def __init__(self, url: str = ANALYTICS_LIBRARY):
+        super().__init__("YouTube Analytics API is not enabled: " + url)
+        self.url = url
+
+
+def _analytics_call(request):
+    """Run an Analytics request; turn 'API not enabled' into AnalyticsDisabled with the enable link."""
+    from googleapiclient.errors import HttpError
+    try:
+        return request.execute()
+    except HttpError as e:
+        text = str(e)
+        if "accessNotConfigured" in text or "has not been used in project" in text or "it is disabled" in text:
+            m = re.search(r"https://console\.developers\.google\.com/apis/api/youtubeanalytics"
+                          r"\.googleapis\.com/overview\?project=\d+", text)
+            raise AnalyticsDisabled(m.group(0) if m else ANALYTICS_LIBRARY) from None
+        raise
+
+
 def _backoff(retries: int, err: Exception) -> int:
     retries += 1
     if retries > 5:
@@ -150,8 +175,8 @@ class YouTube:
         start = (dt.date.today() - dt.timedelta(days=days)).isoformat()
         end = dt.date.today().isoformat()
         yta = self._yta()
-        total = yta.reports().query(ids="channel==MINE", startDate=start, endDate=end,
-                                    metrics="views").execute()
+        total = _analytics_call(yta.reports().query(ids="channel==MINE", startDate=start, endDate=end,
+                                                    metrics="views"))
         all_views = int(((total.get("rows") or [[0]])[0] or [0])[0])
         shorts = None
         try:
@@ -265,7 +290,8 @@ class YouTube:
                 filters="video==" + ",".join(chunk),
                 sort="-views",
                 maxResults=200,
-            ).execute()
+            )
+            res = _analytics_call(res)
             cols = [h["name"] for h in res.get("columnHeaders", [])]
             for row in res.get("rows", []) or []:
                 d = dict(zip(cols, row))

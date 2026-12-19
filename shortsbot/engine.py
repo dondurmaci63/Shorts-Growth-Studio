@@ -16,7 +16,7 @@ from .i18n import pct
 from .i18n import t
 from .llm import LLM, LLMBusy
 from .mpt import MoneyPrinter
-from .youtube import YouTube, YouTubeError
+from .youtube import AnalyticsDisabled, YouTube, YouTubeError
 
 log = logging.getLogger("shortsbot")
 
@@ -553,12 +553,15 @@ class Engine:
         quota.spend(units=2 + (len(ids) + 49) // 50)
         if ids:
             stats = yt.video_stats(ids)
-            try:
-                first = min(r["uploaded_at"] for r in rows)
-                extra = yt.analytics_per_video(ids, dt.date.fromtimestamp(first))
-            except Exception as e:
-                log.warning("Analytics API: %s", e)
-                extra = {}
+            extra = {}
+            if self._analytics_ok(d):
+                try:
+                    first = min(r["uploaded_at"] for r in rows)
+                    extra = yt.analytics_per_video(ids, dt.date.fromtimestamp(first))
+                except AnalyticsDisabled as e:
+                    self._analytics_disabled(ch, d, e)
+                except Exception as e:
+                    log.warning("Analytics API: %s", e)
             now = time.time()
             d.executemany(
                 "INSERT INTO stats(youtube_id,taken_at,views,likes,comments,avg_view_duration,"
@@ -591,15 +594,35 @@ class Engine:
     def _refresh_ypp(self, d, yt) -> None:
         """Partner Program progress (subscribers + Shorts views in 90 days), once a day."""
         old = d.kv_get("ypp") or {}
-        if time.time() - old.get("at", 0) < 20 * 3600:
+        if time.time() - old.get("at", 0) < 20 * 3600 or not self._analytics_ok(d):
             return
         try:
             views = yt.shorts_views(90)
             info = d.kv_get("channel") or {}
             d.kv_set("ypp", {"at": time.time(), "subs": info.get("subscribers"),
                              "shorts_views": views["shorts"], "all_views": views["all"]})
+        except AnalyticsDisabled as e:
+            self._analytics_disabled(None, d, e)
         except Exception as e:
             log.info("YPP progress not available: %s", e)
+
+    @staticmethod
+    def _analytics_ok(d) -> bool:
+        """False for 6 hours after Google said the Analytics API is not enabled (no log spam)."""
+        off = d.kv_get("analytics_off") or {}
+        return time.time() - off.get("at", 0) > 6 * 3600
+
+    def _analytics_disabled(self, ch: dict | None, d, e: AnalyticsDisabled) -> None:
+        """Tell the user once a day how to turn the API on. It's a setup step, not an app error."""
+        off = d.kv_get("analytics_off") or {}
+        warned = off.get("warned", 0)
+        msg = t("warn_analytics_off", self.lang).format(url=e.url)
+        if time.time() - warned > 24 * 3600:
+            log.warning(msg)
+            warned = time.time()
+        else:
+            log.info(msg)
+        d.kv_set("analytics_off", {"at": time.time(), "warned": warned, "url": e.url})
 
     def _auto_replies(self, ch: dict, d, yt) -> None:
         """Answer new viewer comments as the host. Toxic ones are skipped, never answered."""
