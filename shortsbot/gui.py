@@ -83,6 +83,7 @@ class App(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(300, self._poll)
         self.after(1500, self._first_run_hint)
+        self.after(1200, self._whats_new)
         if self.cfg["update"].get("check_on_start", True):
             self.after(4000, lambda: self._check_update(silent=True))
 
@@ -106,6 +107,8 @@ class App(ctk.CTk):
         head.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(head, text="▶ Shorts Growth Studio", text_color=ACCENT,
                      font=ctk.CTkFont(size=20, weight="bold")).grid(row=0, column=0, padx=16, pady=10)
+        ctk.CTkLabel(head, text=f"v{__version__}", text_color=MUTED,
+                     font=ctk.CTkFont(size=12)).grid(row=1, column=0, sticky="w", padx=44, pady=(0, 6))
         mid = ctk.CTkFrame(head, fg_color="transparent")
         mid.grid(row=0, column=1, sticky="ew", padx=10)
         mid.grid_columnconfigure(0, weight=1)
@@ -228,8 +231,11 @@ class App(ctk.CTk):
 
     # ---------------------------------------------------------------- videos
     def _build_videos(self, tab):
-        ctk.CTkLabel(tab, text="Tüm videolar (çift tıkla: YouTube'da aç)", text_color=MUTED).pack(
-            anchor="w", padx=6)
+        top = ctk.CTkFrame(tab, fg_color="transparent")
+        top.pack(fill="x", padx=6)
+        ctk.CTkLabel(top, text="Tüm videolar (çift tıkla: YouTube'da aç)", text_color=MUTED).pack(side="left")
+        ctk.CTkButton(top, text="📂  Videolar klasörünü aç", width=180, fg_color="#444",
+                      command=lambda: self._open_folder(config.OUTPUT_DIR)).pack(side="right")
         self.videos_tree = self._tree(tab, [
             ("date", "Tarih", 120), ("title", "Başlık", 360), ("topic", "Konu", 220),
             ("status", "Durum", 90), ("views", "İzlenme", 80), ("likes", "Beğeni", 70),
@@ -637,6 +643,31 @@ class App(ctk.CTk):
         vid = sel[0].split(":")[-1]
         if len(vid) == 11:
             webbrowser.open(f"https://www.youtube.com/shorts/{vid}")
+
+    def _whats_new(self):
+        """Show the changelog once after the app was updated to a new version."""
+        seen = db.kv_get("seen_version")
+        db.kv_set("seen_version", __version__)
+        if seen == __version__:
+            return
+        if not seen and not config.installed_version():
+            return  # fresh install, nothing to announce
+        path = config.APP_DIR / "CHANGELOG.md"
+        if not path.exists():
+            return
+        text = path.read_text(encoding="utf-8")
+        section = text.split("\n## ")[1] if "\n## " in text else text
+        win = ctk.CTkToplevel(self)
+        win.title("Yenilikler")
+        win.geometry("520x360")
+        win.transient(self)
+        ctk.CTkLabel(win, text=f"🎉 Güncellendi: v{__version__}",
+                     font=ctk.CTkFont(size=18, weight="bold"), text_color=ACCENT).pack(pady=(16, 6))
+        box = ctk.CTkTextbox(win, wrap="word", font=ctk.CTkFont(size=13))
+        box.pack(fill="both", expand=True, padx=16, pady=8)
+        box.insert("1.0", "\n".join(section.splitlines()[1:]).strip())
+        box.configure(state="disabled")
+        ctk.CTkButton(win, text="Tamam", fg_color=ACCENT, command=win.destroy).pack(pady=(0, 16))
 
     def _first_run_hint(self):
         missing = []
