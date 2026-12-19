@@ -29,7 +29,7 @@ if errorlevel 1 goto fail
 
 echo.
 echo [2/4] Video motoru (MoneyPrinterTurbo) indiriliyor...
-set MPT_SHA=0cf43870f54b0b67e5e1b78c9e374ec0861bb641
+set /p MPT_SHA=<mpt_version.txt
 if not exist MoneyPrinterTurbo\main.py (
   powershell -NoProfile -Command "Invoke-WebRequest https://github.com/harry0703/MoneyPrinterTurbo/archive/%MPT_SHA%.zip -OutFile mpt.zip"
   if errorlevel 1 goto fail

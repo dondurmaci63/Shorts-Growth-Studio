@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -15,15 +17,26 @@ def app_dir() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def user_dir() -> Path:
+    """Settings, keys and collected data live outside the app folder,
+    so updating or reinstalling the app never touches them."""
+    if sys.platform == "win32" and os.environ.get("APPDATA"):
+        return Path(os.environ["APPDATA"]) / "ShortsGrowthStudio"
+    return Path.home() / ".shortsgrowthstudio"
+
+
 APP_DIR = app_dir()
-DATA_DIR = APP_DIR / "data"
+USER_DIR = Path(os.environ.get("SHORTSBOT_HOME") or user_dir())
+DATA_DIR = USER_DIR / "data"
 OUTPUT_DIR = DATA_DIR / "videos"
 REPORT_DIR = DATA_DIR / "reports"
-CONFIG_PATH = APP_DIR / "config.json"
-CLIENT_SECRET_PATH = APP_DIR / "client_secret.json"
+BACKUP_DIR = USER_DIR / "backups"
+CONFIG_PATH = USER_DIR / "config.json"
+CLIENT_SECRET_PATH = USER_DIR / "client_secret.json"
 TOKEN_PATH = DATA_DIR / "token.json"
 DB_PATH = DATA_DIR / "shortsbot.db"
 LOG_PATH = DATA_DIR / "app.log"
+VERSION_PATH = APP_DIR / "VERSION"
 
 DEFAULTS: dict = {
     "channel": {
@@ -74,6 +87,12 @@ DEFAULTS: dict = {
         "contains_synthetic_media": True,
         "trend_queries": ["did you know facts", "science facts", "history facts", "space facts"],
     },
+    "update": {
+        "repo": "dondurmaci63/youtube-autovideo",
+        "branch": "desktop-app",
+        "github_token": "",
+        "check_on_start": True,
+    },
     "schedule": {
         "enabled": True,
         "upload_times": ["09:00", "15:00", "21:00"],
@@ -95,8 +114,39 @@ def _merge(base: dict, override: dict) -> dict:
 
 
 def ensure_dirs() -> None:
-    for d in (DATA_DIR, OUTPUT_DIR, REPORT_DIR):
+    for d in (USER_DIR, DATA_DIR, OUTPUT_DIR, REPORT_DIR, BACKUP_DIR):
         d.mkdir(parents=True, exist_ok=True)
+    _migrate_old_layout()
+
+
+def _migrate_old_layout() -> None:
+    """Move files from the app folder (older versions) into the user folder."""
+    for name, dest in (("config.json", CONFIG_PATH), ("client_secret.json", CLIENT_SECRET_PATH)):
+        src = APP_DIR / name
+        if src.exists() and not dest.exists() and APP_DIR != USER_DIR:
+            shutil.move(str(src), str(dest))
+    old_data = APP_DIR / "data"
+    if old_data.is_dir() and not DB_PATH.exists() and APP_DIR != USER_DIR:
+        for item in old_data.iterdir():
+            target = DATA_DIR / item.name
+            if not target.exists():
+                shutil.move(str(item), str(target))
+
+
+def find_client_secret() -> Path:
+    """client_secret.json may also be dropped into the app folder; adopt it."""
+    if not CLIENT_SECRET_PATH.exists():
+        for candidate in APP_DIR.glob("client_secret*.json"):
+            shutil.copy2(candidate, CLIENT_SECRET_PATH)
+            break
+    return CLIENT_SECRET_PATH
+
+
+def installed_version() -> dict:
+    try:
+        return json.loads(VERSION_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def load() -> dict:

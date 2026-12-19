@@ -5,15 +5,16 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import queue
+import sys
 import threading
 import time
 import tkinter as tk
 import webbrowser
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 import customtkinter as ctk
 
-from . import __version__, config, db, youtube
+from . import __version__, config, db, updater, youtube
 from .engine import Engine
 
 log = logging.getLogger("shortsbot")
@@ -82,6 +83,8 @@ class App(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(300, self._poll)
         self.after(1500, self._first_run_hint)
+        if self.cfg["update"].get("check_on_start", True):
+            self.after(4000, lambda: self._check_update(silent=True))
 
     # ================================================================ layout
     def _style_tables(self):
@@ -115,7 +118,10 @@ class App(ctk.CTk):
                                        progress_color=ACCENT, font=ctk.CTkFont(size=13, weight="bold"))
         if self.cfg["schedule"].get("enabled", True):
             self.autopilot.select()
-        self.autopilot.grid(row=0, column=2, padx=16)
+        self.autopilot.grid(row=0, column=3, padx=16)
+        self.update_btn = ctk.CTkButton(head, text="⬆  Güncelleme var", fg_color="#2E7D32",
+                                        hover_color="#1B5E20", command=self._do_update)
+        self.update_info: dict | None = None
 
         # ---- tabs
         self.tabs = ctk.CTkTabview(self, segmented_button_selected_color=ACCENT,
@@ -359,6 +365,11 @@ class App(ctk.CTk):
         self.yt_state = ctk.CTkLabel(sf, text="", anchor="w")
         self.yt_state.grid(row=r, column=1, sticky="w", padx=8)
         r += 1
+        ctk.CTkButton(sf, text="📄  client_secret.json seç", height=34, fg_color="#444",
+                      command=self._pick_client_secret).grid(row=r, column=0, sticky="w", padx=8, pady=4)
+        self.secret_state = ctk.CTkLabel(sf, text="", anchor="w", text_color=MUTED)
+        self.secret_state.grid(row=r, column=1, sticky="w", padx=8)
+        r += 1
 
         section("2. Yapay zeka")
         field("llm.provider", "Sağlayıcı", c["llm"]["provider"], kind="option",
@@ -410,6 +421,28 @@ class App(ctk.CTk):
         field("moneyprinter.pexels_api_key", "Pexels API anahtarı (varsa)", c["moneyprinter"]["pexels_api_key"],
               secret=True, hint="isteğe bağlı")
 
+        section("7. Güncelleme ve verilerin")
+        v = config.installed_version()
+        self.version_lbl = ctk.CTkLabel(
+            sf, anchor="w", text=f"Kurulu sürüm: {v.get('sha', '')[:7] or 'bilinmiyor'}"
+                                 f"{'  (' + v['date'][:10] + ')' if v.get('date') else ''}")
+        self.version_lbl.grid(row=r, column=0, columnspan=2, sticky="w", padx=8)
+        r += 1
+        ub = ctk.CTkFrame(sf, fg_color="transparent")
+        ub.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=4)
+        ctk.CTkButton(ub, text="🔍  Güncellemeleri kontrol et", command=self._check_update).pack(
+            side="left", padx=(0, 8))
+        ctk.CTkButton(ub, text="📂  Veri klasörünü aç", fg_color="#444",
+                      command=lambda: self._open_folder(config.USER_DIR)).pack(side="left")
+        r += 1
+        ctk.CTkLabel(sf, anchor="w", text_color=MUTED, wraplength=900, justify="left", text=(
+            f"Ayarların, anahtarların, YouTube girişin ve toplanan tüm veriler şu klasörde durur: "
+            f"{config.USER_DIR}\nGüncelleme bu klasöre hiç dokunmaz ve her güncellemeden önce "
+            f"veritabanının yedeğini alır.")).grid(row=r, column=0, columnspan=3, sticky="w", padx=8)
+        r += 1
+        field("update.github_token", "GitHub token (sadece repo gizliyse)",
+              c["update"]["github_token"], secret=True, hint="salt okunur token yeterli")
+
         btns = ctk.CTkFrame(sf, fg_color="transparent")
         btns.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=16)
         ctk.CTkButton(btns, text="💾  Kaydet", height=40, fg_color=ACCENT, command=self._save_settings
@@ -458,6 +491,87 @@ class App(ctk.CTk):
         if not quiet:
             messagebox.showinfo("Kaydedildi", "Ayarlar kaydedildi.")
         self._mark_dirty()
+
+    def _pick_client_secret(self):
+        path = filedialog.askopenfilename(title="client_secret.json seç",
+                                          filetypes=[("JSON", "*.json")])
+        if not path:
+            return
+        import json as _json
+        import shutil as _shutil
+        try:
+            data = _json.loads(open(path, encoding="utf-8").read())
+            if "installed" not in data:
+                raise ValueError
+        except Exception:
+            messagebox.showerror("Yanlış dosya", "Bu dosya bir 'Desktop app' OAuth istemcisi değil. "
+                                 "Google Cloud'da Desktop app türünde istemci oluşturup JSON'unu indir.")
+            return
+        _shutil.copy2(path, config.CLIENT_SECRET_PATH)
+        messagebox.showinfo("Tamam", "client_secret.json kaydedildi. Şimdi 'YouTube'a Bağlan'a bas.")
+        self._mark_dirty()
+
+    @staticmethod
+    def _open_folder(path):
+        import os as _os
+        import subprocess as _sp
+        if sys.platform == "win32":
+            _os.startfile(str(path))
+        else:
+            _sp.Popen(["xdg-open", str(path)])
+
+    def _check_update(self, silent=False):
+        def work():
+            try:
+                info = updater.check(self.cfg)
+            except Exception as e:
+                if not silent:
+                    err = str(e)
+                    self.after(0, lambda: messagebox.showerror("Güncelleme", err))
+                return
+            self.update_info = info if info["available"] else None
+            def show():
+                if info["available"]:
+                    self.update_btn.grid(row=0, column=2, padx=(0, 8))
+                    if not silent:
+                        self._do_update()
+                else:
+                    self.update_btn.grid_forget()
+                    if not silent:
+                        messagebox.showinfo("Güncelleme", "Uygulama güncel 👍")
+            self.after(0, show)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _do_update(self):
+        info = self.update_info
+        if not info:
+            return
+        if self.engine.busy:
+            messagebox.showwarning("Bekle", "Şu an bir iş çalışıyor. Bitince tekrar dene.")
+            return
+        if not messagebox.askyesno(
+                "Güncelleme var",
+                f"Yeni sürüm: {info['message']}\n({info['date'][:10]})\n\n"
+                "Uygulama kapanıp güncellenecek ve kendiliğinden yeniden açılacak. "
+                "Ayarların ve verilerin korunur. Devam edilsin mi?"):
+            return
+        self.status_lbl.configure(text="⏳ Güncelleme indiriliyor...")
+
+        def work():
+            try:
+                updater.backup_database()
+                src = updater.download(self.cfg, info["latest_sha"])
+                updater.launch_helper(self.cfg, src, info)
+            except Exception as e:
+                err = str(e)
+                self.after(0, lambda: messagebox.showerror("Güncelleme başarısız", err))
+                return
+            self.after(0, self._close_for_update)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _close_for_update(self):
+        self.engine.stop()
+        self.destroy()
 
     def _connect_youtube(self):
         def work():
@@ -580,6 +694,8 @@ class App(ctk.CTk):
         ch = db.kv_get("channel")
         self.yt_state.configure(text=(f"✓ Bağlı: {ch['title']}" if ch and youtube.is_connected()
                                       else "Bağlı değil"))
+        self.secret_state.configure(text="✓ client_secret.json hazır" if config.find_client_secret().exists()
+                                    else "Önce Google Cloud'dan indirdiğin client_secret.json dosyasını seç")
 
     def _latest_stats(self) -> dict[str, dict]:
         rows = db.query(

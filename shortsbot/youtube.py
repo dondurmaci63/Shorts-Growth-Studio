@@ -42,11 +42,12 @@ def _credentials(interactive: bool = False):
     if not creds or not creds.valid:
         if not interactive:
             raise YouTubeError("Not connected to YouTube. Click 'Connect YouTube'.")
-        if not config.CLIENT_SECRET_PATH.exists():
+        secret = config.find_client_secret()
+        if not secret.exists():
             raise YouTubeError(
-                f"client_secret.json not found in {config.APP_DIR}. "
-                "Download it from Google Cloud Console (OAuth client, Desktop app).")
-        flow = InstalledAppFlow.from_client_secrets_file(str(config.CLIENT_SECRET_PATH), SCOPES)
+                "client_secret.json not found. In Settings click 'client_secret.json seç' "
+                "and pick the file you downloaded from Google Cloud Console.")
+        flow = InstalledAppFlow.from_client_secrets_file(str(secret), SCOPES)
         creds = flow.run_local_server(port=0, prompt="consent")
         config.TOKEN_PATH.write_text(creds.to_json(), encoding="utf-8")
     return creds
