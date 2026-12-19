@@ -46,13 +46,12 @@ Her şey tek ekranda: **Panel** sekmesinde aboneler, son 7 günün izlenmesi, iz
    - User type: **External**. Uygulama adını ve e-postanı gir.
    - **Audience / Test users** kısmına kanalının Google hesabını ekle.
    - Sonra **Publish app** de. Böylece girişin 7 günde bir düşmez. Kendi kullanımın için Google incelemesi gerekmez, sadece girişte bir "doğrulanmamış uygulama" uyarısı görürsün: **Advanced → Go to ...** ile devam et.
-4. **Credentials → Create credentials → OAuth client ID → Desktop app** seç ve JSON dosyasını indir.
-5. İndirdiğin dosyayı uygulama klasörüne **`client_secret.json`** adıyla koy.
+4. **Credentials → Create credentials → OAuth client ID → Desktop app** seç ve JSON dosyasını indir. (Dosyayı uygulamada seçeceksin, bir yere taşıman gerekmiyor.)
 
 ### 6. Uygulamayı aç ve ayarla
 Masaüstündeki simgeye tıkla, **Ayarlar** sekmesine geç:
 1. **Gemini API anahtarı** ve **Pixabay API anahtarı** alanlarını doldur, **Kaydet**'e bas.
-2. **YouTube'a Bağlan**'a bas. Tarayıcıda kanal hesabını seç ve izin ver.
+2. **client_secret.json seç**'e basıp Google Cloud'dan indirdiğin JSON dosyasını seç. Ardından **YouTube'a Bağlan**'a bas. Tarayıcıda kanal hesabını seç ve izin ver.
 3. **Bağlantıları test et**'e bas. Bütün satırlarda ✓ görmelisin.
 
 ### 7. İlk test
@@ -81,8 +80,18 @@ Masaüstündeki simgeye tıkla, **Ayarlar** sekmesine geç:
 - **Para kazanma (monetization) için dikkat:** YouTube, tekrar eden ve düşük emekli içeriği para kazanmaya kabul etmeyebilir. Uygulama her videoyu özgün yazdırır ve yapay içerik beyanını (`containsSyntheticMedia`) otomatik işaretler. Yine de ara ara videolara göz at.
 - **Pencere olmadan çalıştırma:** `python cli.py run` (diğer komutlar: `produce`, `trends`, `stats`, `report`, `auth`).
 
-## Dosyalar
-- `config.json`: ayarlar (anahtarlar dahil, kimseyle paylaşma)
-- `data/shortsbot.db`: videolar, istatistikler, yorumlar, trendler, raporlar
+## Güncelleme
+Yeni sürüm çıktığında uygulamanın üst kısmında yeşil bir **⬆ Güncelleme var** butonu belirir. Butona bas. Uygulama yeni sürümü indirir, kapanır, kendini günceller ve yeniden açılır. Elle kontrol etmek için Ayarlar → **Güncellemeleri kontrol et** butonunu kullan.
+
+Güncelleme ayarlarına, anahtarlarına, YouTube girişine ve toplanan verilere dokunmaz. Bunlar uygulama klasöründen ayrı bir yerde durur ve her güncellemeden önce veritabanının yedeği alınır. Gerekirse video motoru (MoneyPrinterTurbo) da kendi ayarları korunarak güncellenir.
+
+## Verilerin nerede?
+Hepsi `%APPDATA%\ShortsGrowthStudio` klasöründe (Ayarlar → **Veri klasörünü aç**):
+- `config.json`: ayarlar ve anahtarlar (kimseyle paylaşma)
+- `client_secret.json` ve `data/token.json`: YouTube izni ve girişi
+- `data/shortsbot.db`: videolar, istatistikler, yorumlar, trendler, raporlar ve öğrenilen strateji
 - `data/videos/`: üretilen videolar
-- `data/app.log`: kayıtlar
+- `backups/`: güncellemeden önce alınan veritabanı yedekleri (son 10)
+- `data/app.log`, `update.log`: kayıtlar
+
+Uygulamayı silip yeniden kursan bile bu klasör durduğu sürece hiçbir şey kaybolmaz.

@@ -647,6 +647,8 @@ class App(ctk.CTk):
         if not (m.get("pixabay_api_key") or m.get("pexels_api_key")):
             missing.append("• Ücretsiz Pixabay API anahtarını gir")
         if not youtube.is_connected():
+            if not config.find_client_secret().exists():
+                missing.append("• client_secret.json dosyasını seç")
             missing.append("• YouTube'a bağlan")
         if missing:
             self.tabs.set("Ayarlar")
