@@ -1,0 +1,287 @@
+"""YouTube Data API v3 + YouTube Analytics API."""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import re
+import time
+from pathlib import Path
+
+from . import config
+
+log = logging.getLogger("shortsbot")
+
+SCOPES = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.force-ssl",
+    "https://www.googleapis.com/auth/yt-analytics.readonly",
+]
+
+
+class YouTubeError(RuntimeError):
+    pass
+
+
+def _credentials(interactive: bool = False):
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+    from google_auth_oauthlib.flow import InstalledAppFlow
+
+    creds = None
+    if config.TOKEN_PATH.exists():
+        creds = Credentials.from_authorized_user_file(str(config.TOKEN_PATH), SCOPES)
+        if not set(SCOPES).issubset(set(creds.scopes or [])):
+            creds = None  # old token with fewer permissions: sign in again
+    if creds and creds.expired and creds.refresh_token:
+        try:
+            creds.refresh(Request())
+            config.TOKEN_PATH.write_text(creds.to_json(), encoding="utf-8")
+        except Exception:
+            creds = None
+    if not creds or not creds.valid:
+        if not interactive:
+            raise YouTubeError("Not connected to YouTube. Click 'Connect YouTube'.")
+        if not config.CLIENT_SECRET_PATH.exists():
+            raise YouTubeError(
+                f"client_secret.json not found in {config.APP_DIR}. "
+                "Download it from Google Cloud Console (OAuth client, Desktop app).")
+        flow = InstalledAppFlow.from_client_secrets_file(str(config.CLIENT_SECRET_PATH), SCOPES)
+        creds = flow.run_local_server(port=0, prompt="consent")
+        config.TOKEN_PATH.write_text(creds.to_json(), encoding="utf-8")
+    return creds
+
+
+def is_connected() -> bool:
+    try:
+        _credentials()
+        return True
+    except Exception:
+        return False
+
+
+def connect() -> dict:
+    _credentials(interactive=True)
+    return channel_info()
+
+
+def _yt():
+    from googleapiclient.discovery import build
+    return build("youtube", "v3", credentials=_credentials(), cache_discovery=False)
+
+
+def _yta():
+    from googleapiclient.discovery import build
+    return build("youtubeAnalytics", "v2", credentials=_credentials(), cache_discovery=False)
+
+
+def channel_info() -> dict:
+    res = _yt().channels().list(part="snippet,statistics", mine=True).execute()
+    items = res.get("items") or []
+    if not items:
+        raise YouTubeError("This Google account has no YouTube channel.")
+    c = items[0]
+    s = c.get("statistics", {})
+    return {
+        "id": c["id"],
+        "title": c["snippet"]["title"],
+        "subscribers": int(s.get("subscriberCount", 0)),
+        "views": int(s.get("viewCount", 0)),
+        "videos": int(s.get("videoCount", 0)),
+    }
+
+
+# ------------------------------------------------------------------ upload
+def upload(video_path: Path, title: str, description: str, tags: list[str], ycfg: dict,
+           on_progress=None) -> str:
+    from googleapiclient.errors import HttpError
+    from googleapiclient.http import MediaFileUpload
+
+    body = {
+        "snippet": {
+            "title": title,
+            "description": description,
+            "tags": tags,
+            "categoryId": str(ycfg.get("category_id", "27")),
+            "defaultLanguage": "en",
+            "defaultAudioLanguage": "en",
+        },
+        "status": {
+            "privacyStatus": ycfg.get("privacy_status", "public"),
+            "selfDeclaredMadeForKids": bool(ycfg.get("made_for_kids", False)),
+            "containsSyntheticMedia": bool(ycfg.get("contains_synthetic_media", True)),
+        },
+    }
+    media = MediaFileUpload(str(video_path), mimetype="video/mp4",
+                            chunksize=8 * 1024 * 1024, resumable=True)
+    request = _yt().videos().insert(part="snippet,status", body=body, media_body=media)
+    response, retries = None, 0
+    while response is None:
+        try:
+            status, response = request.next_chunk()
+            if status and on_progress:
+                on_progress(int(status.progress() * 100))
+        except HttpError as e:
+            if e.resp.status < 500:
+                raise YouTubeError(f"YouTube refused the upload: {_reason(e)}") from e
+            retries = _backoff(retries, e)
+        except (ConnectionError, TimeoutError, OSError) as e:
+            retries = _backoff(retries, e)
+    return response["id"]
+
+
+def _backoff(retries: int, err: Exception) -> int:
+    retries += 1
+    if retries > 5:
+        raise YouTubeError(f"Upload failed after retries: {err}")
+    wait = 2 ** retries
+    log.warning("Upload hiccup (%s), retrying in %ss", err, wait)
+    time.sleep(wait)
+    return retries
+
+
+def _reason(e) -> str:
+    try:
+        import json
+        data = json.loads(e.content.decode())
+        return data["error"]["errors"][0].get("reason") or data["error"]["message"]
+    except Exception:
+        return str(e)
+
+
+# --------------------------------------------------------------- my stats
+def video_stats(video_ids: list[str]) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    yt = _yt()
+    for i in range(0, len(video_ids), 50):
+        chunk = video_ids[i:i + 50]
+        res = yt.videos().list(part="statistics,status", id=",".join(chunk)).execute()
+        for item in res.get("items", []):
+            s = item.get("statistics", {})
+            out[item["id"]] = {
+                "views": int(s.get("viewCount", 0)),
+                "likes": int(s.get("likeCount", 0)),
+                "comments": int(s.get("commentCount", 0)),
+                "privacy": item.get("status", {}).get("privacyStatus"),
+            }
+    return out
+
+
+def analytics_per_video(video_ids: list[str], since: dt.date) -> dict[str, dict]:
+    """Watch time metrics from the YouTube Analytics API (may lag ~2 days)."""
+    if not video_ids:
+        return {}
+    out: dict[str, dict] = {}
+    yta = _yta()
+    for i in range(0, len(video_ids), 200):
+        chunk = video_ids[i:i + 200]
+        res = yta.reports().query(
+            ids="channel==MINE",
+            startDate=since.isoformat(),
+            endDate=dt.date.today().isoformat(),
+            metrics="views,averageViewDuration,averageViewPercentage,subscribersGained",
+            dimensions="video",
+            filters="video==" + ",".join(chunk),
+            sort="-views",
+            maxResults=200,
+        ).execute()
+        cols = [h["name"] for h in res.get("columnHeaders", [])]
+        for row in res.get("rows", []) or []:
+            d = dict(zip(cols, row))
+            out[d["video"]] = {
+                "avg_view_duration": float(d.get("averageViewDuration", 0)),
+                "avg_view_pct": float(d.get("averageViewPercentage", 0)),
+                "subs_gained": int(d.get("subscribersGained", 0)),
+            }
+    return out
+
+
+def comments(video_id: str, max_results: int = 50) -> list[dict]:
+    from googleapiclient.errors import HttpError
+    try:
+        res = _yt().commentThreads().list(
+            part="snippet", videoId=video_id, maxResults=max_results,
+            order="relevance", textFormat="plainText").execute()
+    except HttpError as e:
+        if e.resp.status in (403, 404):  # comments disabled / video gone
+            return []
+        raise
+    out = []
+    for item in res.get("items", []):
+        top = item["snippet"]["topLevelComment"]
+        s = top["snippet"]
+        out.append({
+            "comment_id": top["id"],
+            "author": s.get("authorDisplayName", ""),
+            "text": s.get("textDisplay", "")[:1000],
+            "likes": int(s.get("likeCount", 0)),
+            "published_at": s.get("publishedAt", ""),
+        })
+    return out
+
+
+# ----------------------------------------------------------------- trends
+def _parse_dt(s: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def _iso_seconds(d: str) -> int:
+    m = re.match(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", d or "")
+    if not m:
+        return 0
+    h, mi, s = (int(x or 0) for x in m.groups())
+    return h * 3600 + mi * 60 + s
+
+
+def trending_shorts(queries: list[str], region: str, hours: int = 72,
+                    per_query: int = 25) -> list[dict]:
+    """Find fast-growing recent Shorts. Costs ~100 quota units per query."""
+    yt = _yt()
+    now = dt.datetime.now(dt.timezone.utc)
+    since = (now - dt.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    found: dict[str, str] = {}
+    for q in queries:
+        res = yt.search().list(
+            part="id", q=q + " #shorts", type="video", videoDuration="short",
+            order="viewCount", publishedAfter=since, regionCode=region,
+            relevanceLanguage="en", maxResults=per_query).execute()
+        for item in res.get("items", []):
+            vid = item.get("id", {}).get("videoId")
+            if vid and vid not in found:
+                found[vid] = q
+    # Also YouTube's own "most popular" chart (1 unit) for broad signals.
+    try:
+        res = yt.videos().list(part="id", chart="mostPopular", regionCode=region,
+                               maxResults=50).execute()
+        for item in res.get("items", []):
+            found.setdefault(item["id"], "(most popular)")
+    except Exception as e:
+        log.warning("mostPopular chart failed: %s", e)
+
+    results = []
+    ids = list(found)
+    for i in range(0, len(ids), 50):
+        res = yt.videos().list(part="snippet,statistics,contentDetails",
+                               id=",".join(ids[i:i + 50])).execute()
+        for item in res.get("items", []):
+            if _iso_seconds(item.get("contentDetails", {}).get("duration")) > 180:
+                continue  # not a Short
+            sn, st = item["snippet"], item.get("statistics", {})
+            published = _parse_dt(sn["publishedAt"])
+            age = max((now - published).total_seconds() / 3600, 1.0)
+            views = int(st.get("viewCount", 0))
+            results.append({
+                "youtube_id": item["id"],
+                "title": sn.get("title", ""),
+                "channel": sn.get("channelTitle", ""),
+                "query": found[item["id"]],
+                "views": views,
+                "likes": int(st.get("likeCount", 0)),
+                "comments": int(st.get("commentCount", 0)),
+                "published_at": sn["publishedAt"],
+                "age_hours": round(age, 1),
+                "views_per_hour": round(views / age, 1),
+                "tags": ",".join((sn.get("tags") or [])[:15]),
+            })
+    results.sort(key=lambda r: r["views_per_hour"], reverse=True)
+    return results

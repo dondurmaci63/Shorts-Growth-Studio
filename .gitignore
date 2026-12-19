@@ -1,9 +1,11 @@
 config.json
+config.tmp
 client_secret*.json
-token.json
-state.json
-state.tmp
-bot.log
-output/
+data/
 .venv/
+MoneyPrinterTurbo/
+mpt.zip
+build/
+dist/
+*.spec
 __pycache__/

@@ -1,3 +1,5 @@
+anthropic>=2.23
+customtkinter>=5.2
 requests>=2.31
 google-api-python-client>=2.130
 google-auth-oauthlib>=1.2
