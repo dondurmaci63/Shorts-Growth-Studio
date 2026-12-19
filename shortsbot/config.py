@@ -108,7 +108,7 @@ DEFAULTS: dict = {
         "quota_limit": 10000,     # YouTube API units per day for the Google project
     },
     "update": {
-        "repo": "dondurmaci63/YOutube-AutoVideo",
+        "repo": "dondurmaci63/Shorts-Growth-Studio",
         "branch": "desktop-app",
         "github_token": "",
         "check_on_start": True,
@@ -186,6 +186,8 @@ def load() -> dict:
     if not any(ch["id"] == cfg["active_channel"] for ch in cfg["channels"]):
         cfg["active_channel"] = cfg["channels"][0]["id"]
     _detect_moneyprinter(cfg)
+    if cfg["update"]["repo"].lower() in ("dondurmaci63/youtube-autovideo",):  # repository was renamed
+        cfg["update"]["repo"] = DEFAULTS["update"]["repo"]
     secrets.walk(cfg, secrets.reveal)
     save(cfg)
     return cfg

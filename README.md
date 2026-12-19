@@ -18,7 +18,7 @@ Windows masaüstü uygulaması. YouTube Shorts kanallarını otomatik büyütür
 ## Kurulum (bir kerelik)
 
 ### 1. İndir
-[**Shorts Growth Studio'yu indir (ZIP)**](https://github.com/dondurmaci63/YOutube-AutoVideo/archive/refs/heads/desktop-app.zip) ve bir klasöre çıkar, ör. `C:\ShortsStudio`.
+[**Shorts Growth Studio'yu indir (ZIP)**](https://github.com/dondurmaci63/Shorts-Growth-Studio/archive/refs/heads/desktop-app.zip) ve bir klasöre çıkar, ör. `C:\ShortsStudio`.
 
 ### 2. Kur
 Klasördeki **`install.bat`** dosyasına çift tıkla. Python kurmana gerek yok: kurulum kendi Python 3.12'sini, uygulamayı ve video motorunu indirir, sonra masaüstüne **Shorts Growth Studio** simgesini koyar ve Windows başlangıcına ekler.
