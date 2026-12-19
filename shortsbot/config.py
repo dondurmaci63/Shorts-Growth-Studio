@@ -20,6 +20,8 @@ import sys
 import uuid
 from pathlib import Path
 
+from . import secrets
+
 
 def app_dir() -> Path:
     if getattr(sys, "frozen", False):
@@ -73,6 +75,7 @@ DEFAULTS: dict = {
         "language": "tr",
         "appearance": "dark",    # dark / light / system
         "accent": "red",
+        "theme": "classic",      # classic / midnight / graphite / ocean / forest / sunset
         "scale": 1.0,
     },
     "llm": {
@@ -92,10 +95,17 @@ DEFAULTS: dict = {
         "python": "python",
         "auto_start": False,
         "max_generation_minutes": 30,
+        "threads": 2,            # render threads (fewer = cooler, quieter PC)
+        "idle_stop_minutes": 10, # stop the engine when it is not needed (0 = keep running)
     },
     "schedule": {
         "trend_scan_hours": 8,
         "stats_refresh_hours": 2,
+        "paused": False,          # pause every channel's autopilot at once
+        "pause_on_battery": True, # laptops: wait for the charger before rendering
+        "keep_awake": True,       # don't let Windows sleep in the middle of a job
+        "keep_videos_days": 14,   # delete uploaded video files older than this (0 = never)
+        "quota_limit": 10000,     # YouTube API units per day for the Google project
     },
     "update": {
         "repo": "dondurmaci63/YOutube-AutoVideo",
@@ -145,12 +155,28 @@ def get_channel(cfg: dict, channel_id: str | None = None) -> dict:
     return cfg["channels"][0]
 
 
+def _read_config() -> dict:
+    """Read config.json; fall back to the last good copy if the file is damaged."""
+    for path in (CONFIG_PATH, CONFIG_PATH.with_suffix(".bak")):
+        if not path.exists():
+            continue
+        try:
+            with path.open(encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return data
+        except (OSError, ValueError):
+            if path == CONFIG_PATH:
+                try:
+                    shutil.copy2(path, path.with_suffix(".broken"))
+                except OSError:
+                    pass
+    return {}
+
+
 def load() -> dict:
     ensure_dirs()
-    raw = {}
-    if CONFIG_PATH.exists():
-        with CONFIG_PATH.open(encoding="utf-8") as f:
-            raw = json.load(f)
+    raw = _read_config()
     _migrate_app_folder()
     cfg = _merge(DEFAULTS, raw)
     _migrate_single_channel(cfg, raw)
@@ -160,15 +186,24 @@ def load() -> dict:
     if not any(ch["id"] == cfg["active_channel"] for ch in cfg["channels"]):
         cfg["active_channel"] = cfg["channels"][0]["id"]
     _detect_moneyprinter(cfg)
+    secrets.walk(cfg, secrets.reveal)
     save(cfg)
     return cfg
 
 
 def save(cfg: dict) -> None:
+    """Write config.json atomically; API keys are encrypted for this Windows user."""
     ensure_dirs()
+    data = copy.deepcopy(cfg)
+    secrets.walk(data, secrets.protect)
     tmp = CONFIG_PATH.with_suffix(".tmp")
     with tmp.open("w", encoding="utf-8") as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    if CONFIG_PATH.exists():
+        try:
+            shutil.copy2(CONFIG_PATH, CONFIG_PATH.with_suffix(".bak"))
+        except OSError:
+            pass
     tmp.replace(CONFIG_PATH)
 
 

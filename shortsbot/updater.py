@@ -101,6 +101,8 @@ def backup_database(db_path: Path, channel_id: str = "main", keep: int = 10) -> 
 def download(cfg: dict, sha: str) -> Path:
     """Download and unpack the new version; returns the folder with its files."""
     u = cfg["update"]
+    if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
+        raise RuntimeError("Invalid update version id.")
     work = Path(tempfile.mkdtemp(prefix="sgs-update-"))
     zpath = work / "update.zip"
     with requests.get(f"{API}/repos/{u['repo']}/zipball/{sha}", headers=_headers(cfg),
@@ -112,8 +114,18 @@ def download(cfg: dict, sha: str) -> Path:
     with zipfile.ZipFile(zpath) as z:
         z.extractall(work / "src")
     roots = [p for p in (work / "src").iterdir() if p.is_dir()]
-    if len(roots) != 1 or not (roots[0] / "app.py").exists():
-        raise RuntimeError("İndirilen güncelleme beklenen dosyaları içermiyor.")
+    # The archive must be exactly the commit we checked (GitHub names the folder after it).
+    if len(roots) != 1 or not (roots[0] / "app.py").exists() or not roots[0].name.endswith(sha[:7]):
+        shutil.rmtree(work, ignore_errors=True)
+        raise RuntimeError("İndirilen güncelleme doğrulanamadı, iptal edildi.")
+    # Never install a version that doesn't even compile.
+    import py_compile
+    for py in roots[0].rglob("*.py"):
+        try:
+            py_compile.compile(str(py), cfile=str(work / "check.pyc"), doraise=True)
+        except py_compile.PyCompileError as e:
+            shutil.rmtree(work, ignore_errors=True)
+            raise RuntimeError(f"Güncelleme bozuk görünüyor, iptal edildi: {py.name}") from e
     return roots[0]
 
 

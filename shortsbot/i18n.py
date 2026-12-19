@@ -270,6 +270,36 @@ rep_strategy|Strategy for the next videos|Sonraki videolar için strateji|Strate
 rep_focus|Focus on|Odaklan|Fokus auf|Enfocarse en|Se concentrer sur|Focar em|Puntare su|Сосредоточиться на|注力する|重点
 rep_avoid|Avoid|Kaçın|Vermeiden|Evitar|Éviter|Evitar|Evitare|Избегать|避ける|避免
 rep_hooks|Hook styles|Kanca tarzları|Hook-Stile|Estilos de gancho|Styles d'accroche|Estilos de gancho|Stili di gancio|Стили хуков|フックのスタイル|开场风格
+made_by|Made by|Yapımcı|Entwickelt von|Creado por|Créé par|Criado por|Creato da|Автор|制作|制作者
+pause_all|Pause all|Tümünü duraklat|Alle pausieren|Pausar todo|Tout mettre en pause|Pausar tudo|Metti tutto in pausa|Приостановить всё|すべて一時停止|全部暂停
+resume_all|Resume all|Tümünü sürdür|Alle fortsetzen|Reanudar todo|Tout reprendre|Retomar tudo|Riprendi tutto|Возобновить всё|すべて再開|全部恢复
+paused_all|All channels paused|Tüm kanallar duraklatıldı|Alle Kanäle pausiert|Todos los canales en pausa|Toutes les chaînes en pause|Todos os canais pausados|Tutti i canali in pausa|Все каналы на паузе|全チャンネル一時停止中|所有频道已暂停
+on_battery|On battery: waiting for the charger|Pilde: şarj bekleniyor|Akkubetrieb: wartet auf Netzteil|Con batería: esperando el cargador|Sur batterie : en attente du chargeur|Na bateria: aguardando o carregador|A batteria: in attesa del caricatore|От батареи: ждём зарядку|バッテリー駆動: 充電待ち|使用电池：等待接通电源
+autopilot_on|Autopilot on|Otomatik pilot açık|Autopilot an|Piloto automático activo|Pilote auto activé|Piloto automático ligado|Pilota automatico attivo|Автопилот включён|自動運転オン|自动驾驶已开启
+h_ai|AI|Yapay zekâ|KI|IA|IA|IA|IA|ИИ|AI|AI
+h_stock|Stock|Stok|Stock|Archivo|Vidéos|Banco|Stock|Сток|素材|素材
+h_engine|Engine|Motor|Engine|Motor|Moteur|Motor|Motore|Движок|エンジン|引擎
+h_quota|YouTube quota|YouTube kotası|YouTube-Kontingent|Cuota de YouTube|Quota YouTube|Cota do YouTube|Quota YouTube|Квота YouTube|YouTubeクォータ|YouTube 配额
+running|running|çalışıyor|läuft|activo|actif|ativo|attivo|работает|稼働中|运行中
+sleeping|sleeping (starts when needed)|uykuda (gerekince açılır)|ruht (startet bei Bedarf)|en reposo (se inicia si hace falta)|en veille (démarre au besoin)|em repouso (inicia quando preciso)|in pausa (si avvia quando serve)|спит (запустится при необходимости)|休止中 (必要時に起動)|休眠 (需要时启动)
+f_theme|Color theme|Renk teması|Farbschema|Tema de color|Thème de couleur|Tema de cores|Tema colori|Цветовая тема|カラーテーマ|配色主题
+theme_classic|Classic|Klasik|Klassisch|Clásico|Classique|Clássico|Classico|Классика|クラシック|经典
+theme_midnight|Midnight|Gece mavisi|Mitternacht|Medianoche|Minuit|Meia-noite|Mezzanotte|Полночь|ミッドナイト|午夜
+theme_graphite|Graphite|Grafit|Graphit|Grafito|Graphite|Grafite|Grafite|Графит|グラファイト|石墨
+theme_ocean|Ocean|Okyanus|Ozean|Océano|Océan|Oceano|Oceano|Океан|オーシャン|海洋
+theme_forest|Forest|Orman|Wald|Bosque|Forêt|Floresta|Foresta|Лес|フォレスト|森林
+theme_sunset|Sunset|Gün batımı|Sonnenuntergang|Atardecer|Coucher de soleil|Pôr do sol|Tramonto|Закат|サンセット|日落
+sec_eco|Energy and performance|Enerji ve performans|Energie und Leistung|Energía y rendimiento|Énergie et performances|Energia e desempenho|Energia e prestazioni|Энергия и производительность|省エネとパフォーマンス|节能与性能
+f_threads|Render threads|Üretim çekirdeği|Render-Threads|Hilos de render|Threads de rendu|Threads de renderização|Thread di render|Потоки рендера|レンダリングスレッド|渲染线程
+h_threads|Fewer = cooler and quieter PC, but slower.|Az = daha serin ve sessiz bilgisayar, ama daha yavaş.|Weniger = kühler und leiser, aber langsamer.|Menos = PC más fresco y silencioso, pero más lento.|Moins = PC plus frais et silencieux, mais plus lent.|Menos = PC mais fresco e silencioso, porém mais lento.|Meno = PC più fresco e silenzioso, ma più lento.|Меньше = холоднее и тише, но медленнее.|少ないほど静かで低温、ただし遅くなります。|越少越安静凉爽，但更慢。
+f_idle_stop|Stop engine after idle (min)|Boştaki motoru kapat (dk)|Engine nach Leerlauf stoppen (Min.)|Parar motor inactivo (min)|Arrêter le moteur inactif (min)|Parar motor ocioso (min)|Ferma motore inattivo (min)|Останавливать движок после простоя (мин)|アイドル後にエンジン停止 (分)|空闲后停止引擎 (分钟)
+h_idle_stop|0 = keep it running all the time.|0 = sürekli açık kalsın.|0 = immer laufen lassen.|0 = mantenerlo siempre activo.|0 = toujours actif.|0 = manter sempre ligado.|0 = sempre attivo.|0 = работать постоянно.|0 = 常に起動したまま。|0 = 一直运行。
+f_pause_battery|Don't render on battery|Pildeyken video üretme|Im Akkubetrieb nicht rendern|No generar con batería|Ne pas créer sur batterie|Não renderizar na bateria|Non creare a batteria|Не рендерить от батареи|バッテリー駆動中は作成しない|使用电池时不渲染
+f_keep_awake|Prevent sleep during a job|İş sırasında uykuya geçmesin|Ruhezustand während Aufgaben verhindern|Evitar suspensión durante una tarea|Empêcher la veille pendant une tâche|Evitar suspensão durante tarefas|Impedisci sospensione durante un lavoro|Не засыпать во время задачи|作業中はスリープしない|任务期间阻止睡眠
+f_keep_days|Keep uploaded video files (days)|Yüklenen video dosyalarını sakla (gün)|Hochgeladene Videodateien behalten (Tage)|Conservar vídeos subidos (días)|Garder les vidéos publiées (jours)|Manter vídeos enviados (dias)|Conserva video caricati (giorni)|Хранить загруженные видео (дней)|アップロード済み動画の保存日数|保留已上传视频 (天)
+h_keep_days|Saves disk space. 0 = keep forever.|Disk alanı kazandırır. 0 = hep sakla.|Spart Speicherplatz. 0 = für immer.|Ahorra espacio. 0 = para siempre.|Économise de l'espace. 0 = pour toujours.|Economiza espaço. 0 = para sempre.|Risparmia spazio. 0 = per sempre.|Экономит место. 0 = хранить всегда.|ディスク節約。0 = 無期限。|节省磁盘空间。0 = 永久保留。
+f_quota|YouTube API daily limit|YouTube API günlük limiti|YouTube-API-Tageslimit|Límite diario de la API|Limite quotidienne de l'API|Limite diário da API|Limite giornaliero API|Дневной лимит API YouTube|YouTube API 1日の上限|YouTube API 每日上限
+h_quota_limit|Default is 10,000. Trend scans stop before uploads are at risk.|Varsayılan 10.000. Trend taraması yüklemeleri riske atmadan durur.|Standard 10.000. Trendscans stoppen, bevor Uploads gefährdet sind.|Por defecto 10.000. Las búsquedas paran antes de poner en riesgo las subidas.|Par défaut 10 000. Les analyses s'arrêtent avant de gêner les publications.|Padrão 10.000. As buscas param antes de afetar os envios.|Predefinito 10.000. Le analisi si fermano prima di rischiare i caricamenti.|По умолчанию 10 000. Сканирование остановится раньше, чем пострадают загрузки.|既定は10,000。アップロードに影響する前にトレンド調査を止めます。|默认 10,000。在影响上传前停止趋势扫描。
 rep_experiment|Next experiment|Sıradaki deneme|Nächstes Experiment|Próximo experimento|Prochaine expérience|Próximo experimento|Prossimo esperimento|Следующий эксперимент|次の実験|下一个实验
 """
 

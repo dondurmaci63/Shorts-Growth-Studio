@@ -19,8 +19,8 @@ from tkinter import filedialog, messagebox, ttk
 
 import customtkinter as ctk
 
-from . import __version__, config, db, errors, languages, updater
-from .engine import Engine, youtube_for
+from . import __version__, config, db, errors, languages, power, quota, updater
+from .engine import Engine, forget_connection, is_connected, youtube_for
 from .i18n import UI_LANGUAGES, num, pct, t
 from .llm import LLM, PROVIDERS
 
@@ -32,6 +32,42 @@ ACCENTS = {
     "teal": ("#00897B", "#00695C"),
 }
 CARD = ("#FFFFFF", "#1F2329")
+CREATOR = "Konserve"
+# theme -> (light: window, panel, card), (dark: window, panel, card)
+THEMES = {
+    "classic": (("gray92", "gray86", "#FFFFFF"), ("gray14", "gray17", "#1F2329")),
+    "midnight": (("#EEF2FA", "#E3E9F5", "#FFFFFF"), ("#0D1220", "#141B2D", "#1B2438")),
+    "graphite": (("#F2F2F2", "#E6E6E6", "#FFFFFF"), ("#121212", "#1B1B1B", "#242424")),
+    "ocean": (("#EAF5F7", "#DCEEF2", "#FFFFFF"), ("#081A21", "#0E252E", "#14313C")),
+    "forest": (("#EEF6F0", "#E0EEE4", "#FFFFFF"), ("#0C1711", "#13221A", "#1A2D22")),
+    "sunset": (("#FBF0EE", "#F4E2DE", "#FFFFFF"), ("#1C1214", "#28191C", "#332127")),
+}
+
+
+def apply_theme(name: str, accent: str = "red") -> None:
+    """Recolour customtkinter's built-in widgets before any window is created."""
+    global CARD
+    light, dark = THEMES.get(name, THEMES["classic"])
+    th = ctk.ThemeManager.theme
+    a, ah = ACCENTS.get(accent, ACCENTS["red"])
+    for widget, keys in (("CTkButton", ("fg_color",)), ("CTkOptionMenu", ("fg_color",)),
+                         ("CTkSwitch", ("progress_color",)), ("CTkCheckBox", ("fg_color",)),
+                         ("CTkProgressBar", ("progress_color",)), ("CTkSlider", ("button_color", "progress_color")),
+                         ("CTkSegmentedButton", ("selected_color",)), ("CTkComboBox", ("button_color",))):
+        for k in keys:
+            if widget in th and k in th[widget]:
+                th[widget][k] = [a, a]
+    for widget, k in (("CTkButton", "hover_color"), ("CTkOptionMenu", "button_color"),
+                      ("CTkOptionMenu", "button_hover_color"), ("CTkCheckBox", "hover_color"),
+                      ("CTkSlider", "button_hover_color"), ("CTkSegmentedButton", "selected_hover_color"),
+                      ("CTkComboBox", "button_hover_color")):
+        if widget in th and k in th[widget]:
+            th[widget][k] = [ah, ah]
+    th["CTk"]["fg_color"] = [light[0], dark[0]]
+    th["CTkToplevel"]["fg_color"] = [light[0], dark[0]]
+    th["CTkFrame"]["fg_color"] = [light[1], dark[1]]
+    th["CTkFrame"]["top_fg_color"] = [light[2], dark[2]]
+    CARD = (light[2], dark[2])
 MUTED = ("#5F6368", "#9AA0A6")
 CATEGORIES = {"27": "cat_education", "24": "cat_entertainment", "28": "cat_science", "22": "cat_people",
               "26": "cat_howto", "17": "cat_sports", "20": "cat_gaming", "10": "cat_music"}
@@ -54,6 +90,7 @@ class App(ctk.CTk):
         self.cfg = config.load()
         self.L = self.cfg["ui"]["language"]
         ctk.set_appearance_mode(self.cfg["ui"].get("appearance", "dark"))
+        apply_theme(self.cfg["ui"].get("theme", "classic"), self.cfg["ui"].get("accent", "red"))
         scale = float(self.cfg["ui"].get("scale", 1.0))
         ctk.set_widget_scaling(scale)
         ctk.set_window_scaling(scale)
@@ -134,7 +171,8 @@ class App(ctk.CTk):
 
     def _style_tables(self):
         dark = ctk.get_appearance_mode() == "Dark"
-        bg, fg, head = ("#1F2329", "#E8EAED", "#2B3038") if dark else ("#FFFFFF", "#202124", "#ECEFF1")
+        bg = CARD[1] if dark else CARD[0]
+        fg, head = ("#E8EAED", "#2B3038") if dark else ("#202124", "#ECEFF1")
         st = ttk.Style()
         st.theme_use("default")
         st.configure("Treeview", background=bg, fieldbackground=bg, foreground=fg, rowheight=28,
@@ -194,7 +232,8 @@ class App(ctk.CTk):
         logo.grid(row=0, column=0, padx=(16, 8), pady=8)
         ctk.CTkLabel(logo, text="▶ Shorts Growth Studio", text_color=self.accent,
                      font=ctk.CTkFont(size=19, weight="bold")).pack(anchor="w")
-        ctk.CTkLabel(logo, text=f"v{__version__}", text_color=MUTED, font=ctk.CTkFont(size=11)).pack(anchor="w")
+        ctk.CTkLabel(logo, text=f"v{__version__}  ·  {self.tr('made_by')}: {CREATOR}", text_color=MUTED,
+                     font=ctk.CTkFont(size=11)).pack(anchor="w")
 
         chan = ctk.CTkFrame(head, fg_color="transparent")
         chan.grid(row=0, column=1, padx=8)
@@ -218,10 +257,13 @@ class App(ctk.CTk):
                                         hover_color="#1B5E20", command=self._do_update)
         self.autopilot = ctk.CTkSwitch(head, text=self.tr("autopilot"), command=self._toggle_autopilot,
                                        progress_color=self.accent, font=ctk.CTkFont(size=13, weight="bold"))
-        self.autopilot.grid(row=0, column=4, padx=12)
+        self.autopilot.grid(row=0, column=4, padx=(12, 4))
+        self.pause_btn = ctk.CTkButton(head, width=130, command=self._toggle_pause_all)
+        self.pause_btn.grid(row=0, column=6, padx=(0, 8))
+        self._update_pause_btn()
         self.bug_btn = ctk.CTkButton(head, text="🐞 " + self.tr("report_bug"), width=120, fg_color="#444",
                                      hover_color="#333", command=self._bug_report)
-        self.bug_btn.grid(row=0, column=5, padx=(0, 14))
+        self.bug_btn.grid(row=0, column=7, padx=(0, 14))
         self._bug_count = -1
         self._refresh_channel_menu()
 
@@ -254,6 +296,15 @@ class App(ctk.CTk):
             acts.grid_columnconfigure(i, weight=1)
             self._btn(acts, text, lambda j=job: self._run(j), primary=primary, height=46,
                       font=ctk.CTkFont(size=14, weight="bold")).grid(row=0, column=i, sticky="ew", padx=4)
+
+        hrow = ctk.CTkFrame(tab, fg_color=CARD, corner_radius=12)
+        hrow.grid(row=4, column=0, columnspan=3, sticky="ew", padx=4, pady=(4, 0))
+        self.health = {}
+        for i, key in enumerate(("mode", "ai", "stock", "yt", "engine", "quota")):
+            hrow.grid_columnconfigure(i, weight=1)
+            lbl = ctk.CTkLabel(hrow, text="●", font=ctk.CTkFont(size=12, weight="bold"))
+            lbl.grid(row=0, column=i, padx=10, pady=6)
+            self.health[key] = lbl
 
         chart = self._card(tab, self.tr("chart_title"), row=2, column=0, columnspan=2, sticky="nsew",
                            padx=4, pady=4)
@@ -595,6 +646,7 @@ class App(ctk.CTk):
         def work():
             try:
                 info = youtube_for(cid).connect()
+                forget_connection(cid)
                 d = db.for_channel(cid)
                 d.kv_set("channel", info)
                 chan = config.get_channel(self.cfg, cid)
@@ -611,6 +663,7 @@ class App(ctk.CTk):
         token = config.channel_dir(self.ch["id"]) / "token.json"
         if token.exists() and messagebox.askyesno("YouTube", self.tr("confirm_disconnect")):
             token.unlink()
+            forget_connection(self.ch["id"])
             self.ch["youtube_title"] = ""
             config.save(self.cfg)
             self._mark_dirty()
@@ -631,6 +684,9 @@ class App(ctk.CTk):
         self.appearance_map = {self.tr("ap_dark"): "dark", self.tr("ap_light"): "light", self.tr("ap_system"): "system"}
         f(r, "ui.appearance", self.tr("f_appearance"), {v: k for k, v in self.appearance_map.items()}[c["ui"]["appearance"]],
           kind="option", options=list(self.appearance_map)); r += 1
+        self.theme_map = {self.tr("theme_" + k): k for k in THEMES}
+        f(r, "ui.theme", self.tr("f_theme"), self.tr("theme_" + c["ui"].get("theme", "classic")), kind="option",
+          options=list(self.theme_map)); r += 1
         self.accent_map = {self.tr("color_" + k): k for k in ACCENTS}
         f(r, "ui.accent", self.tr("f_accent"), self.tr("color_" + c["ui"]["accent"]), kind="option",
           options=list(self.accent_map)); r += 1
@@ -685,10 +741,25 @@ class App(ctk.CTk):
         f(r, "schedule.stats_refresh_hours", self.tr("f_stats_hours"), c["schedule"]["stats_refresh_hours"],
           kind="option", options=["1", "2", "4", "6", "12"]); r += 1
 
+        self._section(sf, r, "🌿 " + self.tr("sec_eco")); r += 1
+        sch = c["schedule"]
+        f(r, "moneyprinter.threads", self.tr("f_threads"), str(m.get("threads", 2)), kind="option",
+          options=["1", "2", "3", "4", "6", "8"], hint=self.tr("h_threads")); r += 1
+        f(r, "moneyprinter.idle_stop_minutes", self.tr("f_idle_stop"), str(m.get("idle_stop_minutes", 10)),
+          kind="option", options=["0", "5", "10", "20", "30", "60"], hint=self.tr("h_idle_stop")); r += 1
+        f(r, "schedule.pause_on_battery", self.tr("f_pause_battery"), sch.get("pause_on_battery", True),
+          kind="switch"); r += 1
+        f(r, "schedule.keep_awake", self.tr("f_keep_awake"), sch.get("keep_awake", True), kind="switch"); r += 1
+        f(r, "schedule.keep_videos_days", self.tr("f_keep_days"), str(sch.get("keep_videos_days", 14)),
+          kind="option", options=["0", "3", "7", "14", "30", "90"], hint=self.tr("h_keep_days")); r += 1
+        f(r, "schedule.quota_limit", self.tr("f_quota"), str(sch.get("quota_limit", 10000)), kind="option",
+          options=["10000", "20000", "50000", "100000"], hint=self.tr("h_quota_limit")); r += 1
+
         self._section(sf, r, "⬆ " + self.tr("sec_updates")); r += 1
         v = config.installed_version()
-        ctk.CTkLabel(sf, anchor="w", text=f"{self.tr('installed_version')}: v{__version__}"
-                     f"  ({v.get('sha', '')[:7] or '-'})").grid(row=r, column=0, columnspan=2, sticky="w", padx=8)
+        ctk.CTkLabel(sf, anchor="w", text=f"Shorts Growth Studio  ·  {self.tr('installed_version')}: v{__version__}"
+                     f"  ({v.get('sha', '')[:7] or '-'})  ·  {self.tr('made_by')}: {CREATOR}").grid(
+            row=r, column=0, columnspan=3, sticky="w", padx=8)
         r += 1
         ub = ctk.CTkFrame(sf, fg_color="transparent")
         ub.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=4)
@@ -780,6 +851,7 @@ class App(ctk.CTk):
         c["ui"]["language"] = self.ui_lang_map[s["ui.language"].get()]
         c["ui"]["appearance"] = self.appearance_map[s["ui.appearance"].get()]
         c["ui"]["accent"] = self.accent_map[s["ui.accent"].get()]
+        c["ui"]["theme"] = self.theme_map[s["ui.theme"].get()]
         c["ui"]["scale"] = int(s["ui.scale"].get().rstrip("%")) / 100
         self._store_provider_fields(self._active_provider)
         c["llm"]["provider"] = self._active_provider
@@ -789,6 +861,12 @@ class App(ctk.CTk):
             c["moneyprinter"][k] = s[f"moneyprinter.{k}"].get().strip()
         c["moneyprinter"]["auto_start"] = bool(s["moneyprinter.auto_start"].get())
         c["moneyprinter"]["max_generation_minutes"] = int(s["moneyprinter.max_generation_minutes"].get())
+        c["moneyprinter"]["threads"] = int(s["moneyprinter.threads"].get())
+        c["moneyprinter"]["idle_stop_minutes"] = int(s["moneyprinter.idle_stop_minutes"].get())
+        for k in ("pause_on_battery", "keep_awake"):
+            c["schedule"][k] = bool(s[f"schedule.{k}"].get())
+        c["schedule"]["keep_videos_days"] = int(s["schedule.keep_videos_days"].get())
+        c["schedule"]["quota_limit"] = int(s["schedule.quota_limit"].get())
         c["schedule"]["trend_scan_hours"] = int(s["schedule.trend_scan_hours"].get())
         c["schedule"]["stats_refresh_hours"] = int(s["schedule.stats_refresh_hours"].get())
         c["update"]["check_on_start"] = bool(s["update.check_on_start"].get())
@@ -862,6 +940,19 @@ class App(ctk.CTk):
     def _run(self, job):
         if not self.engine.submit(self.ch["id"], job):
             messagebox.showinfo(self.tr("queued"), self.tr("already_queued"))
+
+    def _toggle_pause_all(self):
+        sch = self.cfg["schedule"]
+        sch["paused"] = not sch.get("paused")
+        config.save(self.cfg)
+        self._update_pause_btn()
+        self._mark_dirty()
+
+    def _update_pause_btn(self):
+        if self.cfg["schedule"].get("paused"):
+            self.pause_btn.configure(text="▶ " + self.tr("resume_all"), fg_color="#2E7D32", hover_color="#1B5E20")
+        else:
+            self.pause_btn.configure(text="⏸ " + self.tr("pause_all"), fg_color="#444", hover_color="#333")
 
     def _toggle_autopilot(self):
         self.ch["autopilot"] = bool(self.autopilot.get())
@@ -1079,15 +1170,45 @@ class App(ctk.CTk):
             text += f"   ({self.tr('in_queue')}: {waiting})"
         self.status_lbl.configure(text=text)
         self.progress.set(self.engine.progress / 100 if busy else (1 if self.engine.progress == 100 else 0))
-        if self._dirty:
+        minimized = self.state() == "iconic"
+        now = time.time()
+        if self._dirty and not minimized and now - getattr(self, "_last_refresh", 0) > 3:
             self._dirty = False
+            self._last_refresh = now
             try:
                 self._refresh_all()
             except Exception as e:
                 log.error("UI refresh: %s", e)
-        self.after(500, self._poll)
+        self.after(2000 if minimized else 500, self._poll)
+
+    def _refresh_health(self):
+        c, L = self.cfg, self.L
+        ok, bad, warn = "#43A047", "#E53935", "#FB8C00"
+        st = c["stock"]
+        q = quota.used()
+        limit = int(c["schedule"].get("quota_limit", 10000))
+        items = {
+            "ai": (LLM(c).ready(), f"{self.tr('h_ai')}: {PROVIDERS[c['llm']['provider']]['name']}"),
+            "stock": (bool(st.get(f"{st['source']}_api_key")), f"{self.tr('h_stock')}: {st['source'].capitalize()}"),
+            "yt": (is_connected(self.ch["id"]), "YouTube"),
+            "engine": (None if not self.engine.mpt.started_by_us else True,
+                       f"{self.tr('h_engine')}: {self.tr('running') if self.engine.mpt.started_by_us else self.tr('sleeping')}"),
+            "quota": (q["units"] < limit * 0.85, f"{self.tr('h_quota')}: {num(q['units'], L, True)} / {num(limit, L, True)}"),
+        }
+        if c["schedule"].get("paused"):
+            items["mode"] = (False, "⏸ " + self.tr("paused_all"))
+        elif c["schedule"].get("pause_on_battery", True) and power.on_battery():
+            items["mode"] = (None, "🔋 " + self.tr("on_battery"))
+        else:
+            items["mode"] = (True, "⚡ " + self.tr("autopilot_on") if self.ch.get("autopilot", True)
+                             else self.tr("autopilot") + ": " + self.tr("off"))
+        for key, (state, text) in items.items():
+            dot = "●"
+            color = ok if state else (warn if state is None else bad)
+            self.health[key].configure(text=f"{dot} {text}", text_color=color)
 
     def _refresh_all(self):
+        self._refresh_health()
         self._refresh_kpis()
         self._refresh_videos()
         self._refresh_trends()
@@ -1095,7 +1216,7 @@ class App(ctk.CTk):
         self._refresh_topics()
         self._refresh_channels_list()
         self._draw_chart()
-        connected = youtube_for(self.ch["id"]).is_connected()
+        connected = is_connected(self.ch["id"])
         title = self.ch.get("youtube_title")
         self.yt_state.configure(text=(f"✓ {self.tr('connected')}: {title}" if connected and title
                                       else ("✓ " + self.tr("connected") if connected else self.tr("not_connected"))))

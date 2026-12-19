@@ -65,6 +65,8 @@ CREATE TABLE IF NOT EXISTS topics_queue (
     added_at REAL,
     used INTEGER DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS videos_status ON videos(status, created_at);
+CREATE INDEX IF NOT EXISTS comments_vid ON comments(youtube_id);
 """
 
 class DB:
@@ -75,6 +77,9 @@ class DB:
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        # WAL: safer on power loss and fewer disk writes; NORMAL sync is enough with WAL.
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.executescript(SCHEMA)
         self._conn.commit()
 

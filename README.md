@@ -9,7 +9,8 @@ Windows masaüstü uygulaması. YouTube Shorts kanallarını otomatik büyütür
 - **Otomatik yükleme:** Her gün belirlediğin saatlerde (varsayılan 09:00, 15:00, 21:00) yükler. Bilgisayar uykudaysa açıldığında 3 saat içinde telafi eder.
 - **Analiz ve kendini geliştirme:** İzlenme, beğeni, yorum, izlenme oranı ve aboneleri toplar, yorumları okur. Her gün rapor yazar ve stratejiyi günceller. İzleyici istekleri konu listesine düşer.
 - **Seçilebilir servisler:** Yapay zekâ için Gemini, Groq, OpenRouter, Claude, OpenAI, DeepSeek, Mistral, Ollama veya özel sunucu. Stok video için Pixabay, Pexels veya Coverr.
-- **10 dilde arayüz**, koyu/açık tema, renk ve boyut seçimi.
+- **10 dilde arayüz**, koyu/açık mod, 6 renk teması, vurgu rengi ve boyut seçimi. Panelde sistem durumu satırı ve tek tuşla "tümünü duraklat".
+- **Güvenli ve tutumlu:** Anahtarlar şifreli saklanır. Video motoru sadece gerektiğinde çalışır, pildeyken üretim bekler, eski videolar temizlenir, YouTube kotası takip edilir.
 - **Hata bildir:** Hatalar otomatik toplanır, tek tıkla geliştiriciye gider.
 
 ---
@@ -77,6 +78,7 @@ Masaüstündeki simgeye tıkla:
 ## Sık sorulanlar
 - **Tamamen ücretsiz mi?** Evet: Gemini, Pixabay, YouTube API'si, seslendirme (Microsoft Edge sesleri) ve video motoru ücretsiz.
 - **Bilgisayarım zayıf, sorun olur mu?** Hayır. Senaryo, ses ve görüntüler bulutta hazırlanıyor. Bilgisayarın sadece kısa videoyu birleştiriyor. Bu da birkaç dakika sürer.
+- **Bilgisayarı yorar mı / elektrik harcar mı?** Video motoru sadece video üretirken çalışır ve boşta kendini kapatır. Ayarlar → Enerji ve performans kısmından çekirdek sayısını, pilde üretimi ve eski videoların silinmesini ayarlayabilirsin.
 - **Uygulama kapalıyken yükleme yapar mı?** Hayır, uygulamanın açık olması gerekir. Kurulum onu Windows başlangıcına ekler. İstemezsen `shell:startup` klasöründeki kısayolu sil.
 - **YouTube kotası yeter mi?** Evet. Trend taraması günde 3 kez yapılır ve ücretsiz kotanın küçük bir kısmını kullanır.
 - **Para kazanma (monetization) için dikkat:** YouTube, tekrar eden ve düşük emekli içeriği para kazanmaya kabul etmeyebilir. Uygulama her videoyu özgün yazdırır ve yapay içerik beyanını (`containsSyntheticMedia`) otomatik işaretler. Yine de ara ara videolara göz at.
@@ -96,4 +98,9 @@ Hepsi `%APPDATA%\ShortsGrowthStudio` klasöründe (Ayarlar → **Veri klasörün
 - `backups/`: her gün ve her güncellemeden önce alınan veritabanı yedekleri
 - `errors.json`: otomatik toplanan hatalar, `app.log` ve `update.log`: kayıtlar
 
+Not: Anahtarlar bu Windows kullanıcısına özel şifrelenir. Başka bir bilgisayara taşırsan anahtarları yeniden girmen gerekir.
+
 Uygulamayı silip yeniden kursan bile bu klasör durduğu sürece hiçbir şey kaybolmaz. Eski sürümden gelen tek kanal verileri otomatik olarak "Kanal 1"e taşınır.
+
+---
+Yapımcı: **Konserve**

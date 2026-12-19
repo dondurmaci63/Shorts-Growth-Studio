@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urljoin
 
-from . import languages
-
 import requests
+
+from . import languages
 
 log = logging.getLogger("shortsbot")
 
@@ -25,6 +25,7 @@ class MoneyPrinter:
         self.base = m["url"].rstrip("/") + "/"
         self.headers = {"x-api-key": m["api_key"]} if m.get("api_key") else {}
         self._proc: subprocess.Popen | None = None
+        self.last_used = 0.0
 
     # -------------------------------------------------------------- server
     def is_up(self) -> bool:
@@ -34,6 +35,29 @@ class MoneyPrinter:
         except requests.RequestException:
             return False
 
+    def harden_config(self) -> None:
+        """Only this computer may reach the engine; quieter logging (less disk use)."""
+        folder = self.cfg.get("folder")
+        if not folder:
+            return
+        cfg_path, example = Path(folder) / "config.toml", Path(folder) / "config.example.toml"
+        try:
+            if not cfg_path.exists():
+                if not example.exists():
+                    return
+                cfg_path.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
+            text = cfg_path.read_text(encoding="utf-8")
+            new = re.sub(r'(?m)^listen_host\s*=.*$', 'listen_host = "127.0.0.1"', text, count=1)
+            new = re.sub(r'(?m)^log_level\s*=\s*"DEBUG"', 'log_level = "WARNING"', new, count=1)
+            if new != text:
+                cfg_path.write_text(new, encoding="utf-8")
+        except OSError as e:
+            log.warning("Could not adjust MoneyPrinterTurbo config: %s", e)
+
+    @property
+    def started_by_us(self) -> bool:
+        return bool(self._proc and self._proc.poll() is None)
+
     def start_server(self) -> bool:
         """Start MoneyPrinterTurbo from its folder (if configured)."""
         folder = self.cfg.get("folder")
@@ -41,7 +65,9 @@ class MoneyPrinter:
             return False
         if self.is_up():
             return True
-        flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
+        self.harden_config()
+        # CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS: no console, PC stays responsive.
+        flags = (0x08000000 | 0x00004000) if sys.platform == "win32" else 0
         log.info("Starting MoneyPrinterTurbo in %s", folder)
         self._proc = subprocess.Popen(
             [self.cfg.get("python") or "python", "main.py"],
@@ -56,9 +82,16 @@ class MoneyPrinter:
 
     def stop_server(self) -> None:
         if self._proc and self._proc.poll() is None:
+            log.info("Stopping MoneyPrinterTurbo")
             self._proc.terminate()
+            try:
+                self._proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                self._proc.kill()
+        self._proc = None
 
     def ensure_up(self) -> None:
+        self.last_used = time.time()
         if self.is_up():
             return
         if self.cfg.get("auto_start") and self.start_server():
@@ -93,9 +126,8 @@ class MoneyPrinter:
         if new != text:
             cfg_path.write_text(new, encoding="utf-8")
             log.info("Stock video API keys saved to MoneyPrinterTurbo config.toml")
-            if self._proc and self._proc.poll() is None:  # restart to load them
+            if self.started_by_us:  # restart to load them
                 self.stop_server()
-                self._proc.wait(timeout=20)
                 self.start_server()
         return True
 
@@ -137,6 +169,7 @@ class MoneyPrinter:
             "text_fore_color": "#FFFFFF",
             "stroke_color": "#000000",
             "stroke_width": 2.0,
+            "n_threads": max(1, min(16, int(self.cfg.get("threads", 2) or 2))),
         }
         if terms:
             body["video_terms"] = terms
@@ -146,6 +179,7 @@ class MoneyPrinter:
         last = -1
         while time.time() < deadline:
             time.sleep(5)
+            self.last_used = time.time()
             task = self._get(f"api/v1/tasks/{task_id}")
             progress = int(task.get("progress") or 0)
             if progress != last:

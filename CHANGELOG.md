@@ -7,7 +7,17 @@
 - 🤖 Yapay zekâ sağlayıcısı seçilebiliyor: Gemini ve Groq (ücretsiz), OpenRouter, Claude, OpenAI, DeepSeek, Mistral, Ollama (bilgisayarında) ya da özel sunucu. Stok video için Pixabay, Pexels veya Coverr.
 - 🎨 Yeni görünüm: koyu, açık ya da sistem teması, 7 vurgu rengi, boyut ayarı. Detaylı kanal ve uygulama ayarları.
 - 🐞 Hata bildir butonu: hatalar otomatik toplanıyor, butonda sayısı görünüyor. Tek tıkla geliştiriciye rapor gidiyor. Anahtar ve şifreler rapordan otomatik siliniyor. Güncellemeden sonra eski sürümün hataları temizleniyor.
+- 🎨 6 hazır renk teması (Klasik, Gece mavisi, Grafit, Okyanus, Orman, Gün batımı). Tüm butonlar seçtiğin vurgu rengine uyuyor.
+- 🚦 Panelde sistem durumu satırı: yapay zekâ, stok video, YouTube, motor ve günlük YouTube kotası tek bakışta.
+- ⏸ Tek tuşla tüm kanalları duraklat / sürdür.
+- 🔐 Güvenlik: API anahtarları Windows şifrelemesiyle saklanıyor (dosya kopyalansa bile okunamaz). Güncellemeler indirildikten sonra doğrulanıyor, bozuksa kurulmuyor. Video motoru sadece bu bilgisayardan erişilebilir.
+- 🌿 Enerji tasarrufu: video motoru sadece video üretirken çalışıyor, boşta kendini kapatıyor ve düşük öncelikle çalışıyor. Dizüstünde pildeyken üretim şarja takılana kadar bekliyor. İş sırasında bilgisayar uykuya geçmiyor. Simge durumundayken arayüz kendini daha az yeniliyor.
+- 🔁 Video üretilip yükleme başarısız olursa, bir sonraki seferde yeniden üretmeden sadece yükleniyor.
+- 📉 YouTube kota takibi: trend taraması yüklemeleri riske atmadan duruyor. Rapor öncesi gereksiz API çağrıları kaldırıldı.
+- 🧹 Yüklenen eski video dosyaları belirlediğin günden sonra siliniyor (disk tasarrufu). Veritabanı daha hızlı ve elektrik kesintisine daha dayanıklı.
+- 🛟 Ayar dosyası bozulursa son sağlam kopyadan otomatik kurtarılıyor.
 - 💾 Her gün otomatik veritabanı yedeği (son 7 gün).
+- 👤 Yapımcı: Konserve.
 - ⚙ Kurulum kendi Python 3.12'sini kuruyor. Bilgisayardaki Python sürümü artık önemli değil. İndirme çok daha hızlı, yarıda kalırsa kaldığı yerden devam ediyor, hata olursa kayıt dosyası açılıyor.
 - 📈 Trend takibi, akıllı üretim, günde 3 otomatik yükleme, istatistik ve yorum analizi, günlük rapor ve kendini geliştiren strateji.
 - ⬆ Tek tıkla güncelleme. Ayarlar, anahtarlar ve veriler korunuyor.
