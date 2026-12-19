@@ -1,0 +1,9 @@
+config.json
+client_secret*.json
+token.json
+state.json
+state.tmp
+bot.log
+output/
+.venv/
+__pycache__/
