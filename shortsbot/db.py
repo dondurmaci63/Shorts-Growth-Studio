@@ -81,6 +81,10 @@ class DB:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.executescript(SCHEMA)
+        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(videos)")}
+        for col in ("format", "check_notes"):  # added in 1.1
+            if col not in cols:
+                self._conn.execute(f"ALTER TABLE videos ADD COLUMN {col} TEXT")
         self._conn.commit()
 
     def execute(self, sql: str, params: tuple | list = ()) -> sqlite3.Cursor:

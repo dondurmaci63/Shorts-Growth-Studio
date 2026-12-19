@@ -14,13 +14,25 @@ from typing import Callable
 from . import brain, config, db, errors, languages, power, quota, updater
 from .i18n import pct
 from .i18n import t
-from .llm import LLM
+from .llm import LLM, LLMBusy
 from .mpt import MoneyPrinter
-from .youtube import YouTube
+from .youtube import YouTube, YouTubeError
 
 log = logging.getLogger("shortsbot")
 
-JOBS = ("produce", "trends", "stats", "report")
+JOBS = ("produce", "trends", "analyze", "stats", "report", "approve")
+
+
+MUSIC_TYPES = (".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus")
+
+
+class SetupError(RuntimeError):
+    """Something the user must set up (not a bug): not connected, no AI key..."""
+
+
+def is_temporary(e: Exception) -> bool:
+    import requests
+    return isinstance(e, (LLMBusy, requests.ConnectionError, requests.Timeout))
 
 
 def youtube_for(channel_id: str) -> YouTube:
@@ -120,13 +132,29 @@ class Engine:
             d = db.for_channel(cid)
             if self.cfg["schedule"].get("keep_awake", True):
                 power.keep_awake(True)
+            base, _, arg = name.partition(":")
             try:
-                getattr(self, name)(ch)
+                getattr(self, base)(ch, *([arg] if arg else []))
+                if base in ("produce", "trends", "analyze"):
+                    d.kv_set(f"{base}_retry", None)
+                    if base == "trends":
+                        d.kv_set("analyze_retry", None)
             except Exception as e:
+                temporary = is_temporary(e)
                 log.error("[%s] %s failed: %s\n%s", ch["name"], name, e, traceback.format_exc())
-                errors.record(f"job:{name}", e)
-                self._set(ch, f"{t('error', self.lang)} ({t('job_' + name, self.lang)}): {e}", 0)
-                d.add_report("error", f"{t('error', self.lang)}: {t('job_' + name, self.lang)}",
+                if not temporary and not isinstance(e, SetupError):  # only real bugs go to the bug report
+                    errors.record(f"job:{base}", e)
+                reason = t("err_ai_busy", self.lang) if isinstance(e, LLMBusy) else e
+                msg = f"{t('error', self.lang)} ({t('job_' + base, self.lang)}): {reason}"
+                if temporary and base in ("produce", "trends", "analyze"):
+                    if base == "trends" and d.kv_get("last_trends", 0) > time.time() - 600:
+                        base = "analyze"  # trends were saved, only the AI analysis needs a retry
+                    retry = d.kv_get(f"{base}_retry") or {"n": 0}
+                    if retry["n"] < 3:  # a busy AI service or a network blip: try again in 20 minutes
+                        d.kv_set(f"{base}_retry", {"n": retry["n"] + 1, "at": time.time() + 1200})
+                        msg += "  " + t("will_retry", self.lang)
+                self._set(ch, msg, 0)
+                d.add_report("error", f"{t('error', self.lang)}: {t('job_' + base, self.lang)}",
                              f"{e}\n\n{traceback.format_exc()}")
             finally:
                 power.keep_awake(False)
@@ -179,6 +207,12 @@ class Engine:
         if not ch.get("autopilot", True) or self.cfg["schedule"].get("paused"):
             return
         waiting_for_power = self.cfg["schedule"].get("pause_on_battery", True) and power.on_battery()
+        connected = is_connected(ch["id"])
+        for job in ("produce", "trends", "analyze"):
+            retry = d.kv_get(f"{job}_retry")
+            if retry and retry.get("at") and time.time() >= retry["at"] and connected and not waiting_for_power:
+                d.kv_set(f"{job}_retry", {"n": retry["n"], "at": None})
+                self.submit(ch["id"], job)
         done = d.kv_get("slots_done", {})
         for slot_time in ch.get("upload_times", []):
             key = f"{today} {slot_time}"
@@ -186,12 +220,12 @@ class Engine:
             slot = now.replace(hour=h, minute=m, second=0, microsecond=0)
             # Run each slot once; catch up if the PC was asleep (< 3 hours late).
             if key not in done and slot <= now <= slot + dt.timedelta(hours=3):
-                if waiting_for_power:  # try again when the charger is plugged in
+                if waiting_for_power or not connected:  # try again later (charger / YouTube login)
                     continue
                 done[key] = time.time()
                 d.kv_set("slots_done", {k: v for k, v in done.items() if k.startswith(today)})
                 self.submit(ch["id"], "produce")
-        if not is_connected(ch["id"]):
+        if not connected:
             return
         sch = self.cfg["schedule"]
         cost = 100 * len(ch.get("trend_queries") or [1]) + 2
@@ -218,7 +252,10 @@ class Engine:
         L, d, yt = self.lang, db.for_channel(ch["id"]), youtube_for(ch["id"])
         llm = LLM(self.cfg)
         self._set(ch, t("st_checking", L), 2)
-        yt._credentials()  # fail early if this channel is not connected
+        try:
+            yt._credentials()  # fail early if this channel is not connected
+        except YouTubeError as e:
+            raise SetupError(t("err_not_connected", L)) from e
         # A video that rendered but failed to upload is uploaded first (no wasted render).
         pending = d.one("SELECT * FROM videos WHERE status='ready' AND youtube_id IS NULL AND file != '' "
                         "AND created_at > ? ORDER BY id LIMIT 1", (time.time() - 3 * 86400,))
@@ -228,27 +265,32 @@ class Engine:
             self._upload(ch, d, yt, pending["id"], Path(pending["file"]), md)
             return
         if not llm.ready():
-            raise RuntimeError(t("err_no_ai", L))
+            raise SetupError(t("err_no_ai", L))
         self.mpt.ensure_up()
 
         self._set(ch, t("st_planning", L), 5)
         try:
-            plan = brain.plan_video(llm, ch, d, L)
+            plan, check = self._plan_checked(ch, d, llm)
         finally:
             config.save(self.cfg)  # keeps an auto-selected AI model
         md = brain.finalize_metadata(plan)
+        notes = check["verdict"] + (": " + "; ".join(check["issues"]) if check.get("issues") else "")
         vid = d.execute(
-            "INSERT INTO videos(created_at,topic,angle,hook,script,title,description,tags,status,source)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO videos(created_at,topic,angle,hook,script,title,description,tags,status,source,"
+            "format,check_notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (time.time(), plan["topic"], plan["angle"], plan["hook"], plan["script"], md["title"],
-             md["description"], ",".join(md["tags"]), "generating", plan["source"])).lastrowid
-        log.info("Plan: %s | %s | %s", plan["topic"], md["title"], plan.get("why"))
+             md["description"], ",".join(md["tags"]), "generating", plan["source"], plan.get("format"),
+             notes[:1000])).lastrowid
+        brain.remember_format(d, plan.get("format", ""))
+        log.info("Plan [%s, check %s]: %s | %s | %s", plan.get("format"), check["verdict"], plan["topic"],
+                 md["title"], plan.get("why"))
 
         try:
             self._set(ch, f"{t('st_rendering', L)}: {plan['topic']}", 10)
             task = self.mpt.make_video(
                 plan["topic"], plan["script"], plan["search_terms"], ch,
                 self.cfg["stock"]["source"], self.cfg["moneyprinter"].get("max_generation_minutes", 30),
+                music=self._music_for(ch),
                 on_progress=lambda p: self._set(ch, f"{t('st_rendering', L)}: {pct(p, L)}", 10 + int(p * 0.6)))
             stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
             path = self.mpt.download(task["videos"][0], config.channel_dir(ch["id"]) / "videos" / f"{stamp}.mp4")
@@ -259,7 +301,70 @@ class Engine:
         except Exception as e:
             d.execute("UPDATE videos SET status='failed', error=? WHERE id=?", (str(e)[:500], vid))
             raise
+        if ch.get("review_before_publish") or check["verdict"] == "risky":
+            d.execute("UPDATE videos SET status='review' WHERE id=?", (vid,))
+            self._set(ch, f"👀 {t('st_waiting_review', L)}: {md['title']}", 100)
+            return
         self._upload(ch, d, yt, vid, path, md)
+
+    def approve(self, ch: dict, video_id: str) -> None:
+        """Upload a video the owner approved on the Videos tab."""
+        d, yt = db.for_channel(ch["id"]), youtube_for(ch["id"])
+        v = d.one("SELECT * FROM videos WHERE id=? AND status='review'", (int(video_id),))
+        if not v:
+            return
+        if not v["file"] or not Path(v["file"]).exists():
+            d.execute("UPDATE videos SET status='failed', error=? WHERE id=?", ("video file missing", v["id"]))
+            raise RuntimeError("The video file is missing, it can't be uploaded.")
+        try:
+            yt._credentials()
+        except YouTubeError as e:
+            raise SetupError(t("err_not_connected", self.lang)) from e
+        md = {"title": v["title"], "description": v["description"],
+              "tags": [x for x in (v["tags"] or "").split(",") if x]}
+        self._upload(ch, d, yt, v["id"], Path(v["file"]), md)
+
+    def _plan_checked(self, ch: dict, d, llm) -> tuple[dict, dict]:
+        """Plan, make sure it isn't a repeat, then fact-check (fixes applied, risky plans re-planned once)."""
+        L = self.lang
+        avoid = None
+        for attempt in range(2):
+            plan = brain.plan_video(llm, ch, d, L, avoid=avoid)
+            repeat = brain.too_similar(plan, d)
+            if repeat and attempt == 0 and plan.get("source") != "owner":
+                log.info("Plan too close to an old video (%s), planning again", repeat)
+                avoid = repeat
+                continue
+            if not ch.get("fact_check", True):
+                return plan, {"verdict": "off", "issues": []}
+            self._set(ch, t("st_fact_check", L), 8)
+            check = brain.fact_check(llm, ch, plan)
+            if check["verdict"] == "fixed":
+                plan["script"] = check.get("script") or plan["script"]
+                plan["title"] = check.get("title") or plan["title"]
+            if check["verdict"] == "risky" and attempt == 0 and plan.get("source") != "owner":
+                log.info("Fact check flagged the plan as risky (%s), planning again", check.get("issues"))
+                avoid = plan["topic"]
+                continue
+            return plan, check
+        return plan, check
+
+    def _music_for(self, ch: dict) -> dict:
+        """Background music that can't cause copyright claims."""
+        mode = ch.get("music", "none")
+        if mode == "engine":
+            return {"bgm_type": "random"}
+        if mode == "own":
+            folder = Path(self.cfg["stock"].get("music_folder") or "")
+            files = [p for p in folder.glob("*") if p.suffix.lower() in MUSIC_TYPES] \
+                if folder.is_dir() else []
+            if files:
+                import random
+                f = self.mpt.import_music(random.choice(files))
+                if f:
+                    return {"bgm_type": "random", "bgm_file": f}
+            log.warning("No music files found in the music folder, making the video without music")
+        return {"bgm_type": ""}
 
     def _upload(self, ch: dict, d, yt, vid: int, path: Path, md: dict) -> None:
         L = self.lang
@@ -285,7 +390,8 @@ class Engine:
         self._set(ch, t("st_trends", L), 10)
         lng = ch.get("content_language", "en")
         queries = ch.get("trend_queries") or [ch["niche"]]
-        rows = yt.trending_shorts(queries, ch.get("region_code") or languages.lang(lng)["region"], lng)
+        rows = yt.trending_shorts(queries, ch.get("region_code") or languages.lang(lng)["region"], lng,
+                                  category_id=ch.get("category_id", ""))
         quota.spend(units=100 * len(queries) + 2)
         now = time.time()
         d.executemany(
@@ -297,6 +403,11 @@ class Engine:
         d.execute("DELETE FROM trends WHERE scanned_at < ?", (now - 14 * 86400,))
         d.kv_set("last_trends", now)
         self._set(ch, t("st_trends_found", L).format(n=len(rows)), 60)
+        self.analyze(ch)
+
+    def analyze(self, ch: dict) -> None:
+        """AI analysis of the saved trends (retried on its own, so no extra YouTube quota is spent)."""
+        L, d = self.lang, db.for_channel(ch["id"])
         llm = LLM(self.cfg)
         if llm.ready():
             brain.analyze_trends(llm, ch, d, L)

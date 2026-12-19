@@ -65,6 +65,9 @@ CHANNEL_DEFAULTS: dict = {
     "subtitle_position": "center",
     "font_size": 75,
     "bgm_volume": 0.15,
+    "music": "none",             # none / own (your licensed music folder) / engine (built-in, licence unclear)
+    "fact_check": True,          # the AI double-checks every script before rendering
+    "review_before_publish": False,  # videos wait on the Videos tab until you approve them
     "video_clip_duration": 3,
     "delete_after_upload": False,
     "youtube_title": "",         # filled after connecting
@@ -87,6 +90,7 @@ DEFAULTS: dict = {
         "pixabay_api_key": "",
         "pexels_api_key": "",
         "coverr_api_key": "",
+        "music_folder": "",      # your own licensed music (e.g. YouTube Audio Library downloads)
     },
     "moneyprinter": {
         "url": "http://127.0.0.1:8080",
@@ -112,6 +116,8 @@ DEFAULTS: dict = {
         "branch": "desktop-app",
         "github_token": "",
         "check_on_start": True,
+        "auto_report": True,      # with a GitHub token: send new errors automatically
+
     },
     "active_channel": "",
     "channels": [],

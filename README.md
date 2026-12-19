@@ -67,7 +67,7 @@ Masaüstündeki simgeye tıkla:
 | Sekme | Ne var |
 |---|---|
 | Panel | Tüm özet, grafik ve tek tuşla işlemler |
-| Videolar | Üretilen tüm videolar ve istatistikleri. Çift tıklayınca YouTube'da açılır, tek tıklayınca senaryo, açıklama ve etiketler görünür. |
+| Videolar | Üretilen tüm videolar ve istatistikleri. Çift tıklayınca YouTube'da açılır, tek tıklayınca senaryo, format ve bilgi kontrolü görünür. Onay bekleyen videolar için İzle / Onayla ve yayınla / Reddet. |
 | Trendler | En hızlı büyüyen Shorts listesi ve yapay zekanın trend yorumu |
 | Raporlar | Günlük raporlar, trend analizleri ve hata kayıtları |
 | Konular | Kendi konu fikirlerin ve izleyicilerden gelen istekler |
@@ -82,7 +82,12 @@ Masaüstündeki simgeye tıkla:
 - **Uygulama kapalıyken yükleme yapar mı?** Hayır, uygulamanın açık olması gerekir. Kurulum onu Windows başlangıcına ekler. İstemezsen `shell:startup` klasöründeki kısayolu sil.
 - **YouTube kotası yeter mi?** Evet. Trend taraması günde 3 kez yapılır ve ücretsiz kotanın küçük bir kısmını kullanır.
 - **Para kazanma (monetization) için dikkat:** YouTube, tekrar eden ve düşük emekli içeriği para kazanmaya kabul etmeyebilir. Uygulama her videoyu özgün yazdırır ve yapay içerik beyanını (`containsSyntheticMedia`) otomatik işaretler. Yine de ara ara videolara göz at.
-- **Hata olursa ne yapayım?** Üstteki **🐞 Hata bildir** butonuna bas. Otomatik toplanan hatalar ve son kayıtlar eklenmiş bir GitHub sayfası açılır, **Create**'e basman yeterli. Anahtarların ve şifrelerin rapora girmez. (GitHub hesabı gerekir.)
+- **Telif sorunu olur mu?** Görüntüler Pixabay/Pexels/Coverr'dan (ticari kullanım serbest), ses Microsoft Edge seslendirmesi. Müzik varsayılan olarak kapalı. Müzik istersen Kanallar → **Arka plan müziği** → **Kendi müzik klasörüm** seç ve klasöre sadece kullanma iznin olan parçaları koy (Ayarlar'daki **Ücretsiz müzik (YouTube Ses Kitaplığı)** düğmesi oradan indirmeni sağlar).
+- **Yanlış bilgi verir mi?** Kanal ayarındaki **Her metni doğrula** açıkken yapay zekâ her metni ikinci kez kontrol eder, küçük hataları düzeltir, riskli videoyu yayınlamaz. Tam kontrol istersen **Yayından önce onayla**'yı aç: videolar Videolar sekmesinde senin onayını bekler.
+- **Trendler alakasız geliyor:** Kanallar → **YouTube kategorisi**'ni kanalına uygun seç (ör. teknoloji için Bilim ve Teknoloji (28)). Trend taraması sadece o kategoriye bakar.
+- **"Gemini 503 / high demand" hatası:** Google'ın sunucuları anlık yoğun demek. Uygulama kendisi bekleyip tekrar dener, gerekirse başka modele geçer ve 20 dakika sonra işi yeniden dener. Senin bir şey yapman gerekmez.
+- **Hata olursa ne yapayım?** Üstteki **🐞 Hata bildir** butonuna bas. Ayarlar'da GitHub token varsa rapor tek tıkla gider; yoksa raporun dolu olduğu bir GitHub sayfası açılır, **Create**'e basman yeterli. Anahtarların ve şifrelerin rapora girmez.
+- **Hata raporlarını tek tıkla / otomatik göndermek için GitHub token:** github.com → sağ üstte profil → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**. Ad ver, süre seç, **Repository access**'te **Only select repositories** ile sadece bu uygulamanın deposunu seç. **Permissions** → **Issues: Read and write**. Oluşan token'ı Ayarlar → Güncellemeler → **GitHub token** alanına yapıştır ve kaydet. **Hataları otomatik gönder** açıksa yeni hatalar arka planda kendiliğinden gider. Token şifreli saklanır, kimseyle paylaşma.
 - **Pencere olmadan çalıştırma:** `.venv\Scripts\python cli.py run` (diğer komutlar: `channels`, `produce`, `trends`, `stats`, `report`, `auth`).
 
 ## Güncelleme

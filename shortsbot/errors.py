@@ -20,6 +20,7 @@ from pathlib import Path
 from . import __version__, config
 
 MAX_ENTRIES = 50
+GITHUB_API = "https://api.github.com"
 _lock = threading.Lock()
 
 _SECRET_PATTERNS = [
@@ -156,9 +157,8 @@ def environment() -> str:
             f"- Python: {sys.version.split()[0]}")
 
 
-def issue_url(repo: str, title: str, description: str, log_tail: str = "",
-              include: list[dict] | None = None) -> str:
-    """Build a prefilled 'new issue' link (GitHub limits URLs, so the body is trimmed)."""
+def issue_body(description: str, log_tail: str = "", include: list[dict] | None = None,
+               limit: int = 60000) -> str:
     parts = [description.strip() or "-", "", "### Environment", environment()]
     for e in include or []:
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(e["last"]))
@@ -166,7 +166,17 @@ def issue_url(repo: str, title: str, description: str, log_tail: str = "",
                   e["message"], "```", e["traceback"][-1200:], "```"]
     if log_tail:
         parts += ["", "### Log", "```", sanitize(log_tail)[-2500:], "```"]
+    if include:
+        # Hidden markers let the next report find this issue instead of opening a duplicate.
+        parts += ["", " ".join(f"<!-- sgs-sig:{e['sig']} -->" for e in include)]
     body = "\n".join(parts)
+    return body if len(body) <= limit else body[:limit] + "\n…"
+
+
+def issue_url(repo: str, title: str, description: str, log_tail: str = "",
+              include: list[dict] | None = None) -> str:
+    """Build a prefilled 'new issue' link (GitHub limits URLs, so the body is trimmed)."""
+    body = issue_body(description, log_tail, include)
     labels = "bug,auto-report" if include else "bug"
     while True:
         url = (f"https://github.com/{repo}/issues/new?"
@@ -174,6 +184,52 @@ def issue_url(repo: str, title: str, description: str, log_tail: str = "",
         if len(url) <= 7800 or len(body) < 500:
             return url
         body = body[: int(len(body) * 0.8)] + "\n…"
+
+
+class SubmitError(Exception):
+    pass
+
+
+def submit(repo: str, token: str, title: str, description: str, log_tail: str = "",
+           include: list[dict] | None = None) -> str:
+    """Send the report straight to GitHub Issues (no browser). Returns the issue link.
+
+    If an open issue already carries one of these error signatures, a comment is added
+    to it instead of opening a duplicate.
+    """
+    import requests
+
+    api = f"{GITHUB_API}/repos/{repo}"
+    h = {"Accept": "application/vnd.github+json", "Authorization": f"Bearer {token.strip()}",
+         "User-Agent": "ShortsGrowthStudio-reporter", "X-GitHub-Api-Version": "2022-11-28"}
+    body = issue_body(description, log_tail, include)
+    try:
+        if include:
+            r = requests.get(f"{api}/issues", headers=h, timeout=20,
+                             params={"state": "open", "labels": "auto-report", "per_page": 50})
+            if r.status_code == 200:
+                sigs = [f"sgs-sig:{e['sig']}" for e in include]
+                for issue in r.json():
+                    if "pull_request" not in issue and any(x in (issue.get("body") or "") for x in sigs):
+                        c = requests.post(f"{api}/issues/{issue['number']}/comments", headers=h,
+                                          json={"body": f"**{sanitize(title)[:120]}** (again)\n\n{body}"},
+                                          timeout=20)
+                        if c.status_code in (200, 201):
+                            return issue["html_url"]
+                        break
+        payload = {"title": sanitize(title)[:120], "body": body,
+                   "labels": ["bug", "auto-report"] if include else ["bug"]}
+        r = requests.post(f"{api}/issues", headers=h, json=payload, timeout=20)
+        if r.status_code == 422:          # labels not allowed for this token: send without them
+            payload.pop("labels")
+            r = requests.post(f"{api}/issues", headers=h, json=payload, timeout=20)
+    except requests.RequestException as e:
+        raise SubmitError(f"network: {type(e).__name__}") from e
+    if r.status_code in (200, 201):
+        return r.json().get("html_url", "")
+    if r.status_code in (401, 403, 404):
+        raise SubmitError(f"token ({r.status_code})")
+    raise SubmitError(f"GitHub {r.status_code}")
 
 
 def install_hooks() -> None:

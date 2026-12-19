@@ -333,9 +333,17 @@ class App(ctk.CTk):
         ctk.CTkLabel(top, text=self.tr("videos_hint"), text_color=MUTED).pack(side="left")
         ctk.CTkButton(top, text=self.tr("open_videos_folder"), width=200, fg_color="#444",
                       command=lambda: self._open_folder(config.channel_dir(self.ch["id"]) / "videos")).pack(side="right")
+        self.review_bar = ctk.CTkFrame(top, fg_color="transparent")
+        self.review_bar.pack(side="right", padx=8)
+        ctk.CTkButton(self.review_bar, text="▶ " + self.tr("watch"), width=110, fg_color="#444",
+                      command=self._watch_selected).pack(side="left", padx=3)
+        self._btn(self.review_bar, "✓ " + self.tr("approve"), self._approve_selected, primary=True,
+                  width=150).pack(side="left", padx=3)
+        ctk.CTkButton(self.review_bar, text="✗ " + self.tr("reject"), width=110, fg_color="#B71C1C",
+                      hover_color="#7F0000", command=self._reject_selected).pack(side="left", padx=3)
         self.videos_tree = self._tree(tab, [
             ("date", self.tr("col_date"), 120), ("title", self.tr("col_title"), 360),
-            ("topic", self.tr("col_topic"), 220), ("status", self.tr("col_status"), 90),
+            ("topic", self.tr("col_topic"), 200), ("status", self.tr("col_status"), 115),
             ("views", self.tr("col_views"), 80), ("likes", self.tr("col_likes"), 70),
             ("comments", self.tr("col_comments"), 70), ("ret", self.tr("col_ret"), 80),
             ("subs", self.tr("col_subs"), 70)], height=18)
@@ -343,6 +351,52 @@ class App(ctk.CTk):
         self.videos_tree.bind("<<TreeviewSelect>>", lambda e: self._show_video_detail())
         self.video_detail = ctk.CTkTextbox(tab, height=160, wrap="word")
         self.video_detail.pack(fill="x", padx=10, pady=(0, 6))
+
+    def _selected_video(self):
+        sel = self.videos_tree.selection()
+        if not sel:
+            messagebox.showinfo(self.tr("tab_videos"), self.tr("select_video"))
+            return None
+        return self.d.one("SELECT * FROM videos WHERE id=?", (int(sel[0].split(":")[0]),))
+
+    def _watch_selected(self):
+        v = self._selected_video()
+        if not v:
+            return
+        if v.get("youtube_id"):
+            webbrowser.open(f"https://www.youtube.com/shorts/{v['youtube_id']}")
+        elif v.get("file") and os.path.exists(v["file"]):
+            if sys.platform == "win32":
+                os.startfile(v["file"])
+            else:
+                subprocess.Popen(["xdg-open", v["file"]])
+        else:
+            messagebox.showinfo(self.tr("tab_videos"), self.tr("no_file"))
+
+    def _approve_selected(self):
+        v = self._selected_video()
+        if not v:
+            return
+        if v["status"] != "review":
+            messagebox.showinfo(self.tr("tab_videos"), self.tr("not_in_review"))
+            return
+        self.engine.submit(self.ch["id"], f"approve:{v['id']}")
+        self._mark_dirty()
+
+    def _reject_selected(self):
+        v = self._selected_video()
+        if not v or v["status"] != "review":
+            if v:
+                messagebox.showinfo(self.tr("tab_videos"), self.tr("not_in_review"))
+            return
+        if messagebox.askyesno(self.tr("reject"), self.tr("confirm_reject")):
+            if v.get("file"):
+                try:
+                    os.remove(v["file"])
+                except OSError:
+                    pass
+            self.d.execute("UPDATE videos SET status='rejected', file='' WHERE id=?", (v["id"],))
+            self._mark_dirty()
 
     def _show_video_detail(self):
         sel = self.videos_tree.selection()
@@ -354,6 +408,10 @@ class App(ctk.CTk):
         text = (f"{self.tr('col_title')}: {v['title']}\n{self.tr('hook')}: {v['hook']}\n\n"
                 f"{self.tr('script')}:\n{v['script']}\n\n{self.tr('description')}:\n{v['description']}\n\n"
                 f"{self.tr('tags')}: {v['tags']}")
+        if v.get("check_notes"):
+            text = f"🛡 {self.tr('fact_check_result')}: {v['check_notes']}\n" + text
+        if v.get("format"):
+            text = f"🎬 {self.tr('format')}: {v['format']}\n" + text
         if v.get("error"):
             text = f"{self.tr('error').upper()}: {v['error']}\n\n" + text
         self.video_detail.delete("1.0", "end")
@@ -506,6 +564,11 @@ class App(ctk.CTk):
           kind="option", options=list(self.subpos_map)); r += 1
         f(r, "font_size", self.tr("f_font_size"), ch["font_size"], kind="option",
           options=["55", "65", "75", "85", "95"]); r += 1
+        self.music_map = {self.tr("music_none"): "none", self.tr("music_own"): "own",
+                          self.tr("music_engine"): "engine"}
+        inv5 = {v: k for k, v in self.music_map.items()}
+        f(r, "music", self.tr("f_music"), inv5.get(ch.get("music", "none"), inv5["none"]), kind="option",
+          options=list(self.music_map), hint=self.tr("h_music")); r += 1
         f(r, "bgm_volume", self.tr("f_music_volume"), ch["bgm_volume"], kind="option",
           options=["0", "0.1", "0.15", "0.2", "0.3"]); r += 1
         f(r, "video_clip_duration", self.tr("f_clip_duration"), ch["video_clip_duration"], kind="option",
@@ -528,6 +591,11 @@ class App(ctk.CTk):
         f(r, "made_for_kids", self.tr("f_kids"), ch["made_for_kids"], kind="switch"); r += 1
         f(r, "contains_synthetic_media", self.tr("f_synthetic"), ch["contains_synthetic_media"], kind="switch",
           hint=self.tr("h_synthetic")); r += 1
+        self._section(sf, r, "🛡 " + self.tr("sec_quality")); r += 1
+        f(r, "fact_check", self.tr("f_fact_check"), ch.get("fact_check", True), kind="switch",
+          hint=self.tr("h_fact_check")); r += 1
+        f(r, "review_before_publish", self.tr("f_review"), ch.get("review_before_publish", False), kind="switch",
+          hint=self.tr("h_review")); r += 1
         self._btn(sf, self.tr("save_channel"), self._save_channel, primary=True, height=40).grid(
             row=r, column=0, sticky="w", padx=8, pady=16)
 
@@ -560,6 +628,9 @@ class App(ctk.CTk):
             "subtitle_position": self.subpos_map[f["subtitle_position"].get()],
             "font_size": int(f["font_size"].get()),
             "bgm_volume": float(f["bgm_volume"].get()),
+            "music": self.music_map[f["music"].get()],
+            "fact_check": bool(f["fact_check"].get()),
+            "review_before_publish": bool(f["review_before_publish"].get()),
             "video_clip_duration": int(f["video_clip_duration"].get()),
             "delete_after_upload": bool(f["delete_after_upload"].get()),
             "autopilot": bool(f["autopilot"].get()),
@@ -720,6 +791,16 @@ class App(ctk.CTk):
           hint="pexels.com/api"); r += 1
         f(r, "stock.coverr_api_key", "Coverr API key", c["stock"]["coverr_api_key"], secret=True,
           hint="coverr.co/developers"); r += 1
+        f(r, "stock.music_folder", self.tr("f_music_folder"), c["stock"].get("music_folder", ""),
+          hint=self.tr("h_music_folder")); r += 1
+        mrow = ctk.CTkFrame(sf, fg_color="transparent")
+        mrow.grid(row=r, column=1, sticky="w", padx=8)
+        ctk.CTkButton(mrow, text="📁 " + self.tr("pick_folder"), width=150, fg_color="#444",
+                      command=self._pick_music_folder).pack(side="left")
+        ctk.CTkButton(mrow, text="🎵 " + self.tr("audio_library"), width=190, fg_color="#444",
+                      command=lambda: webbrowser.open("https://studio.youtube.com/channel/UC/music")).pack(
+            side="left", padx=6)
+        r += 1
 
         self._section(sf, r, "🔐 " + self.tr("sec_google")); r += 1
         ctk.CTkButton(sf, text=self.tr("pick_client_secret"), fg_color="#444",
@@ -776,6 +857,8 @@ class App(ctk.CTk):
         f(r, "update.check_on_start", self.tr("f_check_on_start"), c["update"]["check_on_start"], kind="switch"); r += 1
         f(r, "update.github_token", self.tr("f_github_token"), c["update"]["github_token"], secret=True,
           hint=self.tr("h_github_token")); r += 1
+        f(r, "update.auto_report", self.tr("f_auto_report"), c["update"].get("auto_report", True), kind="switch",
+          hint=self.tr("h_auto_report")); r += 1
 
         btns = ctk.CTkFrame(sf, fg_color="transparent")
         btns.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=16)
@@ -855,7 +938,7 @@ class App(ctk.CTk):
         c["ui"]["scale"] = int(s["ui.scale"].get().rstrip("%")) / 100
         self._store_provider_fields(self._active_provider)
         c["llm"]["provider"] = self._active_provider
-        for k in ("source", "pixabay_api_key", "pexels_api_key", "coverr_api_key"):
+        for k in ("source", "pixabay_api_key", "pexels_api_key", "coverr_api_key", "music_folder"):
             c["stock"][k] = s[f"stock.{k}"].get().strip()
         for k in ("url", "folder", "python"):
             c["moneyprinter"][k] = s[f"moneyprinter.{k}"].get().strip()
@@ -870,6 +953,7 @@ class App(ctk.CTk):
         c["schedule"]["trend_scan_hours"] = int(s["schedule.trend_scan_hours"].get())
         c["schedule"]["stats_refresh_hours"] = int(s["schedule.stats_refresh_hours"].get())
         c["update"]["check_on_start"] = bool(s["update.check_on_start"].get())
+        c["update"]["auto_report"] = bool(s["update.auto_report"].get())
         c["update"]["github_token"] = s["update.github_token"].get().strip()
         # Use the stock source that has a key if the chosen one has none.
         if not c["stock"].get(f"{c['stock']['source']}_api_key"):
@@ -889,6 +973,13 @@ class App(ctk.CTk):
             return
         if not quiet:
             messagebox.showinfo(self.tr("saved"), self.tr("settings_saved"))
+
+    def _pick_music_folder(self):
+        folder = filedialog.askdirectory(title=self.tr("f_music_folder"))
+        if folder:
+            w = self.sf["stock.music_folder"]
+            w.delete(0, "end")
+            w.insert(0, folder)
 
     def _test_all(self):
         self._save_settings(quiet=True)
@@ -938,6 +1029,10 @@ class App(ctk.CTk):
 
     # ============================================================ actions
     def _run(self, job):
+        if job in ("produce", "trends", "stats", "report") and not is_connected(self.ch["id"], max_age=0):
+            messagebox.showinfo("YouTube", self.tr("err_not_connected"))
+            self.tabs.set(self.tab_names["tab_channels"])
+            return
         if not self.engine.submit(self.ch["id"], job):
             messagebox.showinfo(self.tr("queued"), self.tr("already_queued"))
 
@@ -985,6 +1080,40 @@ class App(ctk.CTk):
         subprocess.Popen([py, str(config.APP_DIR / "app.py")], cwd=str(config.APP_DIR))
         self.destroy()
 
+    def _auto_report(self):
+        """With a GitHub token, new errors are sent in the background (no clicks, no browser)."""
+        u = self.cfg["update"]
+        token = (u.get("github_token") or "").strip()
+        if not token or not u.get("auto_report", True) or getattr(self, "_reporting", False):
+            return
+        if time.time() < getattr(self, "_next_auto_report", 0):
+            return
+        auto = errors.pending()
+        if not auto:
+            return
+        self._reporting = True
+        self._next_auto_report = time.time() + 600
+
+        def work():
+            try:
+                for e in auto:          # one issue (or comment) per error type
+                    errors.submit(u["repo"], token, f"[Bug] Auto report: {e['where']} {e['type']}",
+                                  f"Sent automatically.\n\n{self._env_line()}", "", [e])
+                    errors.mark_reported([e["sig"]])
+                log.info("Error reports sent automatically: %d", len(auto))
+            except Exception as ex:
+                log.warning("Automatic error report failed: %s", ex)
+                self._next_auto_report = time.time() + 3600
+            finally:
+                self._reporting = False
+                self.after(0, self._refresh_bug_badge)
+        threading.Thread(target=work, daemon=True, name="auto-report").start()
+
+    def _env_line(self) -> str:
+        return (f"UI {self.L} · AI {self.cfg['llm']['provider']} · stock {self.cfg['stock']['source']} · "
+                f"channels {len(self.cfg['channels'])} · build "
+                f"{config.installed_version().get('sha', '')[:7] or '-'}")
+
     def _bug_report(self):
         auto = errors.pending()
         win = ctk.CTkToplevel(self)
@@ -1009,19 +1138,38 @@ class App(ctk.CTk):
             logs = ""
             if include.get() and config.LOG_PATH.exists():
                 logs = "\n".join(config.LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()[-40:])
-            extra = (f"UI {self.L} · AI {self.cfg['llm']['provider']} · stock {self.cfg['stock']['source']} · "
-                     f"channels {len(self.cfg['channels'])} · build "
-                     f"{config.installed_version().get('sha', '')[:7] or '-'}")
+            extra = self._env_line()
             title = desc.splitlines()[0][:80] if desc else (
                 f"Auto report: {auto[-1]['where']} {auto[-1]['type']}" if auto else "Problem report")
             return "[Bug] " + title, f"{desc or '-'}\n\n{extra}", logs
 
         def send():
             title, desc, logs = parts()
-            webbrowser.open(errors.issue_url(self.cfg["update"]["repo"], title, desc, logs, auto))
-            errors.mark_reported([e["sig"] for e in auto])
-            self._refresh_bug_badge()
-            win.destroy()
+            repo = self.cfg["update"]["repo"]
+            token = (self.cfg["update"].get("github_token") or "").strip()
+            sigs = [e["sig"] for e in auto]
+            if not token:
+                webbrowser.open(errors.issue_url(repo, title, desc, logs, auto))
+                errors.mark_reported(sigs)
+                self._refresh_bug_badge()
+                win.destroy()
+                return
+            send_btn.configure(state="disabled", text="⏳ " + self.tr("bug_sending"))
+
+            def work():
+                try:
+                    link = errors.submit(repo, token, title, desc, logs, auto)
+                except Exception as e:
+                    log.warning("Bug report via API failed (%s), opening the browser instead", e)
+                    self.after(0, lambda: (webbrowser.open(errors.issue_url(repo, title, desc, logs, auto)),
+                                           errors.mark_reported(sigs), self._refresh_bug_badge(),
+                                           win.destroy()))
+                    return
+                errors.mark_reported(sigs)
+                log.info("Bug report sent: %s", link)
+                self.after(0, lambda: (self._refresh_bug_badge(), win.destroy(),
+                                       messagebox.showinfo(self.tr("report_bug"), self.tr("bug_sent"))))
+            threading.Thread(target=work, daemon=True, name="bug-report").start()
 
         def copy():
             title, desc, logs = parts()
@@ -1033,7 +1181,8 @@ class App(ctk.CTk):
 
         row = ctk.CTkFrame(win, fg_color="transparent")
         row.pack(pady=12)
-        self._btn(row, self.tr("bug_send"), send, primary=True).pack(side="left", padx=6)
+        send_btn = self._btn(row, self.tr("bug_send"), send, primary=True)
+        send_btn.pack(side="left", padx=6)
         ctk.CTkButton(row, text=self.tr("copy"), fg_color="#444", command=copy).pack(side="left", padx=6)
 
     # -------------------------------------------------------------- update
@@ -1158,6 +1307,7 @@ class App(ctk.CTk):
         self._poll_n = getattr(self, "_poll_n", 0) + 1
         if self._poll_n % 16 == 1:
             self._refresh_bug_badge()
+            self._auto_report()
         while not self.log_q.empty():
             self.log_box.insert("end", self.log_q.get() + "\n")
             self.log_box.see("end")

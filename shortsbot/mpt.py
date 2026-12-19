@@ -145,8 +145,28 @@ class MoneyPrinter:
         return r.json().get("data") or {}
 
     # --------------------------------------------------------------- video
+    def import_music(self, src: Path) -> str | None:
+        """Copy one of the user's own (licensed) music files where the engine may read it."""
+        folder = self.cfg.get("folder")
+        if not folder:
+            return None
+        import hashlib
+        import shutil
+        dest_dir = Path(folder) / "storage" / "bgm"
+        try:
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            digest = hashlib.sha1(f"{src.resolve()}|{src.stat().st_size}".encode()).hexdigest()[:12]
+            dest = dest_dir / f"sgs-{digest}{src.suffix.lower()}"
+            if not dest.exists():
+                shutil.copy2(src, dest)
+            return str(dest)
+        except OSError as e:
+            log.warning("Could not use music file %s: %s", src.name, e)
+            return None
+
     def make_video(self, subject: str, script: str, terms: list[str], ch: dict, stock_source: str,
-                   max_minutes: int = 30, on_progress: Callable[[int], None] | None = None) -> dict:
+                   max_minutes: int = 30, on_progress: Callable[[int], None] | None = None,
+                   music: dict | None = None) -> dict:
         lng = languages.lang(ch.get("content_language", "en"))
         body = {
             "video_subject": subject,
@@ -160,7 +180,7 @@ class MoneyPrinter:
             "voice_name": ch.get("voice_name") or lng["voices"][0],
             "voice_rate": float(ch.get("voice_rate", 1.1)),
             "voice_volume": 1.0,
-            "bgm_type": "random",
+            "bgm_type": "",  # no music unless the channel chose a safe source (see Engine._music_for)
             "bgm_volume": float(ch.get("bgm_volume", 0.15)),
             "subtitle_enabled": True,
             "subtitle_position": ch.get("subtitle_position", "center"),
@@ -171,6 +191,10 @@ class MoneyPrinter:
             "stroke_width": 2.0,
             "n_threads": max(1, min(16, int(self.cfg.get("threads", 2) or 2))),
         }
+        if music:
+            body.update(music)
+        if not body.get("bgm_type"):
+            body["bgm_volume"] = 0.0
         if terms:
             body["video_terms"] = terms
         task_id = self._post("api/v1/videos", body)["task_id"]

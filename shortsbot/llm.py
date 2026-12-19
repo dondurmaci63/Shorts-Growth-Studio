@@ -10,15 +10,37 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 
 import requests
 
 log = logging.getLogger("shortsbot")
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
+# Waits between retries when a service is busy (HTTP 429/5xx). Busy spells are usually short.
+RETRY_DELAYS = (5, 15, 40)
+BUSY = (429, 500, 502, 503, 504)
+
+
+def post_with_retry(send) -> requests.Response:
+    """Call send() again after a pause while the server answers 'busy'."""
+    r = send()
+    for wait in RETRY_DELAYS:
+        if r.status_code not in BUSY:
+            break
+        retry_after = r.headers.get("Retry-After", "")
+        wait = min(int(retry_after), 60) if retry_after.isdigit() else wait
+        log.info("AI service busy (%s), retrying in %ss", r.status_code, wait)
+        time.sleep(wait)
+        r = send()
+    return r
 
 
 class LLMError(RuntimeError):
     pass
+
+
+class LLMBusy(LLMError):
+    """Temporary: the AI service is overloaded, rate limited or unreachable. Try again later."""
 
 
 # Every provider the app can use. "openai"-kind providers speak the OpenAI
@@ -126,10 +148,19 @@ class LLM:
                 self.model = new_model
                 self.settings["model"] = new_model
                 r = self._gemini_post(new_model, key, body)
+        if r.status_code in BUSY:
+            # Still overloaded: try another free Flash model just for this request.
+            for alt in gemini_fallback_models(key, exclude=self.model):
+                log.warning("Gemini %s is busy (%s), trying %s", self.model, r.status_code, alt)
+                r = self._gemini_post(alt, key, body)
+                if r.status_code not in BUSY:
+                    break
         if r.status_code in (401, 403) or (r.status_code == 400 and "API key" in r.text):
             raise LLMError("Gemini API key is invalid. Check it in Settings.")
         if r.status_code == 429:
-            raise LLMError("Gemini free limit reached for now, will try again later.")
+            raise LLMBusy("Gemini free limit reached for now, will try again later.")
+        if r.status_code in BUSY:
+            raise LLMBusy(f"Gemini is overloaded right now ({r.status_code}); the job will run again later.")
         if r.status_code >= 400:
             raise LLMError(f"Gemini error {r.status_code}: {r.text[:300]}")
         data = r.json()
@@ -145,10 +176,11 @@ class LLM:
     @staticmethod
     def _gemini_post(model: str, key: str, body: dict) -> requests.Response:
         try:
-            return requests.post(f"{GEMINI_BASE}/models/{model}:generateContent",
-                                 headers={"x-goog-api-key": key}, json=body, timeout=300)
+            return post_with_retry(lambda: requests.post(f"{GEMINI_BASE}/models/{model}:generateContent",
+                                                         headers={"x-goog-api-key": key}, json=body,
+                                                         timeout=300))
         except requests.RequestException as e:
-            raise LLMError(f"Cannot reach the Gemini API: {e}") from e
+            raise LLMBusy(f"Cannot reach the Gemini API: {e}") from e
 
     def _claude(self, system: str, prompt: str, schema: dict, max_tokens: int) -> dict:
         import anthropic
@@ -172,11 +204,13 @@ class LLM:
         except anthropic.AuthenticationError as e:
             raise LLMError("Claude API key is invalid. Check it in Settings.") from e
         except anthropic.RateLimitError as e:
-            raise LLMError("Claude rate limit reached, will try again later.") from e
+            raise LLMBusy("Claude rate limit reached, will try again later.") from e
         except anthropic.APIStatusError as e:
+            if e.status_code in BUSY or e.status_code == 529:
+                raise LLMBusy(f"Claude is overloaded right now ({e.status_code}).") from e
             raise LLMError(f"Claude API error {e.status_code}: {e.message}") from e
         except anthropic.APIConnectionError as e:
-            raise LLMError("Cannot reach the Claude API. Check your internet.") from e
+            raise LLMBusy("Cannot reach the Claude API. Check your internet.") from e
 
         if response.stop_reason == "refusal":
             raise LLMError("Claude declined this request.")
@@ -201,16 +235,18 @@ class LLM:
             "response_format": {"type": "json_object"},
         }
         try:
-            r = requests.post(url, headers=headers, json=body, timeout=300)
+            r = post_with_retry(lambda: requests.post(url, headers=headers, json=body, timeout=300))
             if r.status_code == 400 and "response_format" in r.text:
                 body.pop("response_format")
-                r = requests.post(url, headers=headers, json=body, timeout=300)
+                r = post_with_retry(lambda: requests.post(url, headers=headers, json=body, timeout=300))
         except requests.RequestException as e:
-            raise LLMError(f"Cannot reach {self.spec['name']}: {e}") from e
+            raise LLMBusy(f"Cannot reach {self.spec['name']}: {e}") from e
         if r.status_code in (401, 403):
             raise LLMError(f"{self.spec['name']} API key is invalid. Check it in Settings.")
         if r.status_code == 429:
-            raise LLMError(f"{self.spec['name']} rate limit reached, will try again later.")
+            raise LLMBusy(f"{self.spec['name']} rate limit reached, will try again later.")
+        if r.status_code in BUSY:
+            raise LLMBusy(f"{self.spec['name']} is overloaded right now ({r.status_code}).")
         if r.status_code >= 400:
             raise LLMError(f"{self.spec['name']} error {r.status_code}: {r.text[:300]}")
         text = r.json()["choices"][0]["message"]["content"] or ""
@@ -226,6 +262,28 @@ def parse_json_loose(text: str) -> dict:
         if not m:
             raise LLMError("AI did not return JSON.")
         return json.loads(m.group(0))
+
+
+def gemini_fallback_models(key: str, exclude: str = "", limit: int = 2) -> list[str]:
+    """Other usable Flash models (lite ones included), newest first."""
+    try:
+        r = requests.get(f"{GEMINI_BASE}/models", headers={"x-goog-api-key": key},
+                         params={"pageSize": 200}, timeout=30)
+        r.raise_for_status()
+    except requests.RequestException:
+        return []
+    names = []
+    for m in r.json().get("models", []):
+        name = m.get("name", "").removeprefix("models/")
+        if (name != exclude and "generateContent" in m.get("supportedGenerationMethods", [])
+                and "flash" in name and not any(x in name for x in ("image", "tts", "live", "audio", "exp",
+                                                                    "preview", "thinking"))):
+            names.append(name)
+
+    def version(n: str):
+        m = re.search(r"gemini-(\d+(?:\.\d+)?)", n)
+        return (float(m.group(1)) if m else 0.0, "lite" not in n)
+    return sorted(names, key=version, reverse=True)[:limit]
 
 
 def best_gemini_model(key: str) -> str | None:

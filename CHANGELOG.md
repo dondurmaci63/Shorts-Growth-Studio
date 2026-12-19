@@ -1,5 +1,17 @@
 # Yenilikler
 
+## 1.1.0
+- 🛟 Gemini "503 / aşırı yoğunluk" hatası çözüldü: bot önce birkaç kez bekleyip yeniden deniyor, olmazsa otomatik olarak başka bir Gemini modeline geçiyor. O da olmazsa 20 dakika sonra işi kendisi tekrar deniyor (en fazla 3 kez). Bu geçici hatalar artık hata raporuna da düşmüyor.
+- 🔌 YouTube'a bağlı olmayan kanalda video üretmeye çalışınca anlaşılır bir uyarı çıkıyor ve Kanallar sekmesi açılıyor. Bağlı olmayan kanalda otomatik yükleme saati boşa harcanmıyor.
+- 🎯 Trendler artık sadece kanalın YouTube kategorisinden taranıyor (ör. Bilim ve Teknoloji). Konu dışı videolar analize girmiyor.
+- 🎵 Telif güvenli müzik: varsayılan artık **müziksiz**. İstersen kendi müzik klasörünü (ör. YouTube Ses Kitaplığı'ndan indirdiğin parçalar) ya da motorun hazır müziklerini seçebilirsin.
+- 🧩 Tekrarlayan içerik koruması (para kazanma için): her video 8 farklı formattan biriyle (liste, efsane mi gerçek mi, karşılaştırma, hikâye...) sırayla üretiliyor. Eski bir videoya çok benzeyen konu otomatik değiştiriliyor, aynı girişler tekrar kullanılmıyor.
+- ✅ Bilgi doğrulama: yapay zekâ her metni ikinci kez kontrol ediyor, küçük hataları düzeltiyor, riskli videoları yayınlamadan durduruyor.
+- 👀 "Yayından önce onayla" modu: videolar sen izleyip onaylayana kadar Videolar sekmesinde bekliyor (İzle / Onayla ve yayınla / Reddet).
+- 💸 Analiz ve raporlar daha tasarruflu: yapay zekâya ham veri yerine özetlenmiş tablolar gidiyor, tekrar eden yorumlar birleşiyor, raporlar daha kısa ve net. Daha az kota, daha hızlı cevap.
+- 🐞 Hata bildir tek tıkla: Ayarlar'a GitHub token eklersen rapor tarayıcı açmadan gönderiliyor. İstersen yeni hatalar arka planda otomatik gidiyor. Aynı hata ikinci kez gelirse yeni kayıt açılmıyor, eskisine ekleniyor.
+- 🛠 Gelen hata raporundaki (#1) sorunlar düzeltildi.
+
 ## 1.0.0
 - 📺 Birden fazla YouTube kanalı: üstteki menüden tek tıkla geçiş. Her kanalın kendi konusu, video dili, sesi, yükleme saatleri ve verileri var. Bot kanalın konusu dışına çıkmıyor.
 - 🌍 Videolar 12 dilde üretilebiliyor: İngilizce, Türkçe, İspanyolca, Almanca, Fransızca, Portekizce, İtalyanca, Endonezce, Rusça, Hintçe, Japonca, Çince.

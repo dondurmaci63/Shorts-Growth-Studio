@@ -242,8 +242,12 @@ class YouTube:
 
     # ----------------------------------------------------------------- trends
     def trending_shorts(self, queries: list[str], region: str, language: str = "en",
-                        hours: int = 72, per_query: int = 25) -> list[dict]:
-        """Find fast-growing recent Shorts. Costs ~100 quota units per query."""
+                        hours: int = 72, per_query: int = 25, category_id: str = "") -> list[dict]:
+        """Find fast-growing recent Shorts in the channel's own YouTube category.
+
+        Costs ~100 quota units per query. With category_id, only videos of that
+        category are kept, so a tech channel never sees music or gaming trends."""
+        cat = {"videoCategoryId": str(category_id)} if category_id else {}
         yt = self._yt()
         now = dt.datetime.now(dt.timezone.utc)
         since = (now - dt.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -252,7 +256,7 @@ class YouTube:
             res = yt.search().list(
                 part="id", q=q + " #shorts", type="video", videoDuration="short",
                 order="viewCount", publishedAfter=since, regionCode=region,
-                relevanceLanguage=language, maxResults=per_query).execute()
+                relevanceLanguage=language, maxResults=per_query, **cat).execute()
             for item in res.get("items", []):
                 vid = item.get("id", {}).get("videoId")
                 if vid and vid not in found:
@@ -260,7 +264,7 @@ class YouTube:
         # Also YouTube's own "most popular" chart (1 unit) for broad signals.
         try:
             res = yt.videos().list(part="id", chart="mostPopular", regionCode=region,
-                                   maxResults=50).execute()
+                                   maxResults=50, **cat).execute()
             for item in res.get("items", []):
                 found.setdefault(item["id"], "(most popular)")
         except Exception as e:
@@ -275,6 +279,8 @@ class YouTube:
                 if _iso_seconds(item.get("contentDetails", {}).get("duration")) > 180:
                     continue  # not a Short
                 sn, st = item["snippet"], item.get("statistics", {})
+                if category_id and str(sn.get("categoryId", "")) != str(category_id):
+                    continue  # another category: not relevant for this channel
                 published = _parse_dt(sn["publishedAt"])
                 age = max((now - published).total_seconds() / 3600, 1.0)
                 views = int(st.get("viewCount", 0))
