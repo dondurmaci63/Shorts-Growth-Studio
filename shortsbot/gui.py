@@ -1,34 +1,40 @@
-"""Desktop window: everything on one simple screen."""
+"""Desktop window: multi-channel, multi-language, everything on one screen."""
 
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
+import os
 import queue
+import shutil
+import subprocess
 import sys
 import threading
 import time
 import tkinter as tk
+import urllib.parse
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
 import customtkinter as ctk
 
-from . import __version__, config, db, updater, youtube
-from .engine import Engine
+from . import __version__, config, db, errors, languages, updater
+from .engine import Engine, youtube_for
+from .i18n import UI_LANGUAGES, num, pct, t
+from .llm import LLM, PROVIDERS
 
 log = logging.getLogger("shortsbot")
 
-ACCENT = "#E53935"
+ACCENTS = {
+    "red": ("#E53935", "#C62828"), "blue": ("#1E88E5", "#1565C0"), "green": ("#43A047", "#2E7D32"),
+    "purple": ("#8E24AA", "#6A1B9A"), "orange": ("#FB8C00", "#EF6C00"), "pink": ("#D81B60", "#AD1457"),
+    "teal": ("#00897B", "#00695C"),
+}
 CARD = ("#FFFFFF", "#1F2329")
 MUTED = ("#5F6368", "#9AA0A6")
-VOICES = [
-    "en-US-AndrewNeural-Male", "en-US-ChristopherNeural-Male", "en-US-GuyNeural-Male",
-    "en-US-BrianNeural-Male", "en-US-JennyNeural-Female", "en-US-AriaNeural-Female",
-    "en-US-EmmaNeural-Female", "en-GB-RyanNeural-Male", "en-GB-SoniaNeural-Female",
-]
-STATUS_TR = {"planned": "Planlandı", "generating": "Hazırlanıyor", "ready": "Hazır",
-             "uploaded": "Yüklendi", "failed": "Hata"}
+CATEGORIES = {"27": "cat_education", "24": "cat_entertainment", "28": "cat_science", "22": "cat_people",
+              "26": "cat_howto", "17": "cat_sports", "20": "cat_gaming", "10": "cat_music"}
 
 
 class QueueLogHandler(logging.Handler):
@@ -40,27 +46,22 @@ class QueueLogHandler(logging.Handler):
         self.q.put(self.format(record))
 
 
-def fmt_num(n) -> str:
-    """Turkish short number: 1,5B (bin), 2,3Mn (milyon)."""
-    if n is None:
-        return "–"
-    n = float(n)
-    for unit, div in (("Mn", 1e6), ("B", 1e3)):
-        if abs(n) >= div:
-            txt = f"{n / div:.1f}"
-            txt = txt[:-2] if txt.endswith(".0") else txt
-            return txt.replace(".", ",") + unit
-    return str(int(n))
+sanitize = errors.sanitize
 
 
 class App(ctk.CTk):
     def __init__(self):
+        self.cfg = config.load()
+        self.L = self.cfg["ui"]["language"]
+        ctk.set_appearance_mode(self.cfg["ui"].get("appearance", "dark"))
+        scale = float(self.cfg["ui"].get("scale", 1.0))
+        ctk.set_widget_scaling(scale)
+        ctk.set_window_scaling(scale)
         super().__init__()
-        ctk.set_appearance_mode("dark")
-        ctk.set_default_color_theme("blue")
-        self.title(f"Shorts Growth Studio {__version__}")
-        self.geometry("1280x800")
-        self.minsize(1100, 700)
+        self.accent, self.accent_hover = ACCENTS.get(self.cfg["ui"].get("accent"), ACCENTS["red"])
+        self.title(f"Shorts Growth Studio v{__version__}")
+        self.geometry("1320x840")
+        self.minsize(1150, 720)
         icon = config.APP_DIR / "icon.ico"
         if icon.exists():
             try:
@@ -68,7 +69,6 @@ class App(ctk.CTk):
             except tk.TclError:
                 pass
 
-        self.cfg = config.load()
         self.engine = Engine(self.cfg)
         self.log_q: queue.Queue = queue.Queue()
         h = QueueLogHandler(self.log_q)
@@ -76,144 +76,73 @@ class App(ctk.CTk):
         logging.getLogger("shortsbot").addHandler(h)
         self._dirty = True
         self.engine.listeners.append(self._mark_dirty)
+        self.update_info: dict | None = None
 
         self._style_tables()
         self._build()
         self.engine.start()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.report_callback_exception = self._tk_error
         self.after(300, self._poll)
-        self.after(1500, self._first_run_hint)
         self.after(1200, self._whats_new)
+        self.after(1600, self._first_run_hint)
         if self.cfg["update"].get("check_on_start", True):
             self.after(4000, lambda: self._check_update(silent=True))
 
-    # ================================================================ layout
-    def _style_tables(self):
-        st = ttk.Style()
-        st.theme_use("default")
-        st.configure("Treeview", background="#1F2329", fieldbackground="#1F2329",
-                     foreground="#E8EAED", rowheight=28, borderwidth=0, font=("Segoe UI", 10))
-        st.configure("Treeview.Heading", background="#2B3038", foreground="#E8EAED",
-                     relief="flat", font=("Segoe UI", 10, "bold"))
-        st.map("Treeview", background=[("selected", "#3B4A6B")])
+    # ------------------------------------------------------------ helpers
+    def _tk_error(self, exc_type, exc, tb):
+        import traceback
+        text = "".join(traceback.format_exception(exc_type, exc, tb))
+        log.error("UI error: %s", text)
+        errors.record("ui", exc, text)
+        self._refresh_bug_badge()
 
-    def _build(self):
-        self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(1, weight=1)
+    def _refresh_bug_badge(self):
+        n = len(errors.pending())
+        if n == self._bug_count:
+            return
+        self._bug_count = n
+        if n:
+            self.bug_btn.configure(text=f"🐞 {self.tr('report_bug')} ({n})", fg_color="#EF6C00", hover_color="#E65100")
+        else:
+            self.bug_btn.configure(text="🐞 " + self.tr("report_bug"), fg_color="#444", hover_color="#333")
 
-        # ---- header: title, status, progress, autopilot
-        head = ctk.CTkFrame(self, fg_color=CARD, corner_radius=0)
-        head.grid(row=0, column=0, sticky="ew")
-        head.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(head, text="▶ Shorts Growth Studio", text_color=ACCENT,
-                     font=ctk.CTkFont(size=20, weight="bold")).grid(row=0, column=0, padx=16, pady=10)
-        ctk.CTkLabel(head, text=f"v{__version__}", text_color=MUTED,
-                     font=ctk.CTkFont(size=12)).grid(row=1, column=0, sticky="w", padx=44, pady=(0, 6))
-        mid = ctk.CTkFrame(head, fg_color="transparent")
-        mid.grid(row=0, column=1, sticky="ew", padx=10)
-        mid.grid_columnconfigure(0, weight=1)
-        self.status_lbl = ctk.CTkLabel(mid, text="Hazır", anchor="w", font=ctk.CTkFont(size=13))
-        self.status_lbl.grid(row=0, column=0, sticky="ew")
-        self.progress = ctk.CTkProgressBar(mid, height=8, progress_color=ACCENT)
-        self.progress.set(0)
-        self.progress.grid(row=1, column=0, sticky="ew", pady=(2, 0))
-        self.autopilot = ctk.CTkSwitch(head, text="Otomatik pilot", command=self._toggle_autopilot,
-                                       progress_color=ACCENT, font=ctk.CTkFont(size=13, weight="bold"))
-        if self.cfg["schedule"].get("enabled", True):
-            self.autopilot.select()
-        self.autopilot.grid(row=0, column=3, padx=16)
-        self.update_btn = ctk.CTkButton(head, text="⬆  Güncelleme var", fg_color="#2E7D32",
-                                        hover_color="#1B5E20", command=self._do_update)
-        self.update_info: dict | None = None
+    def tr(self, key: str) -> str:
+        return t(key, self.L)
 
-        # ---- tabs
-        self.tabs = ctk.CTkTabview(self, segmented_button_selected_color=ACCENT,
-                                   segmented_button_selected_hover_color="#C62828")
-        self.tabs.grid(row=1, column=0, sticky="nsew", padx=10, pady=(4, 10))
-        for name in ("Panel", "Videolar", "Trendler", "Raporlar", "Konu Listesi", "Ayarlar", "Kayıtlar"):
-            self.tabs.add(name)
-        self._build_dashboard(self.tabs.tab("Panel"))
-        self._build_videos(self.tabs.tab("Videolar"))
-        self._build_trends(self.tabs.tab("Trendler"))
-        self._build_reports(self.tabs.tab("Raporlar"))
-        self._build_topics(self.tabs.tab("Konu Listesi"))
-        self._build_settings(self.tabs.tab("Ayarlar"))
-        self._build_logs(self.tabs.tab("Kayıtlar"))
+    @property
+    def ch(self) -> dict:
+        return config.get_channel(self.cfg)
 
-    def _card(self, parent, **grid):
-        f = ctk.CTkFrame(parent, fg_color=CARD, corner_radius=12)
+    @property
+    def d(self) -> db.DB:
+        return db.for_channel(self.ch["id"])
+
+    def _btn(self, parent, text, cmd, primary=False, **kw):
+        if primary:
+            kw.setdefault("fg_color", self.accent)
+            kw.setdefault("hover_color", self.accent_hover)
+        return ctk.CTkButton(parent, text=text, command=cmd, **kw)
+
+    def _card(self, parent, title=None, **grid):
+        f = ctk.CTkFrame(parent, fg_color=CARD, corner_radius=14)
         f.grid(**grid)
+        if title:
+            ctk.CTkLabel(f, text=title, font=ctk.CTkFont(size=14, weight="bold")).pack(
+                anchor="w", padx=14, pady=(10, 0))
         return f
 
-    # ------------------------------------------------------------- dashboard
-    def _build_dashboard(self, tab):
-        tab.grid_columnconfigure((0, 1, 2), weight=1)
-        tab.grid_rowconfigure((2, 3), weight=1)
-
-        # KPI tiles
-        kpis = ctk.CTkFrame(tab, fg_color="transparent")
-        kpis.grid(row=0, column=0, columnspan=3, sticky="ew")
-        self.kpi = {}
-        labels = [("subs", "Abone"), ("views7", "Son 7 gün izlenme"), ("total", "Toplam izlenme"),
-                  ("retention", "Ort. izlenme oranı"), ("today", "Bugün yüklenen"),
-                  ("next", "Sıradaki yükleme")]
-        for i, (key, text) in enumerate(labels):
-            kpis.grid_columnconfigure(i, weight=1)
-            c = ctk.CTkFrame(kpis, fg_color=CARD, corner_radius=12)
-            c.grid(row=0, column=i, sticky="ew", padx=4, pady=4)
-            ctk.CTkLabel(c, text=text, text_color=MUTED, font=ctk.CTkFont(size=12)).pack(
-                anchor="w", padx=14, pady=(10, 0))
-            v = ctk.CTkLabel(c, text="–", font=ctk.CTkFont(size=24, weight="bold"))
-            v.pack(anchor="w", padx=14, pady=(0, 10))
-            self.kpi[key] = v
-
-        # Action buttons
-        acts = ctk.CTkFrame(tab, fg_color="transparent")
-        acts.grid(row=1, column=0, columnspan=3, sticky="ew", pady=4)
-        buttons = [
-            ("🎬  Şimdi Video Üret ve Yükle", "produce", ACCENT),
-            ("📈  Trendleri Tara", "trends", None),
-            ("🔄  İstatistikleri Güncelle", "stats", None),
-            ("🧠  Rapor Oluştur", "report", None),
-        ]
-        for i, (text, job, color) in enumerate(buttons):
-            acts.grid_columnconfigure(i, weight=1)
-            kw = {"fg_color": color, "hover_color": "#C62828"} if color else {}
-            ctk.CTkButton(acts, text=text, height=44, font=ctk.CTkFont(size=14, weight="bold"),
-                          command=lambda j=job: self._run(j), **kw).grid(
-                row=0, column=i, sticky="ew", padx=4)
-
-        # Chart
-        chart_card = self._card(tab, row=2, column=0, columnspan=2, sticky="nsew", padx=4, pady=4)
-        ctk.CTkLabel(chart_card, text="Günlük izlenme (son 14 gün)",
-                     font=ctk.CTkFont(size=14, weight="bold")).pack(anchor="w", padx=14, pady=(10, 0))
-        self.chart = tk.Canvas(chart_card, bg="#1F2329", highlightthickness=0, height=200)
-        self.chart.pack(fill="both", expand=True, padx=10, pady=10)
-        self.chart.bind("<Configure>", lambda e: self._draw_chart())
-
-        # Latest report
-        rep_card = self._card(tab, row=2, column=2, sticky="nsew", padx=4, pady=4)
-        ctk.CTkLabel(rep_card, text="🧠 Yapay zekanın son analizi",
-                     font=ctk.CTkFont(size=14, weight="bold")).pack(anchor="w", padx=14, pady=(10, 0))
-        self.dash_report = ctk.CTkTextbox(rep_card, wrap="word", fg_color="transparent",
-                                          font=ctk.CTkFont(size=13))
-        self.dash_report.pack(fill="both", expand=True, padx=8, pady=8)
-
-        # Recent videos + trends
-        vid_card = self._card(tab, row=3, column=0, columnspan=2, sticky="nsew", padx=4, pady=4)
-        ctk.CTkLabel(vid_card, text="Son videolar", font=ctk.CTkFont(size=14, weight="bold")).pack(
-            anchor="w", padx=14, pady=(10, 0))
-        self.dash_videos = self._tree(vid_card, [("date", "Tarih", 110), ("title", "Başlık", 380),
-                                                 ("status", "Durum", 90), ("views", "İzlenme", 80),
-                                                 ("likes", "Beğeni", 70), ("ret", "İzlenme %", 80)],
-                                      height=6)
-        self.dash_videos.bind("<Double-1>", lambda e: self._open_video(self.dash_videos))
-        tr_card = self._card(tab, row=3, column=2, sticky="nsew", padx=4, pady=4)
-        ctk.CTkLabel(tr_card, text="🔥 Şu an hızla büyüyenler",
-                     font=ctk.CTkFont(size=14, weight="bold")).pack(anchor="w", padx=14, pady=(10, 0))
-        self.dash_trends = self._tree(tr_card, [("title", "Başlık", 260), ("vph", "Saatlik", 70)],
-                                      height=6)
-        self.dash_trends.bind("<Double-1>", lambda e: self._open_video(self.dash_trends))
+    def _style_tables(self):
+        dark = ctk.get_appearance_mode() == "Dark"
+        bg, fg, head = ("#1F2329", "#E8EAED", "#2B3038") if dark else ("#FFFFFF", "#202124", "#ECEFF1")
+        st = ttk.Style()
+        st.theme_use("default")
+        st.configure("Treeview", background=bg, fieldbackground=bg, foreground=fg, rowheight=28,
+                     borderwidth=0, font=("Segoe UI", 10))
+        st.configure("Treeview.Heading", background=head, foreground=fg, relief="flat",
+                     font=("Segoe UI", 10, "bold"))
+        st.map("Treeview", background=[("selected", self.accent)], foreground=[("selected", "#FFFFFF")])
+        self.chart_bg, self.chart_fg = (bg, "#9AA0A6")
 
     def _tree(self, parent, cols, height=12):
         frame = ctk.CTkFrame(parent, fg_color="transparent")
@@ -221,69 +150,186 @@ class App(ctk.CTk):
         tree = ttk.Treeview(frame, columns=[c[0] for c in cols], show="headings", height=height)
         for key, text, width in cols:
             tree.heading(key, text=text)
-            tree.column(key, width=width, anchor="w" if key == "title" else "center",
-                        stretch=key == "title")
+            tree.column(key, width=width, anchor="w" if key in ("title", "topic", "name") else "center",
+                        stretch=key in ("title", "topic", "name"))
         sb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=sb.set)
         tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         return tree
 
-    # ---------------------------------------------------------------- videos
+    @staticmethod
+    def _fill(tree, rows):
+        tree.delete(*tree.get_children())
+        for iid, values in rows:
+            tree.insert("", "end", iid=iid, values=values)
+
+    # ============================================================== layout
+    def _build(self):
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+        self._build_header()
+        self.tabs = ctk.CTkTabview(self, segmented_button_selected_color=self.accent,
+                                   segmented_button_selected_hover_color=self.accent_hover)
+        self.tabs.grid(row=1, column=0, sticky="nsew", padx=10, pady=(4, 10))
+        self.tab_names = {k: self.tr(k) for k in ("tab_dashboard", "tab_videos", "tab_trends", "tab_reports",
+                                                  "tab_topics", "tab_channels", "tab_settings", "tab_logs")}
+        for name in self.tab_names.values():
+            self.tabs.add(name)
+        tab = lambda k: self.tabs.tab(self.tab_names[k])  # noqa: E731
+        self._build_dashboard(tab("tab_dashboard"))
+        self._build_videos(tab("tab_videos"))
+        self._build_trends(tab("tab_trends"))
+        self._build_reports(tab("tab_reports"))
+        self._build_topics(tab("tab_topics"))
+        self._build_channels(tab("tab_channels"))
+        self._build_settings(tab("tab_settings"))
+        self._build_logs(tab("tab_logs"))
+
+    def _build_header(self):
+        head = ctk.CTkFrame(self, fg_color=CARD, corner_radius=0)
+        head.grid(row=0, column=0, sticky="ew")
+        head.grid_columnconfigure(2, weight=1)
+        logo = ctk.CTkFrame(head, fg_color="transparent")
+        logo.grid(row=0, column=0, padx=(16, 8), pady=8)
+        ctk.CTkLabel(logo, text="▶ Shorts Growth Studio", text_color=self.accent,
+                     font=ctk.CTkFont(size=19, weight="bold")).pack(anchor="w")
+        ctk.CTkLabel(logo, text=f"v{__version__}", text_color=MUTED, font=ctk.CTkFont(size=11)).pack(anchor="w")
+
+        chan = ctk.CTkFrame(head, fg_color="transparent")
+        chan.grid(row=0, column=1, padx=8)
+        ctk.CTkLabel(chan, text="📺", font=ctk.CTkFont(size=18)).pack(side="left", padx=(0, 4))
+        self.channel_menu = ctk.CTkOptionMenu(chan, width=200, values=["-"], command=self._switch_channel,
+                                              fg_color=self.accent, button_color=self.accent_hover,
+                                              button_hover_color=self.accent_hover)
+        self.channel_menu.pack(side="left")
+        self._btn(chan, "＋", self._add_channel, width=34).pack(side="left", padx=4)
+
+        mid = ctk.CTkFrame(head, fg_color="transparent")
+        mid.grid(row=0, column=2, sticky="ew", padx=10)
+        mid.grid_columnconfigure(0, weight=1)
+        self.status_lbl = ctk.CTkLabel(mid, text=self.tr("ready"), anchor="w", font=ctk.CTkFont(size=13))
+        self.status_lbl.grid(row=0, column=0, sticky="ew")
+        self.progress = ctk.CTkProgressBar(mid, height=8, progress_color=self.accent)
+        self.progress.set(0)
+        self.progress.grid(row=1, column=0, sticky="ew", pady=(2, 0))
+
+        self.update_btn = ctk.CTkButton(head, text=self.tr("update_available"), fg_color="#2E7D32",
+                                        hover_color="#1B5E20", command=self._do_update)
+        self.autopilot = ctk.CTkSwitch(head, text=self.tr("autopilot"), command=self._toggle_autopilot,
+                                       progress_color=self.accent, font=ctk.CTkFont(size=13, weight="bold"))
+        self.autopilot.grid(row=0, column=4, padx=12)
+        self.bug_btn = ctk.CTkButton(head, text="🐞 " + self.tr("report_bug"), width=120, fg_color="#444",
+                                     hover_color="#333", command=self._bug_report)
+        self.bug_btn.grid(row=0, column=5, padx=(0, 14))
+        self._bug_count = -1
+        self._refresh_channel_menu()
+
+    # ----------------------------------------------------------- dashboard
+    def _build_dashboard(self, tab):
+        tab.grid_columnconfigure((0, 1, 2), weight=1)
+        tab.grid_rowconfigure((2, 3), weight=1)
+        kpis = ctk.CTkFrame(tab, fg_color="transparent")
+        kpis.grid(row=0, column=0, columnspan=3, sticky="ew")
+        self.kpi = {}
+        tiles = [("subs", "👥", "kpi_subs", "#1E88E5"), ("views7", "👁", "kpi_views7", "#8E24AA"),
+                 ("total", "📊", "kpi_total", "#00897B"), ("retention", "⏱", "kpi_retention", "#FB8C00"),
+                 ("today", "📤", "kpi_today", "#43A047"), ("next", "⏰", "kpi_next", "#E53935")]
+        for i, (key, icon, label, color) in enumerate(tiles):
+            kpis.grid_columnconfigure(i, weight=1)
+            c = ctk.CTkFrame(kpis, fg_color=CARD, corner_radius=14, border_width=2, border_color=color)
+            c.grid(row=0, column=i, sticky="ew", padx=4, pady=4)
+            ctk.CTkLabel(c, text=f"{icon}  {self.tr(label)}", text_color=MUTED,
+                         font=ctk.CTkFont(size=12)).pack(anchor="w", padx=14, pady=(10, 0))
+            v = ctk.CTkLabel(c, text="–", font=ctk.CTkFont(size=24, weight="bold"), text_color=color)
+            v.pack(anchor="w", padx=14, pady=(0, 10))
+            self.kpi[key] = v
+
+        acts = ctk.CTkFrame(tab, fg_color="transparent")
+        acts.grid(row=1, column=0, columnspan=3, sticky="ew", pady=4)
+        for i, (text, job, primary) in enumerate([(self.tr("btn_produce"), "produce", True),
+                                                  (self.tr("btn_trends"), "trends", False),
+                                                  (self.tr("btn_stats"), "stats", False),
+                                                  (self.tr("btn_report"), "report", False)]):
+            acts.grid_columnconfigure(i, weight=1)
+            self._btn(acts, text, lambda j=job: self._run(j), primary=primary, height=46,
+                      font=ctk.CTkFont(size=14, weight="bold")).grid(row=0, column=i, sticky="ew", padx=4)
+
+        chart = self._card(tab, self.tr("chart_title"), row=2, column=0, columnspan=2, sticky="nsew",
+                           padx=4, pady=4)
+        self.chart = tk.Canvas(chart, bg=self.chart_bg, highlightthickness=0, height=200)
+        self.chart.pack(fill="both", expand=True, padx=10, pady=10)
+        self.chart.bind("<Configure>", lambda e: self._draw_chart())
+        rep = self._card(tab, "🧠 " + self.tr("latest_analysis"), row=2, column=2, sticky="nsew", padx=4, pady=4)
+        self.dash_report = ctk.CTkTextbox(rep, wrap="word", fg_color="transparent", font=ctk.CTkFont(size=13))
+        self.dash_report.pack(fill="both", expand=True, padx=8, pady=8)
+        vids = self._card(tab, "🎞 " + self.tr("recent_videos"), row=3, column=0, columnspan=2, sticky="nsew",
+                          padx=4, pady=4)
+        self.dash_videos = self._tree(vids, [("date", self.tr("col_date"), 110), ("title", self.tr("col_title"), 380),
+                                             ("status", self.tr("col_status"), 90), ("views", self.tr("col_views"), 80),
+                                             ("likes", self.tr("col_likes"), 70), ("ret", self.tr("col_ret"), 80)],
+                                      height=6)
+        self.dash_videos.bind("<Double-1>", lambda e: self._open_video(self.dash_videos))
+        trs = self._card(tab, "🔥 " + self.tr("growing_now"), row=3, column=2, sticky="nsew", padx=4, pady=4)
+        self.dash_trends = self._tree(trs, [("title", self.tr("col_title"), 260), ("vph", self.tr("col_vph"), 70)],
+                                      height=6)
+        self.dash_trends.bind("<Double-1>", lambda e: self._open_video(self.dash_trends))
+
+    # -------------------------------------------------------------- videos
     def _build_videos(self, tab):
         top = ctk.CTkFrame(tab, fg_color="transparent")
         top.pack(fill="x", padx=6)
-        ctk.CTkLabel(top, text="Tüm videolar (çift tıkla: YouTube'da aç)", text_color=MUTED).pack(side="left")
-        ctk.CTkButton(top, text="📂  Videolar klasörünü aç", width=180, fg_color="#444",
-                      command=lambda: self._open_folder(config.OUTPUT_DIR)).pack(side="right")
+        ctk.CTkLabel(top, text=self.tr("videos_hint"), text_color=MUTED).pack(side="left")
+        ctk.CTkButton(top, text=self.tr("open_videos_folder"), width=200, fg_color="#444",
+                      command=lambda: self._open_folder(config.channel_dir(self.ch["id"]) / "videos")).pack(side="right")
         self.videos_tree = self._tree(tab, [
-            ("date", "Tarih", 120), ("title", "Başlık", 360), ("topic", "Konu", 220),
-            ("status", "Durum", 90), ("views", "İzlenme", 80), ("likes", "Beğeni", 70),
-            ("comments", "Yorum", 70), ("ret", "İzlenme %", 80), ("subs", "+Abone", 70)], height=20)
+            ("date", self.tr("col_date"), 120), ("title", self.tr("col_title"), 360),
+            ("topic", self.tr("col_topic"), 220), ("status", self.tr("col_status"), 90),
+            ("views", self.tr("col_views"), 80), ("likes", self.tr("col_likes"), 70),
+            ("comments", self.tr("col_comments"), 70), ("ret", self.tr("col_ret"), 80),
+            ("subs", self.tr("col_subs"), 70)], height=18)
         self.videos_tree.bind("<Double-1>", lambda e: self._open_video(self.videos_tree))
-        self.video_detail = ctk.CTkTextbox(tab, height=150, wrap="word")
-        self.video_detail.pack(fill="x", padx=10, pady=(0, 6))
         self.videos_tree.bind("<<TreeviewSelect>>", lambda e: self._show_video_detail())
+        self.video_detail = ctk.CTkTextbox(tab, height=160, wrap="word")
+        self.video_detail.pack(fill="x", padx=10, pady=(0, 6))
 
     def _show_video_detail(self):
         sel = self.videos_tree.selection()
         if not sel:
             return
-        v = db.one("SELECT * FROM videos WHERE id=?", (int(sel[0].split(":")[0]),))
+        v = self.d.one("SELECT * FROM videos WHERE id=?", (int(sel[0].split(":")[0]),))
         if not v:
             return
-        text = (f"Başlık: {v['title']}\nKanca: {v['hook']}\n\nSenaryo:\n{v['script']}\n\n"
-                f"Açıklama:\n{v['description']}\n\nEtiketler: {v['tags']}")
+        text = (f"{self.tr('col_title')}: {v['title']}\n{self.tr('hook')}: {v['hook']}\n\n"
+                f"{self.tr('script')}:\n{v['script']}\n\n{self.tr('description')}:\n{v['description']}\n\n"
+                f"{self.tr('tags')}: {v['tags']}")
         if v.get("error"):
-            text = f"HATA: {v['error']}\n\n" + text
+            text = f"{self.tr('error').upper()}: {v['error']}\n\n" + text
         self.video_detail.delete("1.0", "end")
         self.video_detail.insert("1.0", text)
 
-    # ---------------------------------------------------------------- trends
+    # -------------------------------------------------------------- trends
     def _build_trends(self, tab):
         tab.grid_columnconfigure(0, weight=3)
         tab.grid_columnconfigure(1, weight=2)
         tab.grid_rowconfigure(0, weight=1)
-        left = self._card(tab, row=0, column=0, sticky="nsew", padx=4, pady=4)
-        ctk.CTkLabel(left, text="En hızlı büyüyen Shorts (son 72 saat)",
-                     font=ctk.CTkFont(size=14, weight="bold")).pack(anchor="w", padx=14, pady=(10, 0))
+        left = self._card(tab, "🔥 " + self.tr("trends_title"), row=0, column=0, sticky="nsew", padx=4, pady=4)
         self.trends_tree = self._tree(left, [
-            ("title", "Başlık", 360), ("channel", "Kanal", 140), ("views", "İzlenme", 80),
-            ("vph", "Saatlik", 80), ("age", "Yaş (sa)", 70)], height=22)
+            ("title", self.tr("col_title"), 360), ("channel", self.tr("col_channel"), 140),
+            ("views", self.tr("col_views"), 80), ("vph", self.tr("col_vph"), 80),
+            ("age", self.tr("col_age"), 70)], height=22)
         self.trends_tree.bind("<Double-1>", lambda e: self._open_video(self.trends_tree))
-        right = self._card(tab, row=0, column=1, sticky="nsew", padx=4, pady=4)
-        ctk.CTkLabel(right, text="Yapay zekanın trend yorumu",
-                     font=ctk.CTkFont(size=14, weight="bold")).pack(anchor="w", padx=14, pady=(10, 0))
+        right = self._card(tab, "🧠 " + self.tr("trend_comment"), row=0, column=1, sticky="nsew", padx=4, pady=4)
         self.trend_text = ctk.CTkTextbox(right, wrap="word", font=ctk.CTkFont(size=13))
         self.trend_text.pack(fill="both", expand=True, padx=8, pady=8)
 
-    # --------------------------------------------------------------- reports
+    # ------------------------------------------------------------- reports
     def _build_reports(self, tab):
         tab.grid_columnconfigure(1, weight=1)
         tab.grid_rowconfigure(0, weight=1)
         left = self._card(tab, row=0, column=0, sticky="nsew", padx=4, pady=4)
-        self.reports_tree = self._tree(left, [("date", "Tarih", 110), ("kind", "Tür", 70),
-                                              ("title", "Başlık", 220)], height=24)
+        self.reports_tree = self._tree(left, [("date", self.tr("col_date"), 110), ("kind", self.tr("col_kind"), 70),
+                                              ("title", self.tr("col_title"), 220)], height=24)
         self.reports_tree.bind("<<TreeviewSelect>>", lambda e: self._show_report())
         right = self._card(tab, row=0, column=1, sticky="nsew", padx=4, pady=4)
         self.report_text = ctk.CTkTextbox(right, wrap="word", font=ctk.CTkFont(size=13))
@@ -291,241 +337,615 @@ class App(ctk.CTk):
 
     def _show_report(self):
         sel = self.reports_tree.selection()
-        if not sel:
-            return
-        r = db.one("SELECT * FROM reports WHERE id=?", (int(sel[0]),))
-        if r:
-            self.report_text.delete("1.0", "end")
-            self.report_text.insert("1.0", f"{r['title']}\n\n{r['body']}")
+        if sel:
+            r = self.d.one("SELECT * FROM reports WHERE id=?", (int(sel[0]),))
+            if r:
+                self.report_text.delete("1.0", "end")
+                self.report_text.insert("1.0", f"{r['title']}\n\n{r['body']}")
 
-    # ---------------------------------------------------------------- topics
+    # -------------------------------------------------------------- topics
     def _build_topics(self, tab):
-        ctk.CTkLabel(tab, text=(
-            "İstersen kendi konu fikirlerini ekle (İngilizce). Sıradaki videolar önce bunları kullanır. "
-            "Liste boşsa yapay zeka trendlere ve kanal verine bakıp konuyu kendisi seçer. "
-            "İzleyicilerin yorumlarda istediği konular da buraya otomatik eklenir."),
-            wraplength=1100, justify="left", text_color=MUTED).pack(anchor="w", padx=6, pady=4)
+        ctk.CTkLabel(tab, text=self.tr("topics_hint"), wraplength=1150, justify="left",
+                     text_color=MUTED).pack(anchor="w", padx=6, pady=4)
         row = ctk.CTkFrame(tab, fg_color="transparent")
         row.pack(fill="x", padx=6, pady=4)
-        self.topic_entry = ctk.CTkEntry(row, placeholder_text="ör. Why octopuses have three hearts")
+        self.topic_entry = ctk.CTkEntry(row, placeholder_text=self.tr("topic_placeholder"))
         self.topic_entry.pack(side="left", fill="x", expand=True, padx=(0, 6))
         self.topic_entry.bind("<Return>", lambda e: self._add_topic())
-        ctk.CTkButton(row, text="Ekle", width=100, command=self._add_topic).pack(side="left")
-        ctk.CTkButton(row, text="Seçileni sil", width=120, fg_color="#444",
+        self._btn(row, self.tr("add"), self._add_topic, primary=True, width=100).pack(side="left")
+        ctk.CTkButton(row, text=self.tr("delete_selected"), width=140, fg_color="#444",
                       command=self._del_topic).pack(side="left", padx=6)
-        self.topics_tree = self._tree(tab, [("topic", "Konu", 700), ("source", "Kaynak", 120),
-                                            ("state", "Durum", 100)], height=20)
+        self.topics_tree = self._tree(tab, [("topic", self.tr("col_topic"), 700), ("source", self.tr("col_source"), 140),
+                                            ("state", self.tr("col_status"), 100)], height=20)
 
     def _add_topic(self):
-        t = self.topic_entry.get().strip()
-        if t:
-            db.execute("INSERT INTO topics_queue(topic,source,added_at) VALUES(?,?,?)",
-                       (t, "sen", time.time()))
+        text = self.topic_entry.get().strip()
+        if text:
+            self.d.execute("INSERT INTO topics_queue(topic,source,added_at) VALUES(?,?,?)", (text, "you", time.time()))
             self.topic_entry.delete(0, "end")
             self._mark_dirty()
 
     def _del_topic(self):
         for s in self.topics_tree.selection():
-            db.execute("DELETE FROM topics_queue WHERE id=?", (int(s),))
+            self.d.execute("DELETE FROM topics_queue WHERE id=?", (int(s),))
         self._mark_dirty()
 
-    # -------------------------------------------------------------- settings
+    # ------------------------------------------------------------- channels
+    def _form_field(self, parent, store, r, key, label, value, kind="entry", options=None, hint="",
+                    secret=False, command=None):
+        ctk.CTkLabel(parent, text=label, anchor="w").grid(row=r, column=0, sticky="w", padx=8, pady=4)
+        if kind == "option":
+            w = ctk.CTkOptionMenu(parent, values=options, command=command)
+            w.set(str(value))
+        elif kind == "switch":
+            w = ctk.CTkSwitch(parent, text="", progress_color=self.accent)
+            if value:
+                w.select()
+        else:
+            w = ctk.CTkEntry(parent, show="•" if secret else "")
+            w.insert(0, str(value))
+        w.grid(row=r, column=1, sticky="ew", padx=8, pady=4)
+        if hint:
+            ctk.CTkLabel(parent, text=hint, text_color=MUTED, anchor="w", wraplength=330, justify="left").grid(
+                row=r, column=2, sticky="w", padx=8)
+        store[key] = w
+        return w
+
+    def _section(self, parent, r, title):
+        ctk.CTkLabel(parent, text=title, font=ctk.CTkFont(size=16, weight="bold"),
+                     text_color=self.accent).grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=(16, 4))
+
+    def _build_channels(self, tab):
+        tab.grid_columnconfigure(1, weight=1)
+        tab.grid_rowconfigure(0, weight=1)
+        left = self._card(tab, "📺 " + self.tr("my_channels"), row=0, column=0, sticky="nsew", padx=4, pady=4)
+        self.channels_tree = self._tree(left, [("name", self.tr("col_name"), 170), ("lang", self.tr("col_lang"), 80),
+                                               ("yt", "YouTube", 70)], height=16)
+        self.channels_tree.bind("<<TreeviewSelect>>", lambda e: self._select_channel_in_list())
+        b = ctk.CTkFrame(left, fg_color="transparent")
+        b.pack(fill="x", padx=10, pady=(0, 10))
+        self._btn(b, self.tr("add_channel"), self._add_channel, primary=True).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(b, text="🗑 " + self.tr("delete"), fg_color="#444", command=self._delete_channel).pack(side="left")
+        self.channel_form_host = self._card(tab, row=0, column=1, sticky="nsew", padx=4, pady=4)
+        self._render_channel_form()
+
+    def _render_channel_form(self):
+        for w in self.channel_form_host.winfo_children():
+            w.destroy()
+        ch = self.ch
+        sf = ctk.CTkScrollableFrame(self.channel_form_host, fg_color="transparent")
+        sf.pack(fill="both", expand=True, padx=4, pady=4)
+        sf.grid_columnconfigure(1, weight=1)
+        self.cf: dict = {}
+        r = 0
+        self._section(sf, r, f"📺 {ch['name']}"); r += 1
+        yt_row = ctk.CTkFrame(sf, fg_color="transparent")
+        yt_row.grid(row=r, column=0, columnspan=3, sticky="w", padx=8)
+        self._btn(yt_row, self.tr("connect_youtube"), self._connect_youtube, primary=True).pack(side="left")
+        ctk.CTkButton(yt_row, text=self.tr("disconnect"), fg_color="#444", width=110,
+                      command=self._disconnect_youtube).pack(side="left", padx=6)
+        self.yt_state = ctk.CTkLabel(yt_row, text="", anchor="w")
+        self.yt_state.pack(side="left", padx=8)
+        r += 1
+
+        self._section(sf, r, self.tr("sec_content")); r += 1
+        f = lambda *a, **k: self._form_field(sf, self.cf, *a, **k)  # noqa: E731
+        f(r, "name", self.tr("f_channel_name"), ch["name"]); r += 1
+        f(r, "niche", self.tr("f_niche"), ch["niche"], hint=self.tr("h_niche")); r += 1
+        f(r, "audience", self.tr("f_audience"), ch["audience"]); r += 1
+        lang_names = [f"{v['name']} ({k})" for k, v in languages.CONTENT_LANGUAGES.items()]
+        cur_lang = next(n for n in lang_names if n.endswith(f"({ch['content_language']})"))
+        f(r, "content_language", self.tr("f_content_lang"), cur_lang, kind="option", options=lang_names,
+          hint=self.tr("h_content_lang"), command=self._content_lang_changed); r += 1
+        f(r, "region_code", self.tr("f_region"), ch["region_code"], kind="option", options=languages.REGIONS); r += 1
+        f(r, "trend_queries", self.tr("f_trend_queries"), ", ".join(ch["trend_queries"]), hint=self.tr("h_comma")); r += 1
+
+        self._section(sf, r, self.tr("sec_video")); r += 1
+        voices = languages.lang(ch["content_language"])["voices"]
+        f(r, "voice_name", self.tr("f_voice"), ch["voice_name"] or voices[0], kind="option", options=voices); r += 1
+        f(r, "voice_rate", self.tr("f_voice_rate"), ch["voice_rate"], kind="option",
+          options=["0.9", "1.0", "1.1", "1.2", "1.3"]); r += 1
+        self.length_map = {self.tr("len_short"): "short", self.tr("len_medium"): "medium", self.tr("len_long"): "long"}
+        inv = {v: k for k, v in self.length_map.items()}
+        f(r, "video_length", self.tr("f_length"), inv.get(ch["video_length"], inv["medium"]), kind="option",
+          options=list(self.length_map)); r += 1
+        self.subpos_map = {self.tr("pos_top"): "top", self.tr("pos_center"): "center", self.tr("pos_bottom"): "bottom"}
+        inv2 = {v: k for k, v in self.subpos_map.items()}
+        f(r, "subtitle_position", self.tr("f_subtitle_pos"), inv2.get(ch["subtitle_position"], inv2["center"]),
+          kind="option", options=list(self.subpos_map)); r += 1
+        f(r, "font_size", self.tr("f_font_size"), ch["font_size"], kind="option",
+          options=["55", "65", "75", "85", "95"]); r += 1
+        f(r, "bgm_volume", self.tr("f_music_volume"), ch["bgm_volume"], kind="option",
+          options=["0", "0.1", "0.15", "0.2", "0.3"]); r += 1
+        f(r, "video_clip_duration", self.tr("f_clip_duration"), ch["video_clip_duration"], kind="option",
+          options=["2", "3", "4", "5"], hint=self.tr("h_clip")); r += 1
+        f(r, "delete_after_upload", self.tr("f_delete_after"), ch["delete_after_upload"], kind="switch"); r += 1
+
+        self._section(sf, r, self.tr("sec_publish")); r += 1
+        f(r, "autopilot", self.tr("autopilot"), ch["autopilot"], kind="switch"); r += 1
+        f(r, "upload_times", self.tr("f_upload_times"), ", ".join(ch["upload_times"]), hint=self.tr("h_times")); r += 1
+        f(r, "daily_report_time", self.tr("f_report_time"), ch["daily_report_time"]); r += 1
+        self.privacy_map = {self.tr("pv_public"): "public", self.tr("pv_unlisted"): "unlisted",
+                            self.tr("pv_private"): "private"}
+        inv3 = {v: k for k, v in self.privacy_map.items()}
+        f(r, "privacy_status", self.tr("f_privacy"), inv3[ch["privacy_status"]], kind="option",
+          options=list(self.privacy_map), hint=self.tr("h_privacy")); r += 1
+        self.cat_map = {f"{self.tr(v)} ({k})": k for k, v in CATEGORIES.items()}
+        inv4 = {v: k for k, v in self.cat_map.items()}
+        f(r, "category_id", self.tr("f_category"), inv4.get(ch["category_id"], list(self.cat_map)[0]),
+          kind="option", options=list(self.cat_map)); r += 1
+        f(r, "made_for_kids", self.tr("f_kids"), ch["made_for_kids"], kind="switch"); r += 1
+        f(r, "contains_synthetic_media", self.tr("f_synthetic"), ch["contains_synthetic_media"], kind="switch",
+          hint=self.tr("h_synthetic")); r += 1
+        self._btn(sf, self.tr("save_channel"), self._save_channel, primary=True, height=40).grid(
+            row=r, column=0, sticky="w", padx=8, pady=16)
+
+    def _content_lang_changed(self, value):
+        code = value.rsplit("(", 1)[1].rstrip(")")
+        voices = languages.lang(code)["voices"]
+        self.cf["voice_name"].configure(values=voices)
+        self.cf["voice_name"].set(voices[0])
+        self.cf["region_code"].set(languages.lang(code)["region"])
+
+    def _save_channel(self, quiet=False):
+        ch, f = self.ch, self.cf
+        times = [x.strip() for x in f["upload_times"].get().split(",") if x.strip()]
+        try:
+            for x in times + [f["daily_report_time"].get().strip()]:
+                dt.datetime.strptime(x, "%H:%M")
+        except ValueError:
+            messagebox.showerror(self.tr("error"), self.tr("err_time"))
+            return
+        ch.update({
+            "name": f["name"].get().strip() or ch["name"],
+            "niche": f["niche"].get().strip(),
+            "audience": f["audience"].get().strip(),
+            "content_language": f["content_language"].get().rsplit("(", 1)[1].rstrip(")"),
+            "region_code": f["region_code"].get(),
+            "trend_queries": [x.strip() for x in f["trend_queries"].get().split(",") if x.strip()],
+            "voice_name": f["voice_name"].get(),
+            "voice_rate": float(f["voice_rate"].get()),
+            "video_length": self.length_map[f["video_length"].get()],
+            "subtitle_position": self.subpos_map[f["subtitle_position"].get()],
+            "font_size": int(f["font_size"].get()),
+            "bgm_volume": float(f["bgm_volume"].get()),
+            "video_clip_duration": int(f["video_clip_duration"].get()),
+            "delete_after_upload": bool(f["delete_after_upload"].get()),
+            "autopilot": bool(f["autopilot"].get()),
+            "upload_times": times,
+            "daily_report_time": f["daily_report_time"].get().strip(),
+            "privacy_status": self.privacy_map[f["privacy_status"].get()],
+            "category_id": self.cat_map[f["category_id"].get()],
+            "made_for_kids": bool(f["made_for_kids"].get()),
+            "contains_synthetic_media": bool(f["contains_synthetic_media"].get()),
+        })
+        config.save(self.cfg)
+        self._refresh_channel_menu()
+        self._mark_dirty()
+        if not quiet:
+            messagebox.showinfo(self.tr("saved"), self.tr("channel_saved"))
+
+    def _add_channel(self):
+        dialog = ctk.CTkInputDialog(text=self.tr("new_channel_name"), title=self.tr("add_channel"))
+        name = (dialog.get_input() or "").strip()
+        if not name:
+            return
+        ch = config.new_channel(name)
+        self.cfg["channels"].append(ch)
+        self.cfg["active_channel"] = ch["id"]
+        config.save(self.cfg)
+        self._after_channel_change()
+        self.tabs.set(self.tab_names["tab_channels"])
+
+    def _delete_channel(self):
+        if len(self.cfg["channels"]) == 1:
+            messagebox.showinfo(self.tr("delete"), self.tr("cannot_delete_last"))
+            return
+        ch = self.ch
+        if not messagebox.askyesno(self.tr("delete"), self.tr("confirm_delete_channel").format(name=ch["name"])):
+            return
+        db.close(ch["id"])
+        src = config.CHANNELS_DIR / ch["id"]
+        if src.exists():  # keep the data, just move it aside
+            shutil.move(str(src), str(config.CHANNELS_DIR / f"_deleted_{ch['id']}_{int(time.time())}"))
+        self.cfg["channels"] = [c for c in self.cfg["channels"] if c["id"] != ch["id"]]
+        self.cfg["active_channel"] = self.cfg["channels"][0]["id"]
+        config.save(self.cfg)
+        self._after_channel_change()
+
+    def _select_channel_in_list(self):
+        sel = self.channels_tree.selection()
+        if sel and sel[0] != self.cfg["active_channel"]:
+            self.cfg["active_channel"] = sel[0]
+            config.save(self.cfg)
+            self._after_channel_change()
+
+    def _switch_channel(self, label):
+        for ch in self.cfg["channels"]:
+            if self._channel_label(ch) == label:
+                self.cfg["active_channel"] = ch["id"]
+        config.save(self.cfg)
+        self._after_channel_change()
+
+    def _after_channel_change(self):
+        self._refresh_channel_menu()
+        self._render_channel_form()
+        self._mark_dirty()
+
+    @staticmethod
+    def _channel_label(ch):
+        return f"{ch['name']}  ·  {ch['content_language'].upper()}"
+
+    def _refresh_channel_menu(self):
+        labels = [self._channel_label(c) for c in self.cfg["channels"]]
+        self.channel_menu.configure(values=labels)
+        self.channel_menu.set(self._channel_label(self.ch))
+        if self.ch.get("autopilot", True):
+            self.autopilot.select()
+        else:
+            self.autopilot.deselect()
+
+    def _connect_youtube(self):
+        cid = self.ch["id"]
+        if not config.find_client_secret().exists():
+            messagebox.showinfo("YouTube", self.tr("need_client_secret"))
+            self.tabs.set(self.tab_names["tab_settings"])
+            return
+
+        def work():
+            try:
+                info = youtube_for(cid).connect()
+                d = db.for_channel(cid)
+                d.kv_set("channel", info)
+                chan = config.get_channel(self.cfg, cid)
+                chan["youtube_title"] = info["title"]
+                config.save(self.cfg)
+                self.after(0, lambda: messagebox.showinfo("YouTube", f"{self.tr('connected')}: {info['title']}"))
+            except Exception as e:
+                err = str(e)
+                self.after(0, lambda: messagebox.showerror("YouTube", err))
+            self._mark_dirty()
+        threading.Thread(target=work, daemon=True).start()
+
+    def _disconnect_youtube(self):
+        token = config.channel_dir(self.ch["id"]) / "token.json"
+        if token.exists() and messagebox.askyesno("YouTube", self.tr("confirm_disconnect")):
+            token.unlink()
+            self.ch["youtube_title"] = ""
+            config.save(self.cfg)
+            self._mark_dirty()
+
+    # ------------------------------------------------------------- settings
     def _build_settings(self, tab):
         sf = ctk.CTkScrollableFrame(tab, fg_color="transparent")
         sf.pack(fill="both", expand=True)
         sf.grid_columnconfigure(1, weight=1)
-        self.fields: dict[str, ctk.CTkBaseClass] = {}
+        self.sf: dict = {}
         c = self.cfg
+        f = lambda *a, **k: self._form_field(sf, self.sf, *a, **k)  # noqa: E731
         r = 0
+        self._section(sf, r, "🎨 " + self.tr("sec_interface")); r += 1
+        self.ui_lang_map = {v: k for k, v in UI_LANGUAGES.items()}
+        f(r, "ui.language", self.tr("f_ui_lang"), UI_LANGUAGES[c["ui"]["language"]], kind="option",
+          options=list(UI_LANGUAGES.values())); r += 1
+        self.appearance_map = {self.tr("ap_dark"): "dark", self.tr("ap_light"): "light", self.tr("ap_system"): "system"}
+        f(r, "ui.appearance", self.tr("f_appearance"), {v: k for k, v in self.appearance_map.items()}[c["ui"]["appearance"]],
+          kind="option", options=list(self.appearance_map)); r += 1
+        self.accent_map = {self.tr("color_" + k): k for k in ACCENTS}
+        f(r, "ui.accent", self.tr("f_accent"), self.tr("color_" + c["ui"]["accent"]), kind="option",
+          options=list(self.accent_map)); r += 1
+        f(r, "ui.scale", self.tr("f_scale"), f"{int(float(c['ui']['scale']) * 100)}%", kind="option",
+          options=["90%", "100%", "110%", "125%", "150%"]); r += 1
 
-        def section(title):
-            nonlocal r
-            ctk.CTkLabel(sf, text=title, font=ctk.CTkFont(size=16, weight="bold"),
-                         text_color=ACCENT).grid(row=r, column=0, columnspan=3, sticky="w",
-                                                 padx=8, pady=(16, 4))
-            r += 1
-
-        def field(key, label, value, kind="entry", options=None, secret=False, hint=""):
-            nonlocal r
-            ctk.CTkLabel(sf, text=label, anchor="w").grid(row=r, column=0, sticky="w", padx=8, pady=4)
-            if kind == "option":
-                w = ctk.CTkOptionMenu(sf, values=options)
-                w.set(str(value))
-            elif kind == "switch":
-                w = ctk.CTkSwitch(sf, text="")
-                if value:
-                    w.select()
-            else:
-                w = ctk.CTkEntry(sf, show="•" if secret else "")
-                w.insert(0, str(value))
-            w.grid(row=r, column=1, sticky="ew", padx=8, pady=4)
-            if hint:
-                ctk.CTkLabel(sf, text=hint, text_color=MUTED, anchor="w").grid(
-                    row=r, column=2, sticky="w", padx=8)
-            self.fields[key] = w
-            r += 1
-
-        section("1. YouTube bağlantısı")
-        ctk.CTkButton(sf, text="🔗  YouTube'a Bağlan", height=38, fg_color=ACCENT,
-                      command=self._connect_youtube).grid(row=r, column=0, sticky="w", padx=8)
-        self.yt_state = ctk.CTkLabel(sf, text="", anchor="w")
-        self.yt_state.grid(row=r, column=1, sticky="w", padx=8)
+        self._section(sf, r, "🤖 " + self.tr("sec_ai")); r += 1
+        self.provider_map = {f"{p['name']}{' — ' + self.tr('free') if p['free'] else ''}": k
+                             for k, p in PROVIDERS.items()}
+        inv = {v: k for k, v in self.provider_map.items()}
+        f(r, "llm.provider", self.tr("f_provider"), inv[c["llm"]["provider"]], kind="option",
+          options=list(self.provider_map), command=self._provider_changed); r += 1
+        f(r, "llm.api_key", self.tr("f_api_key"), "", secret=True); r += 1
+        f(r, "llm.model", self.tr("f_model"), "", hint=self.tr("h_model")); r += 1
+        f(r, "llm.base_url", self.tr("f_base_url"), "", hint=self.tr("h_base_url")); r += 1
+        brow = ctk.CTkFrame(sf, fg_color="transparent")
+        brow.grid(row=r, column=1, sticky="w", padx=8)
+        ctk.CTkButton(brow, text=self.tr("get_key"), command=self._open_key_page, width=150).pack(side="left")
+        ctk.CTkButton(brow, text="📋 " + self.tr("list_models"), command=self._list_models, width=150,
+                      fg_color="#444").pack(side="left", padx=6)
         r += 1
-        ctk.CTkButton(sf, text="📄  client_secret.json seç", height=34, fg_color="#444",
+        self._active_provider = c["llm"]["provider"]
+        self._load_provider_fields(self._active_provider)
+
+        self._section(sf, r, "🎞 " + self.tr("sec_stock")); r += 1
+        f(r, "stock.source", self.tr("f_stock_source"), c["stock"]["source"], kind="option",
+          options=["pixabay", "pexels", "coverr"]); r += 1
+        f(r, "stock.pixabay_api_key", "Pixabay API key", c["stock"]["pixabay_api_key"], secret=True,
+          hint="pixabay.com/api/docs — " + self.tr("free")); r += 1
+        f(r, "stock.pexels_api_key", "Pexels API key", c["stock"]["pexels_api_key"], secret=True,
+          hint="pexels.com/api"); r += 1
+        f(r, "stock.coverr_api_key", "Coverr API key", c["stock"]["coverr_api_key"], secret=True,
+          hint="coverr.co/developers"); r += 1
+
+        self._section(sf, r, "🔐 " + self.tr("sec_google")); r += 1
+        ctk.CTkButton(sf, text=self.tr("pick_client_secret"), fg_color="#444",
                       command=self._pick_client_secret).grid(row=r, column=0, sticky="w", padx=8, pady=4)
         self.secret_state = ctk.CTkLabel(sf, text="", anchor="w", text_color=MUTED)
         self.secret_state.grid(row=r, column=1, sticky="w", padx=8)
         r += 1
 
-        section("2. Yapay zeka")
-        field("llm.provider", "Sağlayıcı", c["llm"]["provider"], kind="option",
-              options=["gemini", "claude"], hint="gemini ücretsiz · claude ücretli API")
-        field("llm.gemini_api_key", "Gemini API anahtarı", c["llm"]["gemini_api_key"],
-              secret=True, hint="ücretsiz: aistudio.google.com/apikey")
-        field("llm.gemini_model", "Gemini modeli", c["llm"]["gemini_model"],
-              hint="boş/eskiyse en iyi Flash modeli otomatik seçilir")
-        field("llm.anthropic_api_key", "Claude API anahtarı (isteğe bağlı)", c["llm"]["anthropic_api_key"],
-              secret=True, hint="platform.claude.com → API Keys")
-        field("llm.claude_model", "Claude modeli", c["llm"]["claude_model"], kind="option",
-              options=["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
+        self._section(sf, r, "⚙ " + self.tr("sec_engine")); r += 1
+        m = c["moneyprinter"]
+        f(r, "moneyprinter.url", self.tr("f_mpt_url"), m["url"]); r += 1
+        f(r, "moneyprinter.folder", self.tr("f_mpt_folder"), m["folder"]); r += 1
+        f(r, "moneyprinter.python", self.tr("f_mpt_python"), m["python"]); r += 1
+        f(r, "moneyprinter.auto_start", self.tr("f_mpt_autostart"), m["auto_start"], kind="switch"); r += 1
+        f(r, "moneyprinter.max_generation_minutes", self.tr("f_mpt_timeout"), m["max_generation_minutes"],
+          kind="option", options=["15", "30", "45", "60"]); r += 1
+        f(r, "schedule.trend_scan_hours", self.tr("f_trend_hours"), c["schedule"]["trend_scan_hours"],
+          kind="option", options=["4", "6", "8", "12", "24"]); r += 1
+        f(r, "schedule.stats_refresh_hours", self.tr("f_stats_hours"), c["schedule"]["stats_refresh_hours"],
+          kind="option", options=["1", "2", "4", "6", "12"]); r += 1
 
-        section("3. Kanal")
-        field("channel.niche", "Kanalın konusu (İngilizce)", c["channel"]["niche"])
-        field("channel.audience", "Hedef kitle", c["channel"]["audience"])
-        field("youtube.trend_queries", "Trend arama kelimeleri", ", ".join(c["youtube"]["trend_queries"]),
-              hint="virgülle ayır")
-        field("channel.region_code", "Trend ülkesi", c["channel"]["region_code"], kind="option",
-              options=["US", "GB", "CA", "AU", "IN"])
-
-        section("4. Video")
-        field("video.voice_name", "Seslendirme", c["video"]["voice_name"], kind="option", options=VOICES)
-        field("video.voice_rate", "Konuşma hızı", c["video"]["voice_rate"], hint="1.0 normal, 1.1 önerilen")
-        field("video.video_source", "Görüntü kaynağı", c["video"]["video_source"], kind="option",
-              options=["pixabay", "pexels"], hint="anahtarı olan kaynak otomatik seçilir")
-        field("video.delete_after_upload", "Yükledikten sonra dosyayı sil",
-              c["video"]["delete_after_upload"], kind="switch")
-
-        section("5. Yükleme ve zamanlama")
-        field("schedule.upload_times", "Günlük yükleme saatleri", ", ".join(c["schedule"]["upload_times"]),
-              hint="ör. 09:00, 15:00, 21:00")
-        field("youtube.privacy_status", "Görünürlük", c["youtube"]["privacy_status"], kind="option",
-              options=["public", "unlisted", "private"], hint="ilk testte private önerilir")
-        field("youtube.category_id", "Kategori", c["youtube"]["category_id"], kind="option",
-              options=["27", "24", "28", "22"], hint="27 Eğitim · 24 Eğlence · 28 Bilim")
-        field("schedule.daily_report_time", "Günlük rapor saati", c["schedule"]["daily_report_time"])
-
-        section("6. MoneyPrinterTurbo (video motoru)")
-        field("moneyprinter.url", "Adres", c["moneyprinter"]["url"])
-        field("moneyprinter.folder", "Klasörü (otomatik başlatma için)", c["moneyprinter"]["folder"],
-              hint=r"ör. C:\MoneyPrinterTurbo")
-        field("moneyprinter.python", "Python komutu", c["moneyprinter"]["python"],
-              hint=r"ör. C:\MoneyPrinterTurbo\.venv\Scripts\python.exe")
-        field("moneyprinter.auto_start", "Uygulama açılınca başlat", c["moneyprinter"]["auto_start"],
-              kind="switch")
-        field("moneyprinter.pixabay_api_key", "Pixabay API anahtarı", c["moneyprinter"]["pixabay_api_key"],
-              secret=True, hint="ücretsiz: pixabay.com/api/docs")
-        field("moneyprinter.pexels_api_key", "Pexels API anahtarı (varsa)", c["moneyprinter"]["pexels_api_key"],
-              secret=True, hint="isteğe bağlı")
-
-        section("7. Güncelleme ve verilerin")
+        self._section(sf, r, "⬆ " + self.tr("sec_updates")); r += 1
         v = config.installed_version()
-        self.version_lbl = ctk.CTkLabel(
-            sf, anchor="w", text=f"Kurulu sürüm: {v.get('sha', '')[:7] or 'bilinmiyor'}"
-                                 f"{'  (' + v['date'][:10] + ')' if v.get('date') else ''}")
-        self.version_lbl.grid(row=r, column=0, columnspan=2, sticky="w", padx=8)
+        ctk.CTkLabel(sf, anchor="w", text=f"{self.tr('installed_version')}: v{__version__}"
+                     f"  ({v.get('sha', '')[:7] or '-'})").grid(row=r, column=0, columnspan=2, sticky="w", padx=8)
         r += 1
         ub = ctk.CTkFrame(sf, fg_color="transparent")
         ub.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=4)
-        ctk.CTkButton(ub, text="🔍  Güncellemeleri kontrol et", command=self._check_update).pack(
-            side="left", padx=(0, 8))
-        ctk.CTkButton(ub, text="📂  Veri klasörünü aç", fg_color="#444",
+        ctk.CTkButton(ub, text=self.tr("check_updates"), command=self._check_update).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(ub, text=self.tr("release_notes"), command=self._show_changelog,
+                      fg_color="#444").pack(side="left", padx=(0, 6))
+        ctk.CTkButton(ub, text=self.tr("open_data_folder"), fg_color="#444",
                       command=lambda: self._open_folder(config.USER_DIR)).pack(side="left")
         r += 1
-        ctk.CTkLabel(sf, anchor="w", text_color=MUTED, wraplength=900, justify="left", text=(
-            f"Ayarların, anahtarların, YouTube girişin ve toplanan tüm veriler şu klasörde durur: "
-            f"{config.USER_DIR}\nGüncelleme bu klasöre hiç dokunmaz ve her güncellemeden önce "
-            f"veritabanının yedeğini alır.")).grid(row=r, column=0, columnspan=3, sticky="w", padx=8)
+        ctk.CTkLabel(sf, anchor="w", text_color=MUTED, wraplength=900, justify="left",
+                     text=self.tr("data_folder_note").format(path=config.USER_DIR)).grid(
+            row=r, column=0, columnspan=3, sticky="w", padx=8)
         r += 1
-        field("update.github_token", "GitHub token (sadece repo gizliyse)",
-              c["update"]["github_token"], secret=True, hint="salt okunur token yeterli")
+        f(r, "update.check_on_start", self.tr("f_check_on_start"), c["update"]["check_on_start"], kind="switch"); r += 1
+        f(r, "update.github_token", self.tr("f_github_token"), c["update"]["github_token"], secret=True,
+          hint=self.tr("h_github_token")); r += 1
 
         btns = ctk.CTkFrame(sf, fg_color="transparent")
         btns.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=16)
-        ctk.CTkButton(btns, text="💾  Kaydet", height=40, fg_color=ACCENT, command=self._save_settings
-                      ).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(btns, text="🩺  Bağlantıları test et", height=40, command=self._test_all
-                      ).pack(side="left")
+        self._btn(btns, self.tr("save"), self._save_settings, primary=True, height=40).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(btns, text=self.tr("test_connections"), height=40, command=self._test_all).pack(side="left")
+
+    def _load_provider_fields(self, pid):
+        spec = PROVIDERS[pid]
+        s = self.cfg["llm"]["providers"].get(pid, {})
+        for key, val in (("llm.api_key", s.get("api_key", "")), ("llm.model", s.get("model") or spec.get("model", "")),
+                         ("llm.base_url", s.get("base_url") or spec.get("base_url", ""))):
+            w = self.sf[key]
+            w.configure(state="normal")
+            w.delete(0, "end")
+            w.insert(0, val)
+        self.sf["llm.base_url"].configure(state="normal" if spec["kind"] == "openai" else "disabled")
+        self.sf["llm.api_key"].configure(state="disabled" if spec.get("no_key") else "normal")
+
+    def _store_provider_fields(self, pid):
+        spec = PROVIDERS[pid]
+        s = self.cfg["llm"]["providers"].setdefault(pid, {})
+        s["api_key"] = self.sf["llm.api_key"].get().strip()
+        s["model"] = self.sf["llm.model"].get().strip()
+        if spec["kind"] == "openai":
+            s["base_url"] = self.sf["llm.base_url"].get().strip()
+
+    def _provider_changed(self, label):
+        self._store_provider_fields(self._active_provider)
+        self._active_provider = self.provider_map[label]
+        self._load_provider_fields(self._active_provider)
+
+    def _open_key_page(self):
+        url = PROVIDERS[self._active_provider].get("key_url")
+        if url:
+            webbrowser.open(url)
+
+    def _list_models(self):
+        self._store_provider_fields(self._active_provider)
+        tmp = json.loads(json.dumps(self.cfg))
+        tmp["llm"]["provider"] = self._active_provider
+
+        def work():
+            try:
+                models = LLM(tmp).list_models()
+            except Exception as e:
+                err = str(e)
+                self.after(0, lambda: messagebox.showerror(self.tr("f_model"), err))
+                return
+            self.after(0, lambda: self._pick_from_list(self.tr("f_model"), models, self.sf["llm.model"]))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _pick_from_list(self, title, items, entry):
+        win = ctk.CTkToplevel(self)
+        win.title(title)
+        win.geometry("420x480")
+        win.transient(self)
+        lb = tk.Listbox(win, font=("Segoe UI", 11))
+        for it in items:
+            lb.insert("end", it)
+        lb.pack(fill="both", expand=True, padx=10, pady=10)
+
+        def choose(_=None):
+            if lb.curselection():
+                entry.delete(0, "end")
+                entry.insert(0, lb.get(lb.curselection()[0]))
+            win.destroy()
+        lb.bind("<Double-1>", choose)
+        self._btn(win, self.tr("select"), choose, primary=True).pack(pady=(0, 10))
 
     def _save_settings(self, quiet=False):
-        c = self.cfg
-        for key, w in self.fields.items():
-            sec, name = key.split(".")
-            if isinstance(w, ctk.CTkSwitch):
-                val = bool(w.get())
-            else:
-                val = w.get().strip()
-            if key in ("youtube.trend_queries", "schedule.upload_times"):
-                val = [x.strip() for x in val.split(",") if x.strip()]
-            if key == "video.voice_rate":
-                try:
-                    val = float(val)
-                except ValueError:
-                    val = 1.1
-            c[sec][name] = val
-        try:
-            for t in c["schedule"]["upload_times"] + [c["schedule"]["daily_report_time"]]:
-                dt.datetime.strptime(t, "%H:%M")
-        except ValueError:
-            messagebox.showerror("Hatalı saat", "Saatleri SS:DD biçiminde yaz, ör. 09:00")
-            return
+        c, s = self.cfg, self.sf
+        before = dict(c["ui"])
+        c["ui"]["language"] = self.ui_lang_map[s["ui.language"].get()]
+        c["ui"]["appearance"] = self.appearance_map[s["ui.appearance"].get()]
+        c["ui"]["accent"] = self.accent_map[s["ui.accent"].get()]
+        c["ui"]["scale"] = int(s["ui.scale"].get().rstrip("%")) / 100
+        self._store_provider_fields(self._active_provider)
+        c["llm"]["provider"] = self._active_provider
+        for k in ("source", "pixabay_api_key", "pexels_api_key", "coverr_api_key"):
+            c["stock"][k] = s[f"stock.{k}"].get().strip()
+        for k in ("url", "folder", "python"):
+            c["moneyprinter"][k] = s[f"moneyprinter.{k}"].get().strip()
+        c["moneyprinter"]["auto_start"] = bool(s["moneyprinter.auto_start"].get())
+        c["moneyprinter"]["max_generation_minutes"] = int(s["moneyprinter.max_generation_minutes"].get())
+        c["schedule"]["trend_scan_hours"] = int(s["schedule.trend_scan_hours"].get())
+        c["schedule"]["stats_refresh_hours"] = int(s["schedule.stats_refresh_hours"].get())
+        c["update"]["check_on_start"] = bool(s["update.check_on_start"].get())
+        c["update"]["github_token"] = s["update.github_token"].get().strip()
+        # Use the stock source that has a key if the chosen one has none.
+        if not c["stock"].get(f"{c['stock']['source']}_api_key"):
+            for src in ("pixabay", "pexels", "coverr"):
+                if c["stock"].get(f"{src}_api_key"):
+                    c["stock"]["source"] = src
+                    s["stock.source"].set(src)
+                    break
         config.save(c)
-        old_proc = self.engine.mpt._proc
         self.engine.reload(c)
-        self.engine.mpt._proc = old_proc
-        m = c["moneyprinter"]
-        # Use whichever stock-video source has a key (Pixabay if Pexels has none).
-        if m.get("pixabay_api_key") and not m.get("pexels_api_key"):
-            c["video"]["video_source"] = "pixabay"
-        elif m.get("pexels_api_key") and not m.get("pixabay_api_key"):
-            c["video"]["video_source"] = "pexels"
-        config.save(c)
-        threading.Thread(target=self.engine.mpt.write_material_keys,
-                         args=({"pexels": m.get("pexels_api_key", ""),
-                                "pixabay": m.get("pixabay_api_key", "")},), daemon=True).start()
-        if "video.video_source" in self.fields:
-            self.fields["video.video_source"].set(c["video"]["video_source"])
-        if not quiet:
-            messagebox.showinfo("Kaydedildi", "Ayarlar kaydedildi.")
+        keys = {k: c["stock"].get(f"{k}_api_key", "") for k in ("pixabay", "pexels", "coverr")}
+        threading.Thread(target=self.engine.mpt.write_material_keys, args=(keys,), daemon=True).start()
         self._mark_dirty()
+        if before != c["ui"]:
+            if messagebox.askyesno(self.tr("saved"), self.tr("restart_needed")):
+                self._restart()
+            return
+        if not quiet:
+            messagebox.showinfo(self.tr("saved"), self.tr("settings_saved"))
+
+    def _test_all(self):
+        self._save_settings(quiet=True)
+
+        def work():
+            lines = []
+            try:
+                LLM(self.cfg).json("Reply in JSON.", "Say ok.",
+                                   {"type": "object", "properties": {"ok": {"type": "boolean"}},
+                                    "required": ["ok"], "additionalProperties": False}, max_tokens=2000)
+                lines.append(f"✓ {self.tr('ai_works')} ({PROVIDERS[self.cfg['llm']['provider']]['name']})")
+                config.save(self.cfg)
+            except Exception as e:
+                lines.append(f"✗ AI: {e}")
+            try:
+                info = youtube_for(self.ch["id"]).channel_info()
+                lines.append(f"✓ YouTube: {info['title']}")
+            except Exception as e:
+                lines.append(f"✗ YouTube: {e}")
+            st = self.cfg["stock"]
+            lines.append(f"✓ {self.tr('stock_key_ok')} ({st['source']})" if st.get(f"{st['source']}_api_key")
+                         else f"✗ {self.tr('stock_key_missing')}")
+            lines.append(f"✓ {self.tr('engine_ok')}" if self.engine.mpt.is_up() else f"✗ {self.tr('engine_down')}")
+            msg = "\n".join(lines)
+            self.after(0, lambda: messagebox.showinfo(self.tr("test_connections"), msg))
+        threading.Thread(target=work, daemon=True).start()
 
     def _pick_client_secret(self):
-        path = filedialog.askopenfilename(title="client_secret.json seç",
-                                          filetypes=[("JSON", "*.json")])
+        path = filedialog.askopenfilename(title=self.tr("pick_client_secret"), filetypes=[("JSON", "*.json")])
         if not path:
             return
-        import json as _json
-        import shutil as _shutil
         try:
-            data = _json.loads(open(path, encoding="utf-8").read())
+            data = json.loads(open(path, encoding="utf-8").read())
             if "installed" not in data:
                 raise ValueError
         except Exception:
-            messagebox.showerror("Yanlış dosya", "Bu dosya bir 'Desktop app' OAuth istemcisi değil. "
-                                 "Google Cloud'da Desktop app türünde istemci oluşturup JSON'unu indir.")
+            messagebox.showerror(self.tr("error"), self.tr("bad_client_secret"))
             return
-        _shutil.copy2(path, config.CLIENT_SECRET_PATH)
-        messagebox.showinfo("Tamam", "client_secret.json kaydedildi. Şimdi 'YouTube'a Bağlan'a bas.")
+        shutil.copy2(path, config.CLIENT_SECRET_PATH)
+        messagebox.showinfo("OK", self.tr("client_secret_saved"))
         self._mark_dirty()
+
+    # ---------------------------------------------------------------- logs
+    def _build_logs(self, tab):
+        self.log_box = ctk.CTkTextbox(tab, wrap="none", font=ctk.CTkFont(family="Consolas", size=12))
+        self.log_box.pack(fill="both", expand=True, padx=4, pady=4)
+
+    # ============================================================ actions
+    def _run(self, job):
+        if not self.engine.submit(self.ch["id"], job):
+            messagebox.showinfo(self.tr("queued"), self.tr("already_queued"))
+
+    def _toggle_autopilot(self):
+        self.ch["autopilot"] = bool(self.autopilot.get())
+        config.save(self.cfg)
+        if hasattr(self, "cf") and "autopilot" in self.cf:
+            (self.cf["autopilot"].select if self.ch["autopilot"] else self.cf["autopilot"].deselect)()
+        self._mark_dirty()
+
+    def _open_video(self, tree):
+        sel = tree.selection()
+        if sel:
+            vid = sel[0].split(":")[-1]
+            if len(vid) == 11:
+                webbrowser.open(f"https://www.youtube.com/shorts/{vid}")
 
     @staticmethod
     def _open_folder(path):
-        import os as _os
-        import subprocess as _sp
+        path.mkdir(parents=True, exist_ok=True)
         if sys.platform == "win32":
-            _os.startfile(str(path))
+            os.startfile(str(path))
         else:
-            _sp.Popen(["xdg-open", str(path)])
+            subprocess.Popen(["xdg-open", str(path)])
 
+    def _restart(self):
+        self.engine.stop()
+        py = sys.executable
+        if sys.platform == "win32" and py.lower().endswith("python.exe"):
+            pyw = py[:-10] + "pythonw.exe"
+            py = pyw if os.path.exists(pyw) else py
+        subprocess.Popen([py, str(config.APP_DIR / "app.py")], cwd=str(config.APP_DIR))
+        self.destroy()
+
+    def _bug_report(self):
+        auto = errors.pending()
+        win = ctk.CTkToplevel(self)
+        win.title(self.tr("report_bug"))
+        win.geometry("600x520")
+        win.transient(self)
+        ctk.CTkLabel(win, text="🐞 " + self.tr("report_bug"), font=ctk.CTkFont(size=18, weight="bold"),
+                     text_color=self.accent).pack(pady=(14, 4))
+        ctk.CTkLabel(win, text=self.tr("bug_hint"), wraplength=560, justify="left", text_color=MUTED).pack(padx=16)
+        if auto:
+            lines = "\n".join(f"• {e['where']}: {e['type']} ×{e['count']} — {e['message'][:70]}" for e in auto[-6:])
+            ctk.CTkLabel(win, text=self.tr("bug_auto").format(n=len(auto)) + "\n" + lines, wraplength=560,
+                         justify="left", anchor="w", text_color="#EF6C00").pack(fill="x", padx=16, pady=(8, 0))
+        box = ctk.CTkTextbox(win, height=150, wrap="word")
+        box.pack(fill="both", expand=True, padx=16, pady=8)
+        include = ctk.CTkCheckBox(win, text=self.tr("bug_include_logs"))
+        include.select()
+        include.pack(anchor="w", padx=16)
+
+        def parts():
+            desc = box.get("1.0", "end").strip()
+            logs = ""
+            if include.get() and config.LOG_PATH.exists():
+                logs = "\n".join(config.LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()[-40:])
+            extra = (f"UI {self.L} · AI {self.cfg['llm']['provider']} · stock {self.cfg['stock']['source']} · "
+                     f"channels {len(self.cfg['channels'])} · build "
+                     f"{config.installed_version().get('sha', '')[:7] or '-'}")
+            title = desc.splitlines()[0][:80] if desc else (
+                f"Auto report: {auto[-1]['where']} {auto[-1]['type']}" if auto else "Problem report")
+            return "[Bug] " + title, f"{desc or '-'}\n\n{extra}", logs
+
+        def send():
+            title, desc, logs = parts()
+            webbrowser.open(errors.issue_url(self.cfg["update"]["repo"], title, desc, logs, auto))
+            errors.mark_reported([e["sig"] for e in auto])
+            self._refresh_bug_badge()
+            win.destroy()
+
+        def copy():
+            title, desc, logs = parts()
+            body = urllib.parse.unquote_plus(
+                errors.issue_url(self.cfg["update"]["repo"], title, desc, logs, auto).split("body=", 1)[1].split("&labels=")[0])
+            self.clipboard_clear()
+            self.clipboard_append(f"{title}\n\n{body}")
+            messagebox.showinfo("OK", self.tr("copied"))
+
+        row = ctk.CTkFrame(win, fg_color="transparent")
+        row.pack(pady=12)
+        self._btn(row, self.tr("bug_send"), send, primary=True).pack(side="left", padx=6)
+        ctk.CTkButton(row, text=self.tr("copy"), fg_color="#444", command=copy).pack(side="left", padx=6)
+
+    # -------------------------------------------------------------- update
     def _check_update(self, silent=False):
         def work():
             try:
@@ -533,18 +953,22 @@ class App(ctk.CTk):
             except Exception as e:
                 if not silent:
                     err = str(e)
-                    self.after(0, lambda: messagebox.showerror("Güncelleme", err))
+                    self.after(0, lambda: messagebox.showerror(self.tr("sec_updates"), err))
                 return
             self.update_info = info if info["available"] else None
+
             def show():
                 if info["available"]:
-                    self.update_btn.grid(row=0, column=2, padx=(0, 8))
+                    label = (f"⬆  v{info['version']} " + self.tr("ready_short")) if info.get("version") \
+                        else "⬆  " + self.tr("update_available")
+                    self.update_btn.configure(text=label)
+                    self.update_btn.grid(row=0, column=3, padx=(0, 8))
                     if not silent:
                         self._do_update()
                 else:
                     self.update_btn.grid_forget()
                     if not silent:
-                        messagebox.showinfo("Güncelleme", "Uygulama güncel 👍")
+                        messagebox.showinfo(self.tr("sec_updates"), self.tr("up_to_date"))
             self.after(0, show)
         threading.Thread(target=work, daemon=True).start()
 
@@ -553,24 +977,25 @@ class App(ctk.CTk):
         if not info:
             return
         if self.engine.busy:
-            messagebox.showwarning("Bekle", "Şu an bir iş çalışıyor. Bitince tekrar dene.")
+            messagebox.showwarning(self.tr("sec_updates"), self.tr("busy_wait"))
             return
-        if not messagebox.askyesno(
-                "Güncelleme var",
-                f"Yeni sürüm: {info['message']}\n({info['date'][:10]})\n\n"
-                "Uygulama kapanıp güncellenecek ve kendiliğinden yeniden açılacak. "
-                "Ayarların ve verilerin korunur. Devam edilsin mi?"):
+        head = f"v{info['version']}" if info.get("version") else info["message"]
+        notes = f"\n\n{self.tr('whats_new')}:\n{info['notes']}" if info.get("notes") else ""
+        if not messagebox.askyesno(self.tr("update_available"),
+                                   f"{self.tr('new_version')}: {head}  ({info['date'][:10]}){notes}\n\n"
+                                   f"{self.tr('update_confirm')}"):
             return
-        self.status_lbl.configure(text="⏳ Güncelleme indiriliyor...")
+        self.status_lbl.configure(text="⏳ " + self.tr("downloading_update"))
 
         def work():
             try:
-                updater.backup_database()
+                for ch in self.cfg["channels"]:
+                    updater.backup_database(config.channel_dir(ch["id"]) / "shortsbot.db", ch["id"])
                 src = updater.download(self.cfg, info["latest_sha"])
                 updater.launch_helper(self.cfg, src, info)
             except Exception as e:
                 err = str(e)
-                self.after(0, lambda: messagebox.showerror("Güncelleme başarısız", err))
+                self.after(0, lambda: messagebox.showerror(self.tr("error"), err))
                 return
             self.after(0, self._close_for_update)
         threading.Thread(target=work, daemon=True).start()
@@ -579,134 +1004,79 @@ class App(ctk.CTk):
         self.engine.stop()
         self.destroy()
 
-    def _connect_youtube(self):
-        def work():
-            try:
-                ch = youtube.connect()
-                db.kv_set("channel", ch)
-                self.after(0, lambda: messagebox.showinfo(
-                    "Bağlandı", f"YouTube kanalı bağlandı: {ch['title']}"))
-            except Exception as e:
-                err = str(e)
-                self.after(0, lambda: messagebox.showerror("Bağlanamadı", err))
-            self._mark_dirty()
-        threading.Thread(target=work, daemon=True).start()
-
-    def _test_all(self):
-        self._save_settings(quiet=True)
-
-        def work():
-            from .llm import LLM
-            lines = []
-            try:
-                LLM(self.cfg).json("Reply in JSON.", "Say ok.",
-                                   {"type": "object", "properties": {"ok": {"type": "boolean"}},
-                                    "required": ["ok"], "additionalProperties": False}, max_tokens=2000)
-                lines.append(f"✓ Yapay zeka çalışıyor ({self.cfg['llm']['provider']})")
-                config.save(self.cfg)  # keep an auto-selected Gemini model
-            except Exception as e:
-                lines.append(f"✗ Yapay zeka: {e}")
-            try:
-                ch = youtube.channel_info()
-                lines.append(f"✓ YouTube bağlı: {ch['title']}")
-            except Exception as e:
-                lines.append(f"✗ YouTube: {e}")
-            m = self.cfg["moneyprinter"]
-            lines.append("✓ Stok video anahtarı var" if (m.get("pixabay_api_key") or m.get("pexels_api_key"))
-                         else "✗ Pixabay API anahtarı eksik")
-            lines.append("✓ MoneyPrinterTurbo çalışıyor" if self.engine.mpt.is_up()
-                         else "✗ MoneyPrinterTurbo çalışmıyor (adresi veya klasörü kontrol et)")
-            msg = "\n".join(lines)
-            self.after(0, lambda: messagebox.showinfo("Bağlantı testi", msg))
-        threading.Thread(target=work, daemon=True).start()
-
-    # ------------------------------------------------------------------ logs
-    def _build_logs(self, tab):
-        self.log_box = ctk.CTkTextbox(tab, wrap="none", font=ctk.CTkFont(family="Consolas", size=12))
-        self.log_box.pack(fill="both", expand=True, padx=4, pady=4)
-
-    # ============================================================== actions
-    def _run(self, job):
-        names = {"produce": "Video üretimi", "trends": "Trend taraması",
-                 "stats": "İstatistik güncelleme", "report": "Rapor"}
-        if not self.engine.submit(job):
-            messagebox.showinfo("Sırada", f"{names[job]} zaten sırada.")
-
-    def _toggle_autopilot(self):
-        self.cfg["schedule"]["enabled"] = bool(self.autopilot.get())
-        config.save(self.cfg)
-
-    def _open_video(self, tree):
-        sel = tree.selection()
-        if not sel:
-            return
-        vid = sel[0].split(":")[-1]
-        if len(vid) == 11:
-            webbrowser.open(f"https://www.youtube.com/shorts/{vid}")
-
-    def _whats_new(self):
-        """Show the changelog once after the app was updated to a new version."""
-        seen = db.kv_get("seen_version")
-        db.kv_set("seen_version", __version__)
-        if seen == __version__:
-            return
-        if not seen and not config.installed_version():
-            return  # fresh install, nothing to announce
+    def _changelog_sections(self) -> list[str]:
         path = config.APP_DIR / "CHANGELOG.md"
         if not path.exists():
-            return
-        text = path.read_text(encoding="utf-8")
-        section = text.split("\n## ")[1] if "\n## " in text else text
+            return []
+        return [s for s in path.read_text(encoding="utf-8").split("\n## ")[1:]]
+
+    def _show_text_window(self, title, heading, text):
         win = ctk.CTkToplevel(self)
-        win.title("Yenilikler")
-        win.geometry("520x360")
+        win.title(title)
+        win.geometry("560x420")
         win.transient(self)
-        ctk.CTkLabel(win, text=f"🎉 Güncellendi: v{__version__}",
-                     font=ctk.CTkFont(size=18, weight="bold"), text_color=ACCENT).pack(pady=(16, 6))
+        ctk.CTkLabel(win, text=heading, font=ctk.CTkFont(size=18, weight="bold"),
+                     text_color=self.accent).pack(pady=(16, 6))
         box = ctk.CTkTextbox(win, wrap="word", font=ctk.CTkFont(size=13))
         box.pack(fill="both", expand=True, padx=16, pady=8)
-        box.insert("1.0", "\n".join(section.splitlines()[1:]).strip())
+        box.insert("1.0", text)
         box.configure(state="disabled")
-        ctk.CTkButton(win, text="Tamam", fg_color=ACCENT, command=win.destroy).pack(pady=(0, 16))
+        self._btn(win, "OK", win.destroy, primary=True).pack(pady=(0, 16))
+
+    def _show_changelog(self):
+        text = "\n\n".join("v" + s.strip() for s in self._changelog_sections())
+        self._show_text_window(self.tr("release_notes"), self.tr("release_notes"), text)
+
+    def _whats_new(self):
+        seen = self.d.kv_get("seen_version") or db.for_channel(self.cfg["channels"][0]["id"]).kv_get("seen_version")
+        for ch in self.cfg["channels"]:
+            db.for_channel(ch["id"]).kv_set("seen_version", __version__)
+        if seen == __version__ or (not seen and not config.installed_version()):
+            return
+        sections = self._changelog_sections()
+        if sections:
+            body = "\n".join(sections[0].splitlines()[1:]).strip()
+            self._show_text_window(self.tr("whats_new"), f"🎉 {self.tr('updated_to')} v{__version__}", body)
 
     def _first_run_hint(self):
         missing = []
-        from .llm import LLM
         if not LLM(self.cfg).ready():
-            missing.append("• Ücretsiz Gemini API anahtarını gir (aistudio.google.com/apikey)")
-        m = self.cfg["moneyprinter"]
-        if not (m.get("pixabay_api_key") or m.get("pexels_api_key")):
-            missing.append("• Ücretsiz Pixabay API anahtarını gir")
-        if not youtube.is_connected():
-            if not config.find_client_secret().exists():
-                missing.append("• client_secret.json dosyasını seç")
-            missing.append("• YouTube'a bağlan")
+            missing.append("• " + self.tr("hint_ai"))
+        st = self.cfg["stock"]
+        if not any(st.get(f"{k}_api_key") for k in ("pixabay", "pexels", "coverr")):
+            missing.append("• " + self.tr("hint_stock"))
+        if not config.find_client_secret().exists():
+            missing.append("• " + self.tr("hint_client_secret"))
+        if not youtube_for(self.ch["id"]).is_connected():
+            missing.append("• " + self.tr("hint_connect"))
         if missing:
-            self.tabs.set("Ayarlar")
-            messagebox.showinfo("Hoş geldin!", "Başlamak için Ayarlar sekmesinde:\n\n" + "\n".join(missing))
+            self.tabs.set(self.tab_names["tab_settings"])
+            messagebox.showinfo(self.tr("welcome"), self.tr("welcome_text") + "\n\n" + "\n".join(missing))
 
     def _on_close(self):
-        if self.engine.busy and not messagebox.askyesno(
-                "Çıkış", "Şu an bir iş çalışıyor. Yine de kapatılsın mı?"):
+        if self.engine.busy and not messagebox.askyesno(self.tr("quit"), self.tr("quit_busy")):
             return
         self.engine.stop()
         self.destroy()
 
-    # ============================================================== refresh
+    # ============================================================= refresh
     def _mark_dirty(self):
         self._dirty = True
 
     def _poll(self):
+        self._poll_n = getattr(self, "_poll_n", 0) + 1
+        if self._poll_n % 16 == 1:
+            self._refresh_bug_badge()
         while not self.log_q.empty():
             self.log_box.insert("end", self.log_q.get() + "\n")
             self.log_box.see("end")
         busy = self.engine.busy
-        waiting = self.engine.jobs.qsize()
-        text = self.engine.status
+        text = self.engine.status or self.tr("ready")
         if busy:
             text = "⏳ " + text
+        waiting = self.engine.jobs.qsize()
         if waiting:
-            text += f"   (sırada {waiting} iş)"
+            text += f"   ({self.tr('in_queue')}: {waiting})"
         self.status_lbl.configure(text=text)
         self.progress.set(self.engine.progress / 100 if busy else (1 if self.engine.progress == 100 else 0))
         if self._dirty:
@@ -723,61 +1093,70 @@ class App(ctk.CTk):
         self._refresh_trends()
         self._refresh_reports()
         self._refresh_topics()
+        self._refresh_channels_list()
         self._draw_chart()
-        ch = db.kv_get("channel")
-        self.yt_state.configure(text=(f"✓ Bağlı: {ch['title']}" if ch and youtube.is_connected()
-                                      else "Bağlı değil"))
-        self.secret_state.configure(text="✓ client_secret.json hazır" if config.find_client_secret().exists()
-                                    else "Önce Google Cloud'dan indirdiğin client_secret.json dosyasını seç")
+        connected = youtube_for(self.ch["id"]).is_connected()
+        title = self.ch.get("youtube_title")
+        self.yt_state.configure(text=(f"✓ {self.tr('connected')}: {title}" if connected and title
+                                      else ("✓ " + self.tr("connected") if connected else self.tr("not_connected"))))
+        self.secret_state.configure(text="✓ client_secret.json" if config.find_client_secret().exists()
+                                    else self.tr("need_client_secret"))
+
+    def _refresh_channels_list(self):
+        rows = []
+        for ch in self.cfg["channels"]:
+            ok = (config.CHANNELS_DIR / ch["id"] / "token.json").exists()
+            rows.append((ch["id"], (ch["name"], ch["content_language"].upper(), "✓" if ok else "–")))
+        self._fill(self.channels_tree, rows)
+        if self.cfg["active_channel"] in self.channels_tree.get_children():
+            self.channels_tree.selection_set(self.cfg["active_channel"])
 
     def _latest_stats(self) -> dict[str, dict]:
-        rows = db.query(
+        rows = self.d.query(
             "SELECT s.* FROM stats s JOIN (SELECT youtube_id, MAX(taken_at) t FROM stats "
             "GROUP BY youtube_id) m ON m.youtube_id=s.youtube_id AND m.t=s.taken_at")
         return {r["youtube_id"]: r for r in rows}
 
     def _refresh_kpis(self):
-        ch = db.kv_get("channel") or {}
-        self.kpi["subs"].configure(text=fmt_num(ch.get("subscribers")))
-        self.kpi["total"].configure(text=fmt_num(ch.get("views")))
+        L, d = self.L, self.d
+        info = d.kv_get("channel") or {}
+        self.kpi["subs"].configure(text=num(info.get("subscribers"), L, short=True))
+        self.kpi["total"].configure(text=num(info.get("views"), L, short=True))
         daily = self._daily_views(8)
-        self.kpi["views7"].configure(text=fmt_num(sum(v for _, v in daily[-7:])) if daily else "–")
-        stats = self._latest_stats()
-        rets = [s["avg_view_pct"] for s in stats.values() if s.get("avg_view_pct")]
-        self.kpi["retention"].configure(text=f"%{sum(rets) / len(rets):.0f}" if rets else "–")
+        self.kpi["views7"].configure(text=num(sum(v for _, v in daily[-7:]), L, short=True) if daily else "–")
+        rets = [s["avg_view_pct"] for s in self._latest_stats().values() if s.get("avg_view_pct")]
+        self.kpi["retention"].configure(text=pct(sum(rets) / len(rets), self.L) if rets else "–")
         start = dt.datetime.combine(dt.date.today(), dt.time()).timestamp()
-        n = db.one("SELECT COUNT(*) AS n FROM videos WHERE status='uploaded' AND uploaded_at>=?",
-                   (start,))["n"]
-        self.kpi["today"].configure(text=f"{n} / {len(self.cfg['schedule']['upload_times'])}")
+        n = d.one("SELECT COUNT(*) AS n FROM videos WHERE status='uploaded' AND uploaded_at>=?", (start,))["n"]
+        self.kpi["today"].configure(text=f"{n} / {len(self.ch['upload_times'])}")
         self.kpi["next"].configure(text=self._next_slot())
 
     def _next_slot(self) -> str:
-        if not self.cfg["schedule"].get("enabled", True):
-            return "Kapalı"
+        ch = self.ch
+        if not ch.get("autopilot", True):
+            return self.tr("off")
         now = dt.datetime.now()
-        done = db.kv_get("slots_done", {})
+        done = self.d.kv_get("slots_done", {})
         for day in (0, 1):
-            d = now.date() + dt.timedelta(days=day)
-            for t in sorted(self.cfg["schedule"]["upload_times"]):
-                h, m = (int(x) for x in t.split(":"))
-                slot = dt.datetime.combine(d, dt.time(h, m))
-                if slot > now and f"{d:%Y-%m-%d} {t}" not in done:
-                    return t if day == 0 else f"Yarın {t}"
+            dd = now.date() + dt.timedelta(days=day)
+            for x in sorted(ch["upload_times"]):
+                h, m = (int(v) for v in x.split(":"))
+                slot = dt.datetime.combine(dd, dt.time(h, m))
+                if slot > now and f"{dd:%Y-%m-%d} {x}" not in done:
+                    return x if day == 0 else f"{self.tr('tomorrow')} {x}"
         return "–"
 
     def _daily_views(self, days: int) -> list[tuple[str, int]]:
-        """Approximate views gained per day from stats snapshots."""
-        rows = db.query("SELECT youtube_id, taken_at, views FROM stats WHERE taken_at>=? "
-                        "ORDER BY taken_at", (time.time() - (days + 1) * 86400,))
-        per_day_max: dict[str, dict[str, int]] = {}
+        rows = self.d.query("SELECT youtube_id, taken_at, views FROM stats WHERE taken_at>=? ORDER BY taken_at",
+                            (time.time() - (days + 1) * 86400,))
+        per_day: dict[str, dict[str, int]] = {}
         for r in rows:
-            day = dt.date.fromtimestamp(r["taken_at"]).isoformat()
-            per_day_max.setdefault(day, {})[r["youtube_id"]] = r["views"] or 0
+            per_day.setdefault(dt.date.fromtimestamp(r["taken_at"]).isoformat(), {})[r["youtube_id"]] = r["views"] or 0
         out, prev = [], {}
         for i in range(days, -1, -1):
             day = (dt.date.today() - dt.timedelta(days=i)).isoformat()
             cur = dict(prev)
-            cur.update(per_day_max.get(day, {}))
+            cur.update(per_day.get(day, {}))
             gained = sum(max(cur[k] - prev.get(k, 0), 0) for k in cur)
             if i < days:
                 out.append((day, gained))
@@ -793,85 +1172,69 @@ class App(ctk.CTk):
             return
         peak = max((v for _, v in data), default=0)
         if peak == 0:
-            c.create_text(w / 2, h / 2, text="Henüz izlenme verisi yok. Video yüklendikçe burası dolacak.",
-                          fill="#9AA0A6", font=("Segoe UI", 11))
+            c.create_text(w / 2, h / 2, text=self.tr("no_chart_data"), fill=self.chart_fg, font=("Segoe UI", 11))
             return
-        pad_l, pad_b, pad_t = 40, 24, 16
+        pad_l, pad_b, pad_t = 30, 24, 18
         bw = (w - pad_l - 10) / len(data)
         for i, (day, v) in enumerate(data):
-            x0 = pad_l + i * bw + bw * 0.15
-            x1 = pad_l + (i + 1) * bw - bw * 0.15
+            x0, x1 = pad_l + i * bw + bw * 0.15, pad_l + (i + 1) * bw - bw * 0.15
             y1 = h - pad_b
             y0 = y1 - (h - pad_b - pad_t) * v / peak
-            c.create_rectangle(x0, y0, x1, y1, fill=ACCENT, width=0)
-            c.create_text((x0 + x1) / 2, y1 + 11, text=day[8:10] + "." + day[5:7],
-                          fill="#9AA0A6", font=("Segoe UI", 8))
+            c.create_rectangle(x0, y0, x1, y1, fill=self.accent, width=0)
+            c.create_text((x0 + x1) / 2, y1 + 11, text=day[8:10] + "." + day[5:7], fill=self.chart_fg,
+                          font=("Segoe UI", 8))
             if v:
-                c.create_text((x0 + x1) / 2, y0 - 8, text=fmt_num(v), fill="#E8EAED",
+                c.create_text((x0 + x1) / 2, y0 - 8, text=num(v, self.L, short=True), fill=self.chart_fg,
                               font=("Segoe UI", 8))
-
-    def _fill(self, tree, rows):
-        tree.delete(*tree.get_children())
-        for iid, values in rows:
-            tree.insert("", "end", iid=iid, values=values)
 
     def _refresh_videos(self):
         stats = self._latest_stats()
-        vids = db.query("SELECT * FROM videos ORDER BY id DESC LIMIT 300")
         rows = []
-        for v in vids:
+        for v in self.d.query("SELECT * FROM videos ORDER BY id DESC LIMIT 300"):
             s = stats.get(v["youtube_id"] or "", {})
             date = dt.datetime.fromtimestamp(v["uploaded_at"] or v["created_at"]).strftime("%d.%m %H:%M")
-            ret = f"%{s['avg_view_pct']:.0f}" if s.get("avg_view_pct") else "–"
+            ret = pct(s["avg_view_pct"], self.L) if s.get("avg_view_pct") else "–"
             rows.append((f"{v['id']}:{v['youtube_id'] or ''}",
-                         (date, v["title"] or v["topic"], v["topic"], STATUS_TR.get(v["status"], v["status"]),
-                          fmt_num(s.get("views")), fmt_num(s.get("likes")), fmt_num(s.get("comments")),
-                          ret, fmt_num(s.get("subs_gained")))))
+                         (date, v["title"] or v["topic"], v["topic"], self.tr("status_" + v["status"]),
+                          num(s.get("views"), self.L, short=True), num(s.get("likes"), self.L, short=True),
+                          num(s.get("comments"), self.L, short=True), ret,
+                          num(s.get("subs_gained"), self.L, short=True))))
         self._fill(self.videos_tree, rows)
         self._fill(self.dash_videos, [(iid, (r[0], r[1], r[3], r[4], r[5], r[7])) for iid, r in rows[:20]])
 
     def _refresh_trends(self):
-        last = db.one("SELECT MAX(scanned_at) AS t FROM trends")
+        d = self.d
+        last = d.one("SELECT MAX(scanned_at) AS t FROM trends")
         rows = []
         if last and last["t"]:
-            for i, t in enumerate(db.query(
-                    "SELECT * FROM trends WHERE scanned_at=? ORDER BY views_per_hour DESC LIMIT 100",
-                    (last["t"],))):
-                rows.append((f"{i}:{t['youtube_id']}", (t["title"], t["channel"], fmt_num(t["views"]),
-                                                       fmt_num(t["views_per_hour"]), t["age_hours"])))
+            for i, x in enumerate(d.query("SELECT * FROM trends WHERE scanned_at=? ORDER BY views_per_hour DESC "
+                                          "LIMIT 100", (last["t"],))):
+                rows.append((f"{i}:{x['youtube_id']}", (x["title"], x["channel"], num(x["views"], self.L, short=True),
+                                                       num(x["views_per_hour"], self.L, short=True), x["age_hours"])))
         self._fill(self.trends_tree, rows)
         self._fill(self.dash_trends, [(iid, (r[0], r[3])) for iid, r in rows[:20]])
-        rep = db.one("SELECT * FROM reports WHERE kind='trend' ORDER BY id DESC LIMIT 1")
+        rep = d.one("SELECT * FROM reports WHERE kind='trend' ORDER BY id DESC LIMIT 1")
         self.trend_text.delete("1.0", "end")
-        self.trend_text.insert("1.0", rep["body"] if rep else "Henüz trend analizi yok. "
-                               "Panelde 'Trendleri Tara'ya bas.")
+        self.trend_text.insert("1.0", rep["body"] if rep else self.tr("no_trends_yet"))
 
     def _refresh_reports(self):
-        reps = db.query("SELECT id, created_at, kind, title FROM reports ORDER BY id DESC LIMIT 200")
-        kinds = {"daily": "Günlük", "trend": "Trend", "error": "Hata"}
+        d = self.d
+        kinds = {"daily": self.tr("kind_daily"), "trend": self.tr("kind_trend"), "error": self.tr("error")}
         self._fill(self.reports_tree, [
             (str(r["id"]), (dt.datetime.fromtimestamp(r["created_at"]).strftime("%d.%m %H:%M"),
-                            kinds.get(r["kind"], r["kind"]), r["title"])) for r in reps])
-        daily = db.one("SELECT * FROM reports WHERE kind='daily' ORDER BY id DESC LIMIT 1")
-        strategy = db.kv_get("strategy")
+                            kinds.get(r["kind"], r["kind"]), r["title"]))
+            for r in d.query("SELECT id, created_at, kind, title FROM reports ORDER BY id DESC LIMIT 200")])
+        daily = d.one("SELECT * FROM reports WHERE kind='daily' ORDER BY id DESC LIMIT 1")
         self.dash_report.delete("1.0", "end")
-        if daily:
-            self.dash_report.insert("1.0", f"{daily['title']}\n\n{daily['body']}")
-        elif strategy:
-            self.dash_report.insert("1.0", str(strategy))
-        else:
-            self.dash_report.insert("1.0", (
-                "Henüz rapor yok.\n\nVideolar yüklendikçe yapay zeka her gün izlenme, beğeni, izlenme "
-                "oranı ve yorumları inceleyip burada Türkçe rapor yazacak. Hangi konuların ve "
-                "kancaların işe yaradığını öğrenip sonraki videoları buna göre üretecek."))
+        self.dash_report.insert("1.0", f"{daily['title']}\n\n{daily['body']}" if daily else self.tr("no_report_yet"))
 
     def _refresh_topics(self):
-        rows = db.query("SELECT * FROM topics_queue ORDER BY used, id DESC LIMIT 300")
+        src = {"comment": self.tr("src_comment"), "you": self.tr("src_you"), "sen": self.tr("src_you")}
         self._fill(self.topics_tree, [
-            (str(r["id"]), (r["topic"], {"comment": "izleyici yorumu"}.get(r["source"], r["source"]),
-                            "Kullanıldı" if r["used"] else "Sırada")) for r in rows])
+            (str(r["id"]), (r["topic"], src.get(r["source"], r["source"]),
+                            self.tr("used") if r["used"] else self.tr("waiting")))
+            for r in self.d.query("SELECT * FROM topics_queue ORDER BY used, id DESC LIMIT 300")])
 
 
 def run():
-    app = App()
-    app.mainloop()
+    App().mainloop()

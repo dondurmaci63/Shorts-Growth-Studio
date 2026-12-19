@@ -1,4 +1,14 @@
-"""Settings stored in config.json next to the app."""
+"""App settings (config.json) and per-channel folders.
+
+Everything the user owns lives in USER_DIR, outside the app folder, so
+updates and reinstalls never touch it:
+
+    USER_DIR/config.json              app settings + list of channels
+    USER_DIR/client_secret.json       Google OAuth client (shared by channels)
+    USER_DIR/channels/<id>/           one folder per YouTube channel
+        shortsbot.db, token.json, videos/
+    USER_DIR/backups/                 database backups made before updates
+"""
 
 from __future__ import annotations
 
@@ -7,19 +17,17 @@ import json
 import os
 import shutil
 import sys
+import uuid
 from pathlib import Path
 
 
 def app_dir() -> Path:
-    # When packaged with PyInstaller, keep data next to the .exe.
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent.parent
 
 
 def user_dir() -> Path:
-    """Settings, keys and collected data live outside the app folder,
-    so updating or reinstalling the app never touches them."""
     if sys.platform == "win32" and os.environ.get("APPDATA"):
         return Path(os.environ["APPDATA"]) / "ShortsGrowthStudio"
     return Path.home() / ".shortsgrowthstudio"
@@ -27,79 +35,76 @@ def user_dir() -> Path:
 
 APP_DIR = app_dir()
 USER_DIR = Path(os.environ.get("SHORTSBOT_HOME") or user_dir())
-DATA_DIR = USER_DIR / "data"
-OUTPUT_DIR = DATA_DIR / "videos"
-REPORT_DIR = DATA_DIR / "reports"
+CHANNELS_DIR = USER_DIR / "channels"
 BACKUP_DIR = USER_DIR / "backups"
 CONFIG_PATH = USER_DIR / "config.json"
 CLIENT_SECRET_PATH = USER_DIR / "client_secret.json"
-TOKEN_PATH = DATA_DIR / "token.json"
-DB_PATH = DATA_DIR / "shortsbot.db"
-LOG_PATH = DATA_DIR / "app.log"
+LOG_PATH = USER_DIR / "app.log"
 VERSION_PATH = APP_DIR / "VERSION"
 
+CHANNEL_DEFAULTS: dict = {
+    "id": "",
+    "name": "My channel",
+    "niche": "mind-blowing facts about science, space, history, animals and the human body",
+    "audience": "viewers aged 16-35",
+    "content_language": "en",
+    "region_code": "US",
+    "trend_queries": ["did you know facts", "science facts", "history facts", "space facts"],
+    "autopilot": True,
+    "upload_times": ["09:00", "15:00", "21:00"],
+    "daily_report_time": "23:30",
+    "privacy_status": "public",
+    "category_id": "27",
+    "made_for_kids": False,
+    "contains_synthetic_media": True,
+    "voice_name": "",            # empty = default voice of the content language
+    "voice_rate": 1.1,
+    "video_length": "medium",    # short (20-30s) / medium (35-50s) / long (55-75s)
+    "subtitle_position": "center",
+    "font_size": 75,
+    "bgm_volume": 0.15,
+    "video_clip_duration": 3,
+    "delete_after_upload": False,
+    "youtube_title": "",         # filled after connecting
+}
+
 DEFAULTS: dict = {
-    "channel": {
-        "niche": "mind-blowing facts about science, space, history, animals and the human body",
-        "audience": "English-speaking viewers aged 16-35 in the US, UK and Canada",
-        "region_code": "US",
+    "ui": {
+        "language": "tr",
+        "appearance": "dark",    # dark / light / system
+        "accent": "red",
+        "scale": 1.0,
     },
     "llm": {
-        # "gemini" (free key from aistudio.google.com/apikey) is the default.
-        # "claude" uses the official Anthropic SDK (paid API key).
-        # "openai_compatible" works with Groq, OpenRouter, Ollama, DeepSeek...
         "provider": "gemini",
-        "gemini_api_key": "",
-        "gemini_model": "gemini-2.5-flash",
-        "anthropic_api_key": "",
-        "claude_model": "claude-opus-5-5",
-        "base_url": "",
-        "api_key": "",
-        "model": "",
+        "providers": {},         # provider id -> {"api_key", "model", "base_url"}
+    },
+    "stock": {
+        "source": "pixabay",     # pixabay / pexels / coverr
+        "pixabay_api_key": "",
+        "pexels_api_key": "",
+        "coverr_api_key": "",
     },
     "moneyprinter": {
         "url": "http://127.0.0.1:8080",
         "api_key": "",
-        # Optional: folder of MoneyPrinterTurbo; the app starts `python main.py` there.
         "folder": "",
         "python": "python",
         "auto_start": False,
-        # Written into MoneyPrinterTurbo's config.toml (stock footage sources).
-        "pexels_api_key": "",
-        "pixabay_api_key": "",
-    },
-    "video": {
-        "voice_name": "en-US-AndrewNeural-Male",
-        "voice_rate": 1.1,
-        "video_source": "pixabay",
-        "video_clip_duration": 3,
-        "font_name": "BeVietnamPro-Bold.ttf",
-        "font_size": 75,
-        "subtitle_position": "center",
-        "bgm_volume": 0.15,
         "max_generation_minutes": 30,
-        "delete_after_upload": False,
     },
-    "youtube": {
-        "privacy_status": "public",
-        "category_id": "27",
-        "made_for_kids": False,
-        "contains_synthetic_media": True,
-        "trend_queries": ["did you know facts", "science facts", "history facts", "space facts"],
+    "schedule": {
+        "trend_scan_hours": 8,
+        "stats_refresh_hours": 2,
     },
     "update": {
-        "repo": "dondurmaci63/youtube-autovideo",
+        "repo": "dondurmaci63/YOutube-AutoVideo",
         "branch": "desktop-app",
         "github_token": "",
         "check_on_start": True,
     },
-    "schedule": {
-        "enabled": True,
-        "upload_times": ["09:00", "15:00", "21:00"],
-        "trend_scan_hours": 8,
-        "stats_refresh_hours": 2,
-        "daily_report_time": "23:30",
-    },
+    "active_channel": "",
+    "channels": [],
 }
 
 
@@ -114,27 +119,137 @@ def _merge(base: dict, override: dict) -> dict:
 
 
 def ensure_dirs() -> None:
-    for d in (USER_DIR, DATA_DIR, OUTPUT_DIR, REPORT_DIR, BACKUP_DIR):
+    for d in (USER_DIR, CHANNELS_DIR, BACKUP_DIR):
         d.mkdir(parents=True, exist_ok=True)
-    _migrate_old_layout()
 
 
-def _migrate_old_layout() -> None:
-    """Move files from the app folder (older versions) into the user folder."""
+def channel_dir(channel_id: str) -> Path:
+    d = CHANNELS_DIR / channel_id
+    (d / "videos").mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def new_channel(name: str = "My channel", **values) -> dict:
+    ch = copy.deepcopy(CHANNEL_DEFAULTS)
+    ch.update(values)
+    ch["id"] = uuid.uuid4().hex[:8]
+    ch["name"] = name
+    return ch
+
+
+def get_channel(cfg: dict, channel_id: str | None = None) -> dict:
+    cid = channel_id or cfg.get("active_channel")
+    for ch in cfg["channels"]:
+        if ch["id"] == cid:
+            return ch
+    return cfg["channels"][0]
+
+
+def load() -> dict:
+    ensure_dirs()
+    raw = {}
+    if CONFIG_PATH.exists():
+        with CONFIG_PATH.open(encoding="utf-8") as f:
+            raw = json.load(f)
+    _migrate_app_folder()
+    cfg = _merge(DEFAULTS, raw)
+    _migrate_single_channel(cfg, raw)
+    if not cfg["channels"]:
+        cfg["channels"].append(new_channel())
+    cfg["channels"] = [_merge(CHANNEL_DEFAULTS, ch) for ch in cfg["channels"]]
+    if not any(ch["id"] == cfg["active_channel"] for ch in cfg["channels"]):
+        cfg["active_channel"] = cfg["channels"][0]["id"]
+    _detect_moneyprinter(cfg)
+    save(cfg)
+    return cfg
+
+
+def save(cfg: dict) -> None:
+    ensure_dirs()
+    tmp = CONFIG_PATH.with_suffix(".tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    tmp.replace(CONFIG_PATH)
+
+
+# ------------------------------------------------------------- migrations
+def _migrate_app_folder() -> None:
+    """Very old versions kept config/data in the app folder."""
+    if APP_DIR == USER_DIR:
+        return
     for name, dest in (("config.json", CONFIG_PATH), ("client_secret.json", CLIENT_SECRET_PATH)):
         src = APP_DIR / name
-        if src.exists() and not dest.exists() and APP_DIR != USER_DIR:
+        if src.exists() and not dest.exists():
             shutil.move(str(src), str(dest))
     old_data = APP_DIR / "data"
-    if old_data.is_dir() and not DB_PATH.exists() and APP_DIR != USER_DIR:
+    if old_data.is_dir() and not (USER_DIR / "data").exists():
+        shutil.move(str(old_data), str(USER_DIR / "data"))
+
+
+def _migrate_single_channel(cfg: dict, raw: dict) -> None:
+    """Versions before 1.0 had one channel; turn it into channel #1."""
+    if raw.get("channels") or not raw:
+        return
+    old_ch, old_v, old_y, old_s = (raw.get(k, {}) for k in ("channel", "video", "youtube", "schedule"))
+    ch = new_channel("Kanal 1")
+    for key, src in (("niche", old_ch), ("audience", old_ch), ("region_code", old_ch),
+                     ("voice_name", old_v), ("voice_rate", old_v), ("delete_after_upload", old_v),
+                     ("video_clip_duration", old_v), ("font_size", old_v), ("subtitle_position", old_v),
+                     ("bgm_volume", old_v), ("privacy_status", old_y), ("category_id", old_y),
+                     ("trend_queries", old_y), ("made_for_kids", old_y), ("contains_synthetic_media", old_y),
+                     ("upload_times", old_s), ("daily_report_time", old_s)):
+        if key in src:
+            ch[key] = src[key]
+    if "enabled" in old_s:
+        ch["autopilot"] = old_s["enabled"]
+    old_llm = raw.get("llm", {})
+    prov = cfg["llm"]["providers"]
+    if old_llm.get("gemini_api_key"):
+        prov["gemini"] = {"api_key": old_llm["gemini_api_key"], "model": old_llm.get("gemini_model", "")}
+    if old_llm.get("anthropic_api_key"):
+        prov["claude"] = {"api_key": old_llm["anthropic_api_key"], "model": old_llm.get("claude_model", "")}
+    m = raw.get("moneyprinter", {})
+    for k in ("pixabay_api_key", "pexels_api_key"):
+        if m.get(k):
+            cfg["stock"][k] = m[k]
+    if old_v.get("max_generation_minutes"):
+        cfg["moneyprinter"]["max_generation_minutes"] = old_v["max_generation_minutes"]
+    if old_v.get("video_source"):
+        cfg["stock"]["source"] = old_v["video_source"]
+    for k in ("channel", "video", "youtube"):
+        cfg.pop(k, None)
+    for k in ("enabled", "upload_times", "daily_report_time"):
+        cfg["schedule"].pop(k, None)
+    for k in ("pixabay_api_key", "pexels_api_key"):
+        cfg["moneyprinter"].pop(k, None)
+    for k in ("gemini_api_key", "gemini_model", "anthropic_api_key", "claude_model", "base_url", "api_key", "model"):
+        cfg["llm"].pop(k, None)
+    cfg["channels"] = [ch]
+    cfg["active_channel"] = ch["id"]
+    # Move the old data folder into the channel folder.
+    old_data = USER_DIR / "data"
+    dest = channel_dir(ch["id"])
+    if old_data.is_dir():
         for item in old_data.iterdir():
-            target = DATA_DIR / item.name
+            target = dest / item.name
             if not target.exists():
                 shutil.move(str(item), str(target))
+        shutil.rmtree(old_data, ignore_errors=True)
+
+
+def _detect_moneyprinter(cfg: dict) -> None:
+    m = cfg["moneyprinter"]
+    local = APP_DIR / "MoneyPrinterTurbo"
+    if m.get("folder") or not (local / "main.py").exists():
+        return
+    m["folder"] = str(local)
+    venv_py = local / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    if venv_py.exists():
+        m["python"] = str(venv_py)
+    m["auto_start"] = True
 
 
 def find_client_secret() -> Path:
-    """client_secret.json may also be dropped into the app folder; adopt it."""
     if not CLIENT_SECRET_PATH.exists():
         for candidate in APP_DIR.glob("client_secret*.json"):
             shutil.copy2(candidate, CLIENT_SECRET_PATH)
@@ -147,35 +262,3 @@ def installed_version() -> dict:
         return json.loads(VERSION_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-
-
-def load() -> dict:
-    ensure_dirs()
-    if CONFIG_PATH.exists():
-        with CONFIG_PATH.open(encoding="utf-8") as f:
-            cfg = _merge(DEFAULTS, json.load(f))
-    else:
-        cfg = copy.deepcopy(DEFAULTS)
-    _detect_moneyprinter(cfg)
-    save(cfg)
-    return cfg
-
-
-def _detect_moneyprinter(cfg: dict) -> None:
-    """Use the MoneyPrinterTurbo copy installed next to the app, if any."""
-    m = cfg["moneyprinter"]
-    local = APP_DIR / "MoneyPrinterTurbo"
-    if m.get("folder") or not (local / "main.py").exists():
-        return
-    m["folder"] = str(local)
-    venv_py = local / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
-    if venv_py.exists():
-        m["python"] = str(venv_py)
-    m["auto_start"] = True
-
-
-def save(cfg: dict) -> None:
-    tmp = CONFIG_PATH.with_suffix(".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
-    tmp.replace(CONFIG_PATH)

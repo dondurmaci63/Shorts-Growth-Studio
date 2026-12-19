@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -15,7 +17,7 @@ from pathlib import Path
 
 import requests
 
-from . import config
+from . import __version__, config
 
 log = logging.getLogger("shortsbot")
 API = "https://api.github.com"
@@ -40,7 +42,19 @@ def check(cfg: dict) -> dict:
     r.raise_for_status()
     c = r.json()
     current = config.installed_version().get("sha")
+    version, notes = _remote_release(cfg, c["sha"])
+    if not current and version == __version__:
+        # Fresh install from the ZIP: this is the newest version, remember it.
+        current = c["sha"]
+        try:
+            config.VERSION_PATH.write_text(json.dumps({"sha": current, "version": version,
+                                                       "date": c["commit"]["committer"]["date"]}),
+                                           encoding="utf-8")
+        except OSError:
+            pass
     return {
+        "version": version,
+        "notes": notes,
         "available": c["sha"] != current,
         "latest_sha": c["sha"],
         "current_sha": current,
@@ -49,19 +63,37 @@ def check(cfg: dict) -> dict:
     }
 
 
-def backup_database() -> Path | None:
-    """Keep a copy of the database before every update (last 10 are kept)."""
-    if not config.DB_PATH.exists():
+def _remote_release(cfg: dict, sha: str) -> tuple[str, str]:
+    """Version number and release notes of the remote version (best effort)."""
+    base = f"https://raw.githubusercontent.com/{cfg['update']['repo']}/{sha}"
+    version, notes = "", ""
+    try:
+        r = requests.get(f"{base}/shortsbot/__init__.py", headers=_headers(cfg), timeout=15)
+        m = re.search(r'__version__\s*=\s*"([^"]+)"', r.text) if r.ok else None
+        version = m.group(1) if m else ""
+        r = requests.get(f"{base}/CHANGELOG.md", headers=_headers(cfg), timeout=15)
+        if r.ok and "\n## " in r.text:
+            section = r.text.split("\n## ")[1]
+            notes = "\n".join(section.splitlines()[1:]).strip()
+    except requests.RequestException:
+        pass
+    return version, notes
+
+
+def backup_database(db_path: Path, channel_id: str = "main", keep: int = 10) -> Path | None:
+    """Copy a channel database into the backup folder (the newest `keep` copies are kept)."""
+    db_path = Path(db_path)
+    if not db_path.exists():
         return None
     config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    dest = config.BACKUP_DIR / f"shortsbot-{dt.datetime.now():%Y%m%d-%H%M%S}.db"
-    src = sqlite3.connect(str(config.DB_PATH))
+    dest = config.BACKUP_DIR / f"{channel_id}-{dt.datetime.now():%Y%m%d-%H%M%S}.db"
+    src = sqlite3.connect(str(db_path))
     dst = sqlite3.connect(str(dest))
     with dst:
         src.backup(dst)
     src.close()
     dst.close()
-    for old in sorted(config.BACKUP_DIR.glob("shortsbot-*.db"))[:-10]:
+    for old in sorted(config.BACKUP_DIR.glob(f"{channel_id}-*.db"))[:-keep]:
         old.unlink(missing_ok=True)
     return dest
 

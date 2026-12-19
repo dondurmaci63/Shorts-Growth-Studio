@@ -1,5 +1,5 @@
-"""LLM access. Default: Google Gemini (free tier). Optional: Claude, or any
-OpenAI-compatible server.
+"""LLM access. Default: Google Gemini (free tier). Also Claude, OpenAI, Groq,
+DeepSeek, Mistral, OpenRouter, Ollama or any OpenAI-compatible server.
 
 Every call asks for JSON that matches a schema, so the rest of the app
 always gets structured data back.
@@ -21,32 +21,87 @@ class LLMError(RuntimeError):
     pass
 
 
+# Every provider the app can use. "openai"-kind providers speak the OpenAI
+# chat-completions protocol, so any compatible server also works ("custom").
+PROVIDERS: dict[str, dict] = {
+    "gemini": {"name": "Google Gemini", "kind": "gemini", "free": True,
+               "model": "gemini-2.5-flash", "key_url": "https://aistudio.google.com/apikey"},
+    "groq": {"name": "Groq", "kind": "openai", "free": True,
+             "base_url": "https://api.groq.com/openai/v1", "model": "llama-3.3-70b-versatile",
+             "key_url": "https://console.groq.com/keys"},
+    "openrouter": {"name": "OpenRouter", "kind": "openai", "free": False,
+                   "base_url": "https://openrouter.ai/api/v1", "model": "openrouter/auto",
+                   "key_url": "https://openrouter.ai/keys"},
+    "claude": {"name": "Anthropic Claude", "kind": "claude", "free": False,
+               "model": "claude-opus-5-5", "key_url": "https://platform.claude.com/settings/keys"},
+    "openai": {"name": "OpenAI", "kind": "openai", "free": False,
+               "base_url": "https://api.openai.com/v1", "model": "gpt-4o-mini",
+               "key_url": "https://platform.openai.com/api-keys"},
+    "deepseek": {"name": "DeepSeek", "kind": "openai", "free": False,
+                 "base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat",
+                 "key_url": "https://platform.deepseek.com/api_keys"},
+    "mistral": {"name": "Mistral AI", "kind": "openai", "free": False,
+                "base_url": "https://api.mistral.ai/v1", "model": "mistral-small-latest",
+                "key_url": "https://console.mistral.ai/api-keys"},
+    "ollama": {"name": "Ollama (local)", "kind": "openai", "free": True, "no_key": True,
+               "base_url": "http://localhost:11434/v1", "model": "llama3.1",
+               "key_url": "https://ollama.com/download"},
+    "custom": {"name": "Custom (OpenAI-compatible)", "kind": "openai", "free": False,
+               "base_url": "", "model": "", "key_url": ""},
+}
+
+
 class LLM:
     def __init__(self, cfg: dict):
-        self.cfg = cfg.get("llm", {})
-        self.provider = self.cfg.get("provider", "gemini")
+        llm = cfg.setdefault("llm", {})
+        self.provider = llm.get("provider", "gemini")
+        if self.provider not in PROVIDERS:
+            self.provider = "gemini"
+        self.spec = PROVIDERS[self.provider]
+        self.settings = llm.setdefault("providers", {}).setdefault(self.provider, {})
+        self.key = (self.settings.get("api_key") or "").strip()
+        self.model = (self.settings.get("model") or self.spec.get("model") or "").strip()
+        self.base_url = (self.settings.get("base_url") or self.spec.get("base_url") or "").strip()
 
     # ------------------------------------------------------------------
     def ready(self) -> bool:
-        if self.provider == "gemini":
-            return bool(self.cfg.get("gemini_api_key"))
-        if self.provider == "claude":
-            return bool(self.cfg.get("anthropic_api_key"))
-        return bool(self.cfg.get("base_url") and self.cfg.get("model"))
+        if self.spec["kind"] == "openai":
+            return bool(self.base_url and self.model and (self.key or self.spec.get("no_key")
+                                                          or self.provider == "custom"))
+        return bool(self.key)
 
     def json(self, system: str, prompt: str, schema: dict, max_tokens: int = 16000) -> dict:
         if not self.ready():
-            raise LLMError("AI is not set up. Add your API key in Settings.")
-        if self.provider == "gemini":
+            raise LLMError(f"AI ({self.spec['name']}) is not set up. Add the API key in Settings.")
+        kind = self.spec["kind"]
+        if kind == "gemini":
             return self._gemini(system, prompt, schema, max_tokens)
-        if self.provider == "claude":
+        if kind == "claude":
             return self._claude(system, prompt, schema, max_tokens)
         return self._openai_compatible(system, prompt, schema, max_tokens)
 
+    def list_models(self) -> list[str]:
+        """Model names the provider offers (for the Settings picker)."""
+        try:
+            if self.spec["kind"] == "gemini":
+                r = requests.get(f"{GEMINI_BASE}/models", headers={"x-goog-api-key": self.key},
+                                 params={"pageSize": 200}, timeout=20)
+                r.raise_for_status()
+                return sorted(m["name"].removeprefix("models/") for m in r.json().get("models", [])
+                              if "generateContent" in m.get("supportedGenerationMethods", []))
+            if self.spec["kind"] == "claude":
+                import anthropic
+                return [m.id for m in anthropic.Anthropic(api_key=self.key).models.list()]
+            headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
+            r = requests.get(self.base_url.rstrip("/") + "/models", headers=headers, timeout=20)
+            r.raise_for_status()
+            return sorted(m["id"] for m in r.json().get("data", []))
+        except Exception as e:
+            raise LLMError(f"Could not list models: {e}") from e
+
     # ------------------------------------------------------------------
     def _gemini(self, system: str, prompt: str, schema: dict, max_tokens: int) -> dict:
-        key = self.cfg["gemini_api_key"].strip()
-        model = (self.cfg.get("gemini_model") or "gemini-2.5-flash").strip()
+        key, model = self.key, self.model
         body = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -68,7 +123,8 @@ class LLM:
             new_model = best_gemini_model(key)
             if new_model and new_model != model:
                 log.warning("Gemini model %s not found, using %s", model, new_model)
-                self.cfg["gemini_model"] = new_model
+                self.model = new_model
+                self.settings["model"] = new_model
                 r = self._gemini_post(new_model, key, body)
         if r.status_code in (401, 403) or (r.status_code == 400 and "API key" in r.text):
             raise LLMError("Gemini API key is invalid. Check it in Settings.")
@@ -97,10 +153,10 @@ class LLM:
     def _claude(self, system: str, prompt: str, schema: dict, max_tokens: int) -> dict:
         import anthropic
 
-        client = anthropic.Anthropic(api_key=self.cfg["anthropic_api_key"])
+        client = anthropic.Anthropic(api_key=self.key)
         try:
             response = client.beta.messages.create(
-                model=self.cfg.get("claude_model") or "claude-opus-5-5",
+                model=self.model,
                 max_tokens=max_tokens,
                 system=system,
                 messages=[{"role": "user", "content": prompt}],
@@ -130,25 +186,33 @@ class LLM:
         return json.loads(text)
 
     def _openai_compatible(self, system: str, prompt: str, schema: dict, max_tokens: int) -> dict:
-        url = self.cfg["base_url"].rstrip("/") + "/chat/completions"
+        url = self.base_url.rstrip("/") + "/chat/completions"
         headers = {"Content-Type": "application/json"}
-        if self.cfg.get("api_key"):
-            headers["Authorization"] = f"Bearer {self.cfg['api_key']}"
+        if self.key:
+            headers["Authorization"] = f"Bearer {self.key}"
         body = {
-            "model": self.cfg["model"],
-            "max_tokens": max_tokens,
+            "model": self.model,
+            "max_tokens": min(max_tokens, 8000),
             "messages": [
                 {"role": "system", "content": system + "\n\nReply with ONLY a JSON object "
                  "that matches this JSON schema:\n" + json.dumps(schema)},
                 {"role": "user", "content": prompt},
             ],
+            "response_format": {"type": "json_object"},
         }
         try:
             r = requests.post(url, headers=headers, json=body, timeout=300)
+            if r.status_code == 400 and "response_format" in r.text:
+                body.pop("response_format")
+                r = requests.post(url, headers=headers, json=body, timeout=300)
         except requests.RequestException as e:
-            raise LLMError(f"Cannot reach the AI server: {e}") from e
+            raise LLMError(f"Cannot reach {self.spec['name']}: {e}") from e
+        if r.status_code in (401, 403):
+            raise LLMError(f"{self.spec['name']} API key is invalid. Check it in Settings.")
+        if r.status_code == 429:
+            raise LLMError(f"{self.spec['name']} rate limit reached, will try again later.")
         if r.status_code >= 400:
-            raise LLMError(f"AI server error {r.status_code}: {r.text[:300]}")
+            raise LLMError(f"{self.spec['name']} error {r.status_code}: {r.text[:300]}")
         text = r.json()["choices"][0]["message"]["content"] or ""
         return parse_json_loose(text)
 

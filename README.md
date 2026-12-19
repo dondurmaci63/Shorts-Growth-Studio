@@ -1,27 +1,28 @@
 # Shorts Growth Studio
 
-Windows masaüstü uygulaması. **İngilizce YouTube Shorts** kanalını otomatik büyütür:
+Windows masaüstü uygulaması. YouTube Shorts kanallarını otomatik büyütür:
 
-- **Trend takibi:** YouTube'da son 72 saatte en hızlı büyüyen Shorts'ları bulur (saatlik izlenme hızına göre sıralar). Yapay zeka (ücretsiz Google Gemini) bunları analiz edip yükselen temaları ve başlık kalıplarını çıkarır.
-- **Akıllı üretim:** Yapay zeka her video için trendlere, kanalının kendi verilerine ve öğrendiği stratejiye bakıp konu, kanca, senaryo, görüntü arama kelimeleri, başlık, açıklama, hashtag ve etiketleri yazar.
-- **Video:** [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) ile 9:16 dikey video: İngilizce seslendirme, altyazı, stok görüntü ve müzik.
-- **Otomatik yükleme:** Her gün belirlediğin saatlerde (varsayılan 09:00, 15:00 ve 21:00) 3 Short yükler. Bilgisayar uykudaysa açıldığında 3 saat içinde telafi eder.
-- **Analiz ve raporlar:** İzlenme, beğeni, yorum, izlenme oranı (%), ortalama izlenme süresi ve kazanılan aboneleri toplar, yorumları okur.
-- **Kendini geliştirme:** Yapay zeka her gün Türkçe bir rapor yazar: neler işe yaradı, neler yaramadı, izleyiciler ne istiyor. Ardından stratejiyi günceller. Sonraki videolar bu stratejiye göre üretilir. İzleyicilerin yorumlarda istediği konular konu listesine otomatik eklenir.
-
-Her şey tek ekranda: **Panel** sekmesinde aboneler, son 7 günün izlenmesi, izlenme oranı, bugünkü yüklemeler, sıradaki yükleme saati, günlük izlenme grafiği, son videolar, yükselen trendler ve yapay zekanın son analizi görünür. Tek tuşla video üretebilirsin.
+- **Birden fazla kanal:** Her kanalın kendi konusu, video dili (12 dil), sesi, yükleme saatleri ve verileri var. Üstteki menüden tek tıkla geçersin. Teknoloji kanalına başka konuda video üretmez.
+- **Trend takibi:** Kanalın konusunda ve bölgesinde son 72 saatte en hızlı büyüyen Shorts'ları bulur, yapay zekâ yükselen temaları ve başlık kalıplarını çıkarır.
+- **Akıllı üretim:** Yapay zekâ trendlere, kanalın verilerine ve öğrendiği stratejiye bakıp konu, kanca, senaryo, başlık, açıklama, hashtag ve etiketleri yazar.
+- **Video:** [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) ile 9:16 dikey video: seslendirme, altyazı, stok görüntü ve müzik.
+- **Otomatik yükleme:** Her gün belirlediğin saatlerde (varsayılan 09:00, 15:00, 21:00) yükler. Bilgisayar uykudaysa açıldığında 3 saat içinde telafi eder.
+- **Analiz ve kendini geliştirme:** İzlenme, beğeni, yorum, izlenme oranı ve aboneleri toplar, yorumları okur. Her gün rapor yazar ve stratejiyi günceller. İzleyici istekleri konu listesine düşer.
+- **Seçilebilir servisler:** Yapay zekâ için Gemini, Groq, OpenRouter, Claude, OpenAI, DeepSeek, Mistral, Ollama veya özel sunucu. Stok video için Pixabay, Pexels veya Coverr.
+- **10 dilde arayüz**, koyu/açık tema, renk ve boyut seçimi.
+- **Hata bildir:** Hatalar otomatik toplanır, tek tıkla geliştiriciye gider.
 
 ---
 
-## Kurulum (bir kerelik, yaklaşık 20 dakika)
+## Kurulum (bir kerelik)
 
-### 1. Python'u kur
-[python.org/downloads](https://www.python.org/downloads/) adresinden **Python 3.12**'yi indir. Kurarken **"Add python.exe to PATH"** kutusunu işaretle.
+### 1. İndir
+[**Shorts Growth Studio'yu indir (ZIP)**](https://github.com/dondurmaci63/YOutube-AutoVideo/archive/refs/heads/desktop-app.zip) ve bir klasöre çıkar, ör. `C:\ShortsStudio`.
 
-### 2. Uygulamayı indir ve kur
-1. Bu sayfada **Code → Download ZIP** ile indir ve bir klasöre çıkar, ör. `C:\ShortsStudio`.
-2. Klasördeki **`install.bat`** dosyasına çift tıkla.
-   Uygulamayı ve video motorunu (MoneyPrinterTurbo) kendisi indirip kurar, sonra masaüstüne **Shorts Growth Studio** simgesini koyar. Ayrıca Windows başlangıcına da ekler, böylece otomatik pilot bilgisayar açılınca çalışır.
+### 2. Kur
+Klasördeki **`install.bat`** dosyasına çift tıkla. Python kurmana gerek yok: kurulum kendi Python 3.12'sini, uygulamayı ve video motorunu indirir, sonra masaüstüne **Shorts Growth Studio** simgesini koyar ve Windows başlangıcına ekler.
+
+Yarıda kalırsa `install.bat`'i tekrar çalıştır, kaldığı yerden devam eder. Hata olursa `kurulum_log.txt` otomatik açılır.
 
 ### 3. Gemini API anahtarı (yapay zeka, ücretsiz)
 1. [aistudio.google.com/apikey](https://aistudio.google.com/apikey) adresine Google hesabınla gir.
@@ -29,7 +30,7 @@ Her şey tek ekranda: **Panel** sekmesinde aboneler, son 7 günün izlenmesi, iz
 
 Ücretsiz kota günde 3 video, trend analizi ve günlük rapor için fazlasıyla yeter. Kart bilgisi istemez.
 
-> İstersen Ayarlar'da sağlayıcıyı `claude` yapıp ücretli bir Claude API anahtarı da kullanabilirsin ([platform.claude.com](https://platform.claude.com/) → API Keys). Not: Claude Pro aboneliği API'yi kapsamaz, API ayrı ücretlendirilir.
+> Ayarlar → Yapay zekâ kısmından başka bir sağlayıcı da seçebilirsin (Groq da ücretsiz). İstersen sağlayıcıyı Claude yapıp ücretli bir Claude API anahtarı da kullanabilirsin ([platform.claude.com](https://platform.claude.com/) → API Keys). Not: Claude Pro aboneliği API'yi kapsamaz, API ayrı ücretlendirilir.
 
 ### 4. Pixabay API anahtarı (ücretsiz stok video)
 1. [pixabay.com](https://pixabay.com/) adresinde ücretsiz hesap aç ve giriş yap.
@@ -49,15 +50,15 @@ Her şey tek ekranda: **Panel** sekmesinde aboneler, son 7 günün izlenmesi, iz
 4. **Credentials → Create credentials → OAuth client ID → Desktop app** seç ve JSON dosyasını indir. (Dosyayı uygulamada seçeceksin, bir yere taşıman gerekmiyor.)
 
 ### 6. Uygulamayı aç ve ayarla
-Masaüstündeki simgeye tıkla, **Ayarlar** sekmesine geç:
-1. **Gemini API anahtarı** ve **Pixabay API anahtarı** alanlarını doldur, **Kaydet**'e bas.
-2. **client_secret.json seç**'e basıp Google Cloud'dan indirdiğin JSON dosyasını seç. Ardından **YouTube'a Bağlan**'a bas. Tarayıcıda kanal hesabını seç ve izin ver.
-3. **Bağlantıları test et**'e bas. Bütün satırlarda ✓ görmelisin.
+Masaüstündeki simgeye tıkla:
+1. **Ayarlar:** Yapay zekâ anahtarını ve Pixabay anahtarını yapıştır. **client_secret.json seç**'e basıp Google Cloud'dan indirdiğin dosyayı seç. **Kaydet**, sonra **Bağlantıları test et**.
+2. **Kanallar:** Kanalın konusunu, video dilini ve yükleme saatlerini ayarla, **Kanalı kaydet**. Sonra **YouTube'a bağlan**'a bas, tarayıcıda kanal hesabını seç ve izin ver.
+3. Başka kanal eklemek için **＋ Yeni kanal**. Her kanal ayrı YouTube hesabına bağlanabilir.
 
 ### 7. İlk test
-1. Ayarlar'da **Görünürlük** seçeneğini `private` yap ve kaydet.
-2. Panel'de önce **Trendleri Tara**'ya, sonra **Şimdi Video Üret ve Yükle**'ye bas. Üstteki çubuktan ilerlemeyi izle.
-3. Video YouTube Studio'da gizli olarak görünür. Beğendiysen Görünürlük'ü `public` yap, **Otomatik pilot** açık kalsın. Bundan sonrasını uygulama kendisi yapar.
+1. Kanallar sekmesinde **Görünürlük**'ü **Özel** yap ve kaydet.
+2. Panel'de önce **Trendleri tara**, sonra **Şimdi video üret**'e bas. Üstteki çubuktan ilerlemeyi izle.
+3. Video YouTube Studio'da gizli olarak görünür. Beğendiysen Görünürlük'ü **Herkese açık** yap, **Otomatik pilot** açık kalsın.
 
 ---
 
@@ -68,8 +69,9 @@ Masaüstündeki simgeye tıkla, **Ayarlar** sekmesine geç:
 | Videolar | Üretilen tüm videolar ve istatistikleri. Çift tıklayınca YouTube'da açılır, tek tıklayınca senaryo, açıklama ve etiketler görünür. |
 | Trendler | En hızlı büyüyen Shorts listesi ve yapay zekanın trend yorumu |
 | Raporlar | Günlük raporlar, trend analizleri ve hata kayıtları |
-| Konu Listesi | Kendi konu fikirlerin ve izleyicilerden gelen istekler |
-| Ayarlar | Anahtarlar, kanal konusu, ses, yükleme saatleri |
+| Konular | Kendi konu fikirlerin ve izleyicilerden gelen istekler |
+| Kanallar | Kanal ekle/sil, her kanalın konusu, dili, sesi, saatleri, YouTube bağlantısı |
+| Ayarlar | Arayüz dili ve tema, yapay zekâ ve stok video servisi, video motoru, güncellemeler |
 | Kayıtlar | Uygulamanın canlı işlem kaydı |
 
 ## Sık sorulanlar
@@ -78,7 +80,8 @@ Masaüstündeki simgeye tıkla, **Ayarlar** sekmesine geç:
 - **Uygulama kapalıyken yükleme yapar mı?** Hayır, uygulamanın açık olması gerekir. Kurulum onu Windows başlangıcına ekler. İstemezsen `shell:startup` klasöründeki kısayolu sil.
 - **YouTube kotası yeter mi?** Evet. Trend taraması günde 3 kez yapılır ve ücretsiz kotanın küçük bir kısmını kullanır.
 - **Para kazanma (monetization) için dikkat:** YouTube, tekrar eden ve düşük emekli içeriği para kazanmaya kabul etmeyebilir. Uygulama her videoyu özgün yazdırır ve yapay içerik beyanını (`containsSyntheticMedia`) otomatik işaretler. Yine de ara ara videolara göz at.
-- **Pencere olmadan çalıştırma:** `python cli.py run` (diğer komutlar: `produce`, `trends`, `stats`, `report`, `auth`).
+- **Hata olursa ne yapayım?** Üstteki **🐞 Hata bildir** butonuna bas. Otomatik toplanan hatalar ve son kayıtlar eklenmiş bir GitHub sayfası açılır, **Create**'e basman yeterli. Anahtarların ve şifrelerin rapora girmez. (GitHub hesabı gerekir.)
+- **Pencere olmadan çalıştırma:** `.venv\Scripts\python cli.py run` (diğer komutlar: `channels`, `produce`, `trends`, `stats`, `report`, `auth`).
 
 ## Güncelleme
 Yeni sürüm çıktığında uygulamanın üst kısmında yeşil bir **⬆ Güncelleme var** butonu belirir. Butona bas. Uygulama yeni sürümü indirir, kapanır, kendini günceller ve yeniden açılır. Elle kontrol etmek için Ayarlar → **Güncellemeleri kontrol et** butonunu kullan.
@@ -87,11 +90,10 @@ Güncelleme ayarlarına, anahtarlarına, YouTube girişine ve toplanan verilere 
 
 ## Verilerin nerede?
 Hepsi `%APPDATA%\ShortsGrowthStudio` klasöründe (Ayarlar → **Veri klasörünü aç**):
-- `config.json`: ayarlar ve anahtarlar (kimseyle paylaşma)
-- `client_secret.json` ve `data/token.json`: YouTube izni ve girişi
-- `data/shortsbot.db`: videolar, istatistikler, yorumlar, trendler, raporlar ve öğrenilen strateji
-- `data/videos/`: üretilen videolar
-- `backups/`: güncellemeden önce alınan veritabanı yedekleri (son 10)
-- `data/app.log`, `update.log`: kayıtlar
+- `config.json`: ayarlar, anahtarlar ve kanal listesi (kimseyle paylaşma)
+- `client_secret.json`: Google izni
+- `channels/<kanal>/`: her kanalın YouTube girişi (`token.json`), veritabanı (`shortsbot.db`) ve videoları (`videos/`)
+- `backups/`: her gün ve her güncellemeden önce alınan veritabanı yedekleri
+- `errors.json`: otomatik toplanan hatalar, `app.log` ve `update.log`: kayıtlar
 
-Uygulamayı silip yeniden kursan bile bu klasör durduğu sürece hiçbir şey kaybolmaz.
+Uygulamayı silip yeniden kursan bile bu klasör durduğu sürece hiçbir şey kaybolmaz. Eski sürümden gelen tek kanal verileri otomatik olarak "Kanal 1"e taşınır.

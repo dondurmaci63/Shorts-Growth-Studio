@@ -5,7 +5,7 @@ from . import config
 
 
 def setup() -> None:
-    config.ensure_dirs()
+    config.USER_DIR.mkdir(parents=True, exist_ok=True)
     root = logging.getLogger("shortsbot")
     if root.handlers:
         return

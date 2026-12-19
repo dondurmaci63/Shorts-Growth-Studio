@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urljoin
 
+from . import languages
+
 import requests
 
 log = logging.getLogger("shortsbot")
@@ -67,7 +69,7 @@ class MoneyPrinter:
         )
 
     def write_material_keys(self, keys: dict[str, str]) -> bool:
-        """Put stock-footage API keys (pexels/pixabay) into MoneyPrinterTurbo's config.toml."""
+        """Put stock-footage API keys (pexels/pixabay/coverr) into MoneyPrinterTurbo's config.toml."""
         folder = self.cfg.get("folder")
         keys = {k: v.strip() for k, v in keys.items() if v and v.strip()}
         if not keys or not folder:
@@ -111,26 +113,27 @@ class MoneyPrinter:
         return r.json().get("data") or {}
 
     # --------------------------------------------------------------- video
-    def make_video(self, subject: str, script: str, terms: list[str], vcfg: dict,
-                   on_progress: Callable[[int], None] | None = None) -> dict:
+    def make_video(self, subject: str, script: str, terms: list[str], ch: dict, stock_source: str,
+                   max_minutes: int = 30, on_progress: Callable[[int], None] | None = None) -> dict:
+        lng = languages.lang(ch.get("content_language", "en"))
         body = {
             "video_subject": subject,
             "video_script": script,
-            "video_language": "en-US",
+            "video_language": lng["mpt"],
             "video_aspect": "9:16",
             "video_concat_mode": "random",
             "video_count": 1,
-            "video_source": vcfg.get("video_source", "pixabay"),
-            "video_clip_duration": vcfg.get("video_clip_duration", 3),
-            "voice_name": vcfg.get("voice_name", "en-US-AndrewNeural-Male"),
-            "voice_rate": vcfg.get("voice_rate", 1.1),
+            "video_source": stock_source or "pixabay",
+            "video_clip_duration": int(ch.get("video_clip_duration", 3)),
+            "voice_name": ch.get("voice_name") or lng["voices"][0],
+            "voice_rate": float(ch.get("voice_rate", 1.1)),
             "voice_volume": 1.0,
             "bgm_type": "random",
-            "bgm_volume": vcfg.get("bgm_volume", 0.15),
+            "bgm_volume": float(ch.get("bgm_volume", 0.15)),
             "subtitle_enabled": True,
-            "subtitle_position": vcfg.get("subtitle_position", "center"),
-            "font_name": vcfg.get("font_name", "BeVietnamPro-Bold.ttf"),
-            "font_size": vcfg.get("font_size", 75),
+            "subtitle_position": ch.get("subtitle_position", "center"),
+            "font_name": lng["font"],
+            "font_size": int(ch.get("font_size", 75)),
             "text_fore_color": "#FFFFFF",
             "stroke_color": "#000000",
             "stroke_width": 2.0,
@@ -139,7 +142,7 @@ class MoneyPrinter:
             body["video_terms"] = terms
         task_id = self._post("api/v1/videos", body)["task_id"]
         log.info("Rendering video (task %s)", task_id)
-        deadline = time.time() + int(vcfg.get("max_generation_minutes", 30)) * 60
+        deadline = time.time() + int(max_minutes) * 60
         last = -1
         while time.time() < deadline:
             time.sleep(5)

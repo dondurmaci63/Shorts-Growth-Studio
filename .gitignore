@@ -10,3 +10,5 @@ dist/
 *.spec
 __pycache__/
 kurulum_log.txt
+tools/
+VERSION

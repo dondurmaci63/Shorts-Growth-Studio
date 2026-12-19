@@ -15,7 +15,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-SKIP_APP = {".venv", "MoneyPrinterTurbo", "data", "config.json", ".git", "__pycache__"}
+SKIP_APP = {".venv", "MoneyPrinterTurbo", "data", "config.json", ".git", "__pycache__", "tools", "kurulum_log.txt"}
 SKIP_MPT = {".venv", "config.toml", "storage", ".git"}
 
 
@@ -69,12 +69,23 @@ def venv_python(folder: Path) -> Path:
     return folder / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 
 
-def pip_install(folder: Path) -> None:
+def pip_install(folder: Path, app: Path | None = None) -> None:
     py = venv_python(folder)
-    if py.exists():
-        log(f"Installing packages in {folder.name}...")
-        subprocess.run([str(py), "-m", "pip", "install", "-r", str(folder / "requirements.txt")],
-                       check=True, cwd=str(folder))
+    if not py.exists():
+        return
+    log(f"Installing packages in {folder.name}...")
+    req = str(folder / "requirements.txt")
+    uv = (app or folder) / "tools" / ("uv.exe" if sys.platform == "win32" else "uv")
+    if uv.exists():  # much faster, same result
+        r = subprocess.run([str(uv), "pip", "install", "--python", str(py), "-r", req], cwd=str(folder))
+        if r.returncode == 0:
+            return
+        core = (app or folder) / "mpt_core_requirements.txt"
+        if folder.name == "MoneyPrinterTurbo" and core.exists():
+            r = subprocess.run([str(uv), "pip", "install", "--python", str(py), "-r", str(core)], cwd=str(folder))
+            if r.returncode == 0:
+                return
+    subprocess.run([str(py), "-m", "pip", "install", "-r", req], check=True, cwd=str(folder))
 
 
 def update_moneyprinter(app: Path, sha: str) -> None:
@@ -90,7 +101,7 @@ def update_moneyprinter(app: Path, sha: str) -> None:
         z.extractall(work)
     root = next(p for p in work.iterdir() if p.is_dir())
     copy_tree(root, mpt, SKIP_MPT)
-    pip_install(mpt)
+    pip_install(mpt, app)
     shutil.rmtree(work, ignore_errors=True)
 
 

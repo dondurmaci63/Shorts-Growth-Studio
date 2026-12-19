@@ -1,10 +1,11 @@
 """The 'brain': plans each video and learns from results.
 
-* plan_video   -> topic, script, stock-footage terms, title, description, tags
+* plan_video     -> topic, script, stock-footage terms, title, description, tags
 * analyze_trends -> what is growing fastest on YouTube Shorts right now
-* daily_report -> how our videos did, what viewers say, updated strategy
+* daily_report   -> how our videos did, what viewers say, updated strategy
 
-Videos are written in English. Reports for the channel owner are in Turkish.
+Videos are written in the channel's content language. Reports for the owner
+are written in the app's interface language.
 """
 
 from __future__ import annotations
@@ -14,13 +15,10 @@ import json
 import re
 import time
 
-from . import db
+from . import languages
+from .db import DB
+from .i18n import LANGUAGE_NAMES_EN, num, t
 from .llm import LLM
-
-def _tr(n) -> str:
-    """Turkish thousands separator: 12.345"""
-    return f"{int(n or 0):,}".replace(",", ".")
-
 
 # ---------------------------------------------------------------- schemas
 PLAN_SCHEMA = {
@@ -45,24 +43,24 @@ PLAN_SCHEMA = {
 TREND_SCHEMA = {
     "type": "object",
     "properties": {
-        "summary_tr": {"type": "string"},
+        "summary": {"type": "string"},
         "hot_themes": {
             "type": "array",
             "items": {
                 "type": "object",
                 "properties": {
                     "theme": {"type": "string"},
-                    "why_tr": {"type": "string"},
+                    "why": {"type": "string"},
                     "example_titles": {"type": "array", "items": {"type": "string"}},
                 },
-                "required": ["theme", "why_tr", "example_titles"],
+                "required": ["theme", "why", "example_titles"],
                 "additionalProperties": False,
             },
         },
         "title_patterns": {"type": "array", "items": {"type": "string"}},
         "topic_ideas": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["summary_tr", "hot_themes", "title_patterns", "topic_ideas"],
+    "required": ["summary", "hot_themes", "title_patterns", "topic_ideas"],
     "additionalProperties": False,
 }
 
@@ -79,12 +77,12 @@ STRATEGY_PROPS = {
 REPORT_SCHEMA = {
     "type": "object",
     "properties": {
-        "headline_tr": {"type": "string"},
-        "summary_tr": {"type": "string"},
-        "wins_tr": {"type": "array", "items": {"type": "string"}},
-        "problems_tr": {"type": "array", "items": {"type": "string"}},
-        "audience_voice_tr": {"type": "string"},
-        "actions_tr": {"type": "array", "items": {"type": "string"}},
+        "headline": {"type": "string"},
+        "summary": {"type": "string"},
+        "wins": {"type": "array", "items": {"type": "string"}},
+        "problems": {"type": "array", "items": {"type": "string"}},
+        "audience_voice": {"type": "string"},
+        "actions": {"type": "array", "items": {"type": "string"}},
         "strategy": {
             "type": "object",
             "properties": STRATEGY_PROPS,
@@ -92,30 +90,33 @@ REPORT_SCHEMA = {
             "additionalProperties": False,
         },
     },
-    "required": ["headline_tr", "summary_tr", "wins_tr", "problems_tr",
-                 "audience_voice_tr", "actions_tr", "strategy"],
+    "required": ["headline", "summary", "wins", "problems", "audience_voice", "actions", "strategy"],
     "additionalProperties": False,
 }
 
 
+def _content_lang_name(ch: dict) -> str:
+    return LANGUAGE_NAMES_EN.get(ch.get("content_language", "en"), "English")
+
+
 # ---------------------------------------------------------------- context
-def _latest_trends(limit: int = 25) -> list[dict]:
-    last = db.one("SELECT MAX(scanned_at) AS t FROM trends")
+def latest_trends(d: DB, limit: int = 25) -> list[dict]:
+    last = d.one("SELECT MAX(scanned_at) AS t FROM trends")
     if not last or not last["t"]:
         return []
-    return db.query(
+    return d.query(
         "SELECT title, channel, views, views_per_hour, age_hours, query FROM trends "
         "WHERE scanned_at=? ORDER BY views_per_hour DESC LIMIT ?", (last["t"], limit))
 
 
-def performance_table(days: int = 30) -> list[dict]:
+def performance_table(d: DB, days: int = 30) -> list[dict]:
     since = time.time() - days * 86400
-    rows = db.query(
-        "SELECT v.youtube_id, v.title, v.topic, v.angle, v.hook, v.uploaded_at FROM videos v "
-        "WHERE v.status='uploaded' AND v.uploaded_at>=? ORDER BY v.uploaded_at DESC", (since,))
+    rows = d.query(
+        "SELECT youtube_id, title, topic, angle, hook, uploaded_at FROM videos "
+        "WHERE status='uploaded' AND uploaded_at>=? ORDER BY uploaded_at DESC", (since,))
     for r in rows:
-        s = db.one("SELECT * FROM stats WHERE youtube_id=? ORDER BY taken_at DESC LIMIT 1",
-                   (r["youtube_id"],)) or {}
+        s = d.one("SELECT * FROM stats WHERE youtube_id=? ORDER BY taken_at DESC LIMIT 1",
+                  (r["youtube_id"],)) or {}
         r["hours_live"] = round((time.time() - (r["uploaded_at"] or time.time())) / 3600, 1)
         for k in ("views", "likes", "comments", "avg_view_duration", "avg_view_pct", "subs_gained"):
             r[k] = s.get(k)
@@ -125,44 +126,44 @@ def performance_table(days: int = 30) -> list[dict]:
     return rows
 
 
-def _own_highlights() -> dict:
-    rows = [r for r in performance_table(30) if r.get("views") is not None and r["hours_live"] >= 24]
+def _own_highlights(d: DB) -> dict:
+    rows = [r for r in performance_table(d, 30) if r.get("views") is not None and r["hours_live"] >= 24]
     rows.sort(key=lambda r: r["views"] or 0, reverse=True)
-    pick = lambda rs: [{"title": r["title"], "views": r["views"], "avg_view_pct": r["avg_view_pct"],
-                        "hook": r["hook"]} for r in rs]
+
+    def pick(rs):
+        return [{"title": r["title"], "views": r["views"], "avg_view_pct": r["avg_view_pct"],
+                 "hook": r["hook"]} for r in rs]
     return {"best": pick(rows[:5]), "worst": pick(rows[-5:] if len(rows) > 5 else [])}
 
 
-def _recent_topics(n: int = 80) -> list[str]:
-    return [r["topic"] for r in db.query(
-        "SELECT topic FROM videos ORDER BY id DESC LIMIT ?", (n,))]
-
-
-def _next_manual_topic() -> dict | None:
-    return db.one("SELECT * FROM topics_queue WHERE used=0 ORDER BY id LIMIT 1")
+def _recent_topics(d: DB, n: int = 80) -> list[str]:
+    return [r["topic"] for r in d.query("SELECT topic FROM videos ORDER BY id DESC LIMIT ?", (n,))]
 
 
 # ------------------------------------------------------------------ plan
-def plan_video(llm: LLM, cfg: dict) -> dict:
-    ch = cfg["channel"]
-    strategy = db.kv_get("strategy", {})
-    insights = db.kv_get("trend_insights", {})
-    manual = _next_manual_topic()
+def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str) -> dict:
+    lang_name = _content_lang_name(ch)
+    lo, hi, secs = languages.LENGTHS.get(ch.get("video_length", "medium"), languages.LENGTHS["medium"])
+    strategy = d.kv_get("strategy", {})
+    insights = d.kv_get("trend_insights", {})
+    manual = d.one("SELECT * FROM topics_queue WHERE used=0 ORDER BY id LIMIT 1")
 
     system = (
-        "You are the head of content for a fast-growing English YouTube Shorts channel. "
-        "You plan ONE short that maximises retention, shares and subscriber growth. "
-        "Facts must be accurate and safe; never invent statistics. Never copy another "
-        "creator's title or script; use trends only as inspiration for original videos."
+        f"You are the head of content for a fast-growing YouTube Shorts channel that publishes in "
+        f"{lang_name}. The channel ONLY covers this niche: \"{ch['niche']}\". Never plan a video "
+        "outside the niche, even if something else is trending. You plan ONE short that maximises "
+        "retention, shares and subscriber growth. Facts must be accurate and safe; never invent "
+        "statistics. Never copy another creator's title or script; use trends only as inspiration."
     )
     brief = {
         "channel_niche": ch["niche"],
         "target_audience": ch["audience"],
-        "fastest_growing_shorts_now": _latest_trends(20),
+        "content_language": lang_name,
+        "fastest_growing_shorts_now": latest_trends(d, 20),
         "trend_insights": {k: insights.get(k) for k in ("hot_themes", "title_patterns", "topic_ideas")},
         "our_strategy_learned_from_data": strategy,
-        "our_best_and_worst_videos": _own_highlights(),
-        "topics_already_used_do_not_repeat": _recent_topics(),
+        "our_best_and_worst_videos": _own_highlights(d),
+        "topics_already_used_do_not_repeat": _recent_topics(d),
     }
     if manual:
         brief["owner_requested_topic_use_this"] = manual["topic"]
@@ -171,31 +172,33 @@ def plan_video(llm: LLM, cfg: dict) -> dict:
         "Plan the next YouTube Short.\n\n"
         f"DATA:\n{json.dumps(brief, ensure_ascii=False, default=str)}\n\n"
         "RULES:\n"
-        "- Pick a topic that fits the niche and rides a current trend or a proven winner"
-        " from our data; prefer viewer requests when available.\n"
-        "- script: spoken narration only, 110-140 words (35-50 seconds). The first sentence"
-        " is the hook and must create curiosity in under 2 seconds. Short punchy sentences."
-        " Build to a payoff. Last line invites a comment. No emojis, hashtags, stage directions"
-        " or headings.\n"
-        "- search_terms: 6-8 short English stock-footage search terms (1-3 words each), in"
-        " the order the visuals should appear.\n"
+        f"- Write topic, angle, hook, script, title, description, hashtags and tags in {lang_name}.\n"
+        "- Pick a topic inside the niche that rides a current trend or a proven winner from our"
+        " data; prefer viewer requests when available.\n"
+        f"- script: spoken narration only, {lo}-{hi} words ({secs} seconds). The first sentence is"
+        " the hook and must create curiosity in under 2 seconds. Short punchy sentences. Build to"
+        " a payoff. Last line invites a comment. No emojis, hashtags, stage directions or headings.\n"
+        "- search_terms: 6-8 short ENGLISH stock-footage search terms (1-3 words each), in the"
+        " order the visuals should appear.\n"
         "- title: max 70 characters, curiosity-driven, no clickbait lies, no hashtags.\n"
         "- description: 2-3 engaging lines plus one call to subscribe. No hashtags here.\n"
         "- hashtags: 3-5, the first must be #shorts.\n"
         "- tags: 10-15 search keywords.\n"
-        "- why: one sentence in Turkish explaining why this video should grow the channel."
+        f"- why: one sentence in {LANGUAGE_NAMES_EN.get(report_lang, 'English')} explaining why"
+        " this video should grow the channel."
     )
     plan = llm.json(system, prompt, PLAN_SCHEMA)
     plan["source"] = "owner" if manual else ("trend" if brief["fastest_growing_shorts_now"] else "strategy")
     if manual:
-        db.execute("UPDATE topics_queue SET used=1 WHERE id=?", (manual["id"],))
+        d.execute("UPDATE topics_queue SET used=1 WHERE id=?", (manual["id"],))
     return plan
 
 
 def finalize_metadata(plan: dict) -> dict:
     """Clean title/description/tags so YouTube accepts them."""
-    clean = lambda t: re.sub(r"[<>]", "", t or "").strip()
-    title = clean(plan["title"]).replace("#shorts", "").replace("#Shorts", "").strip()
+    def clean(text):
+        return re.sub(r"[<>]", "", text or "").strip()
+    title = re.sub(r"(?i)#shorts", "", clean(plan["title"])).strip()
     if len(title) + 8 <= 100:
         title = f"{title} #Shorts"
     title = title[:100]
@@ -208,106 +211,113 @@ def finalize_metadata(plan: dict) -> dict:
     description = description[:4900]
 
     tags, total = [], 0
-    for t in list(plan.get("tags", [])) + [h.lstrip("#") for h in hashtags]:
-        t = re.sub(r"[^\w ]", "", t).strip()
-        if t and t.lower() not in {x.lower() for x in tags} and total + len(t) < 450:
-            tags.append(t)
-            total += len(t) + 1
+    for tag in list(plan.get("tags", [])) + [h.lstrip("#") for h in hashtags]:
+        tag = re.sub(r"[^\w ]", "", tag).strip()
+        if tag and tag.lower() not in {x.lower() for x in tags} and total + len(tag) < 450:
+            tags.append(tag)
+            total += len(tag) + 1
     return {"title": title, "description": description, "tags": tags}
 
 
 # ---------------------------------------------------------------- trends
-def analyze_trends(llm: LLM, cfg: dict) -> dict:
-    trends = _latest_trends(40)
+def analyze_trends(llm: LLM, ch: dict, d: DB, report_lang: str) -> dict:
+    trends = latest_trends(d, 40)
     if not trends:
         raise RuntimeError("No trend data yet. Run a trend scan first.")
-    system = "You are a YouTube Shorts trend analyst. Write the Turkish fields in Turkish."
+    rl = LANGUAGE_NAMES_EN.get(report_lang, "English")
+    cl = _content_lang_name(ch)
+    system = "You are a YouTube Shorts trend analyst."
     prompt = (
-        f"Our niche: {cfg['channel']['niche']}\n"
+        f"Our niche: {ch['niche']} (we publish in {cl}).\n"
         "These Shorts are growing fastest right now (views_per_hour is the growth speed):\n"
         f"{json.dumps(trends, ensure_ascii=False)}\n\n"
-        "Find the patterns. hot_themes: 3-6 themes (theme name in English). title_patterns:"
-        " 3-6 reusable English title formulas. topic_ideas: 10 original English video topics"
-        " for OUR niche that ride these trends. summary_tr: 3-4 sentences in Turkish."
+        "Find the patterns that are relevant to OUR niche (ignore off-niche noise).\n"
+        f"- summary: 3-4 sentences in {rl}.\n"
+        f"- hot_themes: 3-6 themes; theme in {cl}, why in {rl}.\n"
+        f"- title_patterns: 3-6 reusable title formulas in {cl}.\n"
+        f"- topic_ideas: 10 original video topics in {cl}, inside our niche, riding these trends."
     )
     insights = llm.json(system, prompt, TREND_SCHEMA)
     insights["analyzed_at"] = time.time()
-    db.kv_set("trend_insights", insights)
-    body = _trend_markdown(insights, trends)
-    db.add_report("trend", "Trend analizi", body, insights)
+    d.kv_set("trend_insights", insights)
+    d.add_report("trend", t("trend_analysis", report_lang), _trend_text(insights, trends, report_lang),
+                 insights)
     return insights
 
 
-def _trend_markdown(ins: dict, trends: list[dict]) -> str:
-    lines = [ins["summary_tr"], "", "Yükselen temalar:"]
-    for t in ins["hot_themes"]:
-        lines.append(f"  • {t['theme']}: {t['why_tr']}")
-    lines += ["", "Başlık kalıpları:"] + [f"  • {p}" for p in ins["title_patterns"]]
-    lines += ["", "Bizim için video fikirleri:"] + [f"  • {p}" for p in ins["topic_ideas"]]
-    lines += ["", "En hızlı büyüyen 10 Short:"]
-    for t in trends[:10]:
-        lines.append(f"  • {t['title']}  ({_tr(t['views'])} izlenme, saatte {_tr(t['views_per_hour'])})")
+def _trend_text(ins: dict, trends: list[dict], lang: str) -> str:
+    lines = [ins["summary"], "", t("rep_hot_themes", lang)]
+    lines += [f"  • {x['theme']}: {x['why']}" for x in ins["hot_themes"]]
+    lines += ["", t("rep_title_patterns", lang)] + [f"  • {p}" for p in ins["title_patterns"]]
+    lines += ["", t("rep_topic_ideas", lang)] + [f"  • {p}" for p in ins["topic_ideas"]]
+    lines += ["", t("rep_top_trends", lang)]
+    for x in trends[:10]:
+        lines.append(f"  • {x['title']}  ({num(x['views'], lang)} {t('views', lang)}, "
+                     f"{num(x['views_per_hour'], lang)}/{t('hour', lang)})")
     return "\n".join(lines)
 
 
 # ---------------------------------------------------------------- report
-def daily_report(llm: LLM, cfg: dict, channel: dict | None) -> dict:
-    perf = performance_table(30)
+def daily_report(llm: LLM, ch: dict, d: DB, channel_info: dict | None, report_lang: str) -> dict:
+    perf = performance_table(d, 30)
     if not perf:
         raise RuntimeError("No uploaded videos to analyse yet.")
     since = time.time() - 3 * 86400
-    comments = db.query(
+    comments = d.query(
         "SELECT c.text, c.likes, v.title FROM comments c JOIN videos v ON v.youtube_id=c.youtube_id "
         "WHERE c.fetched_at>=? ORDER BY c.likes DESC LIMIT 60", (since,))
-    previous = db.kv_get("strategy", {})
-    insights = db.kv_get("trend_insights", {})
+    previous = d.kv_get("strategy", {})
+    insights = d.kv_get("trend_insights", {})
+    rl = LANGUAGE_NAMES_EN.get(report_lang, "English")
+    cl = _content_lang_name(ch)
 
     system = (
-        "You are a data-driven YouTube Shorts growth coach. You study the channel's numbers"
-        " and comments, explain them simply to the owner in Turkish, and update the content"
-        " strategy (strategy fields in English) so the next videos perform better."
-        " Base every claim on the data provided."
+        "You are a data-driven YouTube Shorts growth coach. You study the channel's numbers and"
+        f" comments, explain them simply to the owner in {rl}, and update the content strategy so"
+        " the next videos perform better. Base every claim on the data provided. The strategy must"
+        f" stay inside the channel niche: \"{ch['niche']}\"."
     )
     prompt = (
-        f"Channel: {json.dumps(channel or {}, ensure_ascii=False)}\n"
-        f"Niche: {cfg['channel']['niche']}\n\n"
+        f"Channel: {json.dumps(channel_info or {}, ensure_ascii=False)}\n"
+        f"Niche: {ch['niche']} · content language: {cl}\n\n"
         "Our videos from the last 30 days (avg_view_pct = how much of the video people watch;"
         " for Shorts above 70% is strong; views_per_hour = growth speed):\n"
         f"{json.dumps(perf, ensure_ascii=False, default=str)}\n\n"
         f"Recent viewer comments:\n{json.dumps(comments, ensure_ascii=False)}\n\n"
         f"Current trend insights: {json.dumps(insights.get('hot_themes', []), ensure_ascii=False)}\n\n"
         f"Previous strategy: {json.dumps(previous, ensure_ascii=False)}\n\n"
-        "Write the report. Compare winners vs losers (topic, hook, title). Keep what works,"
-        " drop what doesn't, and propose one small experiment for tomorrow. viewer_requests:"
-        " topics viewers asked for in comments (English). actions_tr: 3-5 concrete steps."
+        f"Write headline, summary, wins, problems, audience_voice and actions in {rl}."
+        f" Write the strategy fields in {cl}. Compare winners vs losers (topic, hook, title)."
+        " Keep what works, drop what doesn't, and propose one small experiment for tomorrow."
+        " viewer_requests: in-niche topics viewers asked for in comments. actions: 3-5 concrete steps."
     )
     rep = llm.json(system, prompt, REPORT_SCHEMA)
     rep["strategy"]["updated_at"] = dt.datetime.now().isoformat(timespec="minutes")
-    db.kv_set("strategy", rep["strategy"])
+    d.kv_set("strategy", rep["strategy"])
     for req in rep["strategy"].get("viewer_requests", [])[:5]:
-        if not db.one("SELECT id FROM topics_queue WHERE lower(topic)=lower(?)", (req,)):
-            db.execute("INSERT INTO topics_queue(topic,source,added_at) VALUES(?,?,?)",
-                       (req, "comment", time.time()))
-    db.add_report("daily", rep["headline_tr"], _report_markdown(rep, perf, channel), rep)
+        if not d.one("SELECT id FROM topics_queue WHERE lower(topic)=lower(?)", (req,)):
+            d.execute("INSERT INTO topics_queue(topic,source,added_at) VALUES(?,?,?)",
+                      (req, "comment", time.time()))
+    d.add_report("daily", rep["headline"], _report_text(rep, perf, channel_info, report_lang), rep)
     return rep
 
 
-def _report_markdown(rep: dict, perf: list[dict], channel: dict | None) -> str:
+def _report_text(rep: dict, perf: list[dict], channel: dict | None, lang: str) -> str:
     total_views = sum(r.get("views") or 0 for r in perf)
     lines = []
     if channel:
-        lines.append(f"Kanal: {channel.get('title')} · {_tr(channel.get('subscribers'))} abone · "
-                     f"{_tr(channel.get('views'))} toplam izlenme")
-    lines += [f"Son 30 gün: {len(perf)} video, {_tr(total_views)} izlenme", "",
-              rep["summary_tr"], "", "İyi gidenler:"]
-    lines += [f"  ✓ {w}" for w in rep["wins_tr"]]
-    lines += ["", "Sorunlar:"] + [f"  ✗ {p}" for p in rep["problems_tr"]]
-    lines += ["", "İzleyiciler ne diyor:", rep["audience_voice_tr"]]
-    lines += ["", "Yapılacaklar:"] + [f"  → {a}" for a in rep["actions_tr"]]
+        lines.append(f"{channel.get('title')} · {num(channel.get('subscribers'), lang)} {t('subscribers', lang)}"
+                     f" · {num(channel.get('views'), lang)} {t('views', lang)}")
+    lines += [t("rep_last30", lang).format(n=len(perf), views=num(total_views, lang)), "",
+              rep["summary"], "", t("rep_wins", lang)]
+    lines += [f"  ✓ {w}" for w in rep["wins"]]
+    lines += ["", t("rep_problems", lang)] + [f"  ✗ {p}" for p in rep["problems"]]
+    lines += ["", t("rep_audience", lang), rep["audience_voice"]]
+    lines += ["", t("rep_actions", lang)] + [f"  → {a}" for a in rep["actions"]]
     s = rep["strategy"]
-    lines += ["", "Güncellenen strateji (bundan sonraki videolar buna göre üretilecek):",
-              "  Odak: " + ", ".join(s["focus_themes"]),
-              "  Kaçın: " + ", ".join(s["avoid_themes"]),
-              "  Kanca tarzı: " + "; ".join(s["hook_styles"]),
-              "  Deney: " + s["next_experiment"]]
+    lines += ["", t("rep_strategy", lang),
+              f"  {t('rep_focus', lang)}: " + ", ".join(s["focus_themes"]),
+              f"  {t('rep_avoid', lang)}: " + ", ".join(s["avoid_themes"]),
+              f"  {t('rep_hooks', lang)}: " + "; ".join(s["hook_styles"]),
+              f"  {t('rep_experiment', lang)}: " + s["next_experiment"]]
     return "\n".join(lines)

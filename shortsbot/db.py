@@ -1,4 +1,4 @@
-"""SQLite storage for videos, stats, comments, trends, reports and strategy."""
+"""SQLite storage (one database per channel) for videos, stats, comments, trends, reports, strategy."""
 
 from __future__ import annotations
 
@@ -67,60 +67,67 @@ CREATE TABLE IF NOT EXISTS topics_queue (
 );
 """
 
-_lock = threading.RLock()
-_conn: sqlite3.Connection | None = None
+class DB:
+    """One SQLite database per channel."""
+
+    def __init__(self, path):
+        self.path = path
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(str(path), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.executescript(SCHEMA)
+        self._conn.commit()
+
+    def execute(self, sql: str, params: tuple | list = ()) -> sqlite3.Cursor:
+        with self._lock:
+            cur = self._conn.execute(sql, params)
+            self._conn.commit()
+            return cur
+
+    def executemany(self, sql: str, rows: list) -> None:
+        with self._lock:
+            self._conn.executemany(sql, rows)
+            self._conn.commit()
+
+    def query(self, sql: str, params: tuple | list = ()) -> list[dict]:
+        with self._lock:
+            return [dict(r) for r in self._conn.execute(sql, params).fetchall()]
+
+    def one(self, sql: str, params: tuple | list = ()) -> dict | None:
+        rows = self.query(sql, params)
+        return rows[0] if rows else None
+
+    def kv_get(self, key: str, default: Any = None) -> Any:
+        row = self.one("SELECT value FROM kv WHERE key=?", (key,))
+        return json.loads(row["value"]) if row else default
+
+    def kv_set(self, key: str, value: Any) -> None:
+        self.execute(
+            "INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, json.dumps(value, ensure_ascii=False)),
+        )
+
+    def add_report(self, kind: str, title: str, body: str, data: Any = None) -> int:
+        cur = self.execute(
+            "INSERT INTO reports(created_at,kind,title,body,data) VALUES(?,?,?,?,?)",
+            (time.time(), kind, title, body, json.dumps(data, ensure_ascii=False) if data else None),
+        )
+        return cur.lastrowid
 
 
-def conn() -> sqlite3.Connection:
-    global _conn
-    with _lock:
-        if _conn is None:
-            config.ensure_dirs()
-            _conn = sqlite3.connect(str(config.DB_PATH), check_same_thread=False)
-            _conn.row_factory = sqlite3.Row
-            _conn.executescript(SCHEMA)
-            _conn.commit()
-        return _conn
+_dbs: dict[str, DB] = {}
+_dbs_lock = threading.Lock()
 
 
-def execute(sql: str, params: tuple | list = ()) -> sqlite3.Cursor:
-    with _lock:
-        cur = conn().execute(sql, params)
-        conn().commit()
-        return cur
+def for_channel(channel_id: str) -> DB:
+    with _dbs_lock:
+        if channel_id not in _dbs:
+            _dbs[channel_id] = DB(config.channel_dir(channel_id) / "shortsbot.db")
+        return _dbs[channel_id]
 
 
-def executemany(sql: str, rows: list) -> None:
-    with _lock:
-        conn().executemany(sql, rows)
-        conn().commit()
-
-
-def query(sql: str, params: tuple | list = ()) -> list[dict]:
-    with _lock:
-        return [dict(r) for r in conn().execute(sql, params).fetchall()]
-
-
-def one(sql: str, params: tuple | list = ()) -> dict | None:
-    rows = query(sql, params)
-    return rows[0] if rows else None
-
-
-def kv_get(key: str, default: Any = None) -> Any:
-    row = one("SELECT value FROM kv WHERE key=?", (key,))
-    return json.loads(row["value"]) if row else default
-
-
-def kv_set(key: str, value: Any) -> None:
-    execute(
-        "INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        (key, json.dumps(value, ensure_ascii=False)),
-    )
-
-
-def add_report(kind: str, title: str, body: str, data: Any = None) -> int:
-    cur = execute(
-        "INSERT INTO reports(created_at,kind,title,body,data) VALUES(?,?,?,?,?)",
-        (time.time(), kind, title, body, json.dumps(data, ensure_ascii=False) if data else None),
-    )
-    return cur.lastrowid
+def close(channel_id: str) -> None:
+    with _dbs_lock:
+        d = _dbs.pop(channel_id, None)
+        if d:
+            d._conn.close()
