@@ -184,7 +184,7 @@ class App(ctk.CTk):
 
         # Latest report
         rep_card = self._card(tab, row=2, column=2, sticky="nsew", padx=4, pady=4)
-        ctk.CTkLabel(rep_card, text="🧠 Claude'un son analizi",
+        ctk.CTkLabel(rep_card, text="🧠 Yapay zekanın son analizi",
                      font=ctk.CTkFont(size=14, weight="bold")).pack(anchor="w", padx=14, pady=(10, 0))
         self.dash_report = ctk.CTkTextbox(rep_card, wrap="word", fg_color="transparent",
                                           font=ctk.CTkFont(size=13))
@@ -260,7 +260,7 @@ class App(ctk.CTk):
             ("vph", "Saatlik", 80), ("age", "Yaş (sa)", 70)], height=22)
         self.trends_tree.bind("<Double-1>", lambda e: self._open_video(self.trends_tree))
         right = self._card(tab, row=0, column=1, sticky="nsew", padx=4, pady=4)
-        ctk.CTkLabel(right, text="Claude'un trend yorumu",
+        ctk.CTkLabel(right, text="Yapay zekanın trend yorumu",
                      font=ctk.CTkFont(size=14, weight="bold")).pack(anchor="w", padx=14, pady=(10, 0))
         self.trend_text = ctk.CTkTextbox(right, wrap="word", font=ctk.CTkFont(size=13))
         self.trend_text.pack(fill="both", expand=True, padx=8, pady=8)
@@ -290,7 +290,7 @@ class App(ctk.CTk):
     def _build_topics(self, tab):
         ctk.CTkLabel(tab, text=(
             "İstersen kendi konu fikirlerini ekle (İngilizce). Sıradaki videolar önce bunları kullanır. "
-            "Liste boşsa Claude trendlere ve kanal verine bakıp konuyu kendisi seçer. "
+            "Liste boşsa yapay zeka trendlere ve kanal verine bakıp konuyu kendisi seçer. "
             "İzleyicilerin yorumlarda istediği konular da buraya otomatik eklenir."),
             wraplength=1100, justify="left", text_color=MUTED).pack(anchor="w", padx=6, pady=4)
         row = ctk.CTkFrame(tab, fg_color="transparent")
@@ -360,12 +360,17 @@ class App(ctk.CTk):
         self.yt_state.grid(row=r, column=1, sticky="w", padx=8)
         r += 1
 
-        section("2. Yapay zeka (Claude)")
-        field("llm.anthropic_api_key", "Claude API anahtarı", c["llm"]["anthropic_api_key"],
+        section("2. Yapay zeka")
+        field("llm.provider", "Sağlayıcı", c["llm"]["provider"], kind="option",
+              options=["gemini", "claude"], hint="gemini ücretsiz · claude ücretli API")
+        field("llm.gemini_api_key", "Gemini API anahtarı", c["llm"]["gemini_api_key"],
+              secret=True, hint="ücretsiz: aistudio.google.com/apikey")
+        field("llm.gemini_model", "Gemini modeli", c["llm"]["gemini_model"],
+              hint="boş/eskiyse en iyi Flash modeli otomatik seçilir")
+        field("llm.anthropic_api_key", "Claude API anahtarı (isteğe bağlı)", c["llm"]["anthropic_api_key"],
               secret=True, hint="platform.claude.com → API Keys")
-        field("llm.claude_model", "Model", c["llm"]["claude_model"], kind="option",
-              options=["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
-              hint="Opus en akıllısı, Haiku en ucuzu")
+        field("llm.claude_model", "Claude modeli", c["llm"]["claude_model"], kind="option",
+              options=["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
 
         section("3. Kanal")
         field("channel.niche", "Kanalın konusu (İngilizce)", c["channel"]["niche"])
@@ -477,9 +482,10 @@ class App(ctk.CTk):
                 LLM(self.cfg).json("Reply in JSON.", "Say ok.",
                                    {"type": "object", "properties": {"ok": {"type": "boolean"}},
                                     "required": ["ok"], "additionalProperties": False}, max_tokens=2000)
-                lines.append("✓ Claude çalışıyor")
+                lines.append(f"✓ Yapay zeka çalışıyor ({self.cfg['llm']['provider']})")
+                config.save(self.cfg)  # keep an auto-selected Gemini model
             except Exception as e:
-                lines.append(f"✗ Claude: {e}")
+                lines.append(f"✗ Yapay zeka: {e}")
             try:
                 ch = youtube.channel_info()
                 lines.append(f"✓ YouTube bağlı: {ch['title']}")
@@ -520,8 +526,12 @@ class App(ctk.CTk):
 
     def _first_run_hint(self):
         missing = []
-        if not self.cfg["llm"].get("anthropic_api_key") and self.cfg["llm"].get("provider") == "claude":
-            missing.append("• Claude API anahtarını gir")
+        from .llm import LLM
+        if not LLM(self.cfg).ready():
+            missing.append("• Ücretsiz Gemini API anahtarını gir (aistudio.google.com/apikey)")
+        m = self.cfg["moneyprinter"]
+        if not (m.get("pixabay_api_key") or m.get("pexels_api_key")):
+            missing.append("• Ücretsiz Pixabay API anahtarını gir")
         if not youtube.is_connected():
             missing.append("• YouTube'a bağlan")
         if missing:
@@ -702,7 +712,7 @@ class App(ctk.CTk):
             self.dash_report.insert("1.0", str(strategy))
         else:
             self.dash_report.insert("1.0", (
-                "Henüz rapor yok.\n\nVideolar yüklendikçe Claude her gün izlenme, beğeni, izlenme "
+                "Henüz rapor yok.\n\nVideolar yüklendikçe yapay zeka her gün izlenme, beğeni, izlenme "
                 "oranı ve yorumları inceleyip burada Türkçe rapor yazacak. Hangi konuların ve "
                 "kancaların işe yaradığını öğrenip sonraki videoları buna göre üretecek."))
 

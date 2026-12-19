@@ -2,14 +2,14 @@
 
 Windows masaüstü uygulaması. **İngilizce YouTube Shorts** kanalını otomatik büyütür:
 
-- **Trend takibi:** YouTube'da son 72 saatte en hızlı büyüyen Shorts'ları bulur (saatlik izlenme hızına göre sıralar). Claude bunları analiz edip yükselen temaları ve başlık kalıplarını çıkarır.
-- **Akıllı üretim:** Claude her video için trendlere, kanalının kendi verilerine ve öğrendiği stratejiye bakıp konu, kanca, senaryo, görüntü arama kelimeleri, başlık, açıklama, hashtag ve etiketleri yazar.
+- **Trend takibi:** YouTube'da son 72 saatte en hızlı büyüyen Shorts'ları bulur (saatlik izlenme hızına göre sıralar). Yapay zeka (ücretsiz Google Gemini) bunları analiz edip yükselen temaları ve başlık kalıplarını çıkarır.
+- **Akıllı üretim:** Yapay zeka her video için trendlere, kanalının kendi verilerine ve öğrendiği stratejiye bakıp konu, kanca, senaryo, görüntü arama kelimeleri, başlık, açıklama, hashtag ve etiketleri yazar.
 - **Video:** [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) ile 9:16 dikey video: İngilizce seslendirme, altyazı, stok görüntü ve müzik.
 - **Otomatik yükleme:** Her gün belirlediğin saatlerde (varsayılan 09:00, 15:00 ve 21:00) 3 Short yükler. Bilgisayar uykudaysa açıldığında 3 saat içinde telafi eder.
 - **Analiz ve raporlar:** İzlenme, beğeni, yorum, izlenme oranı (%), ortalama izlenme süresi ve kazanılan aboneleri toplar, yorumları okur.
-- **Kendini geliştirme:** Claude her gün Türkçe bir rapor yazar: neler işe yaradı, neler yaramadı, izleyiciler ne istiyor. Ardından stratejiyi günceller. Sonraki videolar bu stratejiye göre üretilir. İzleyicilerin yorumlarda istediği konular konu listesine otomatik eklenir.
+- **Kendini geliştirme:** Yapay zeka her gün Türkçe bir rapor yazar: neler işe yaradı, neler yaramadı, izleyiciler ne istiyor. Ardından stratejiyi günceller. Sonraki videolar bu stratejiye göre üretilir. İzleyicilerin yorumlarda istediği konular konu listesine otomatik eklenir.
 
-Her şey tek ekranda: **Panel** sekmesinde aboneler, son 7 günün izlenmesi, izlenme oranı, bugünkü yüklemeler, sıradaki yükleme saati, günlük izlenme grafiği, son videolar, yükselen trendler ve Claude'un son analizi görünür. Tek tuşla video üretebilirsin.
+Her şey tek ekranda: **Panel** sekmesinde aboneler, son 7 günün izlenmesi, izlenme oranı, bugünkü yüklemeler, sıradaki yükleme saati, günlük izlenme grafiği, son videolar, yükselen trendler ve yapay zekanın son analizi görünür. Tek tuşla video üretebilirsin.
 
 ---
 
@@ -23,12 +23,13 @@ Her şey tek ekranda: **Panel** sekmesinde aboneler, son 7 günün izlenmesi, iz
 2. Klasördeki **`install.bat`** dosyasına çift tıkla.
    Uygulamayı ve video motorunu (MoneyPrinterTurbo) kendisi indirip kurar, sonra masaüstüne **Shorts Growth Studio** simgesini koyar. Ayrıca Windows başlangıcına da ekler, böylece otomatik pilot bilgisayar açılınca çalışır.
 
-### 3. Claude API anahtarı (yapay zeka)
-1. [platform.claude.com](https://platform.claude.com/) adresinde hesap aç.
-2. **Billing** bölümünden kredi yükle (5 dolar ile başlamak yeterli).
-3. **API Keys → Create Key** ile anahtarı oluştur ve kopyala.
+### 3. Gemini API anahtarı (yapay zeka, ücretsiz)
+1. [aistudio.google.com/apikey](https://aistudio.google.com/apikey) adresine Google hesabınla gir.
+2. **Create API key** butonuna bas ve anahtarı kopyala.
 
-**Tahmini maliyet** (günde 3 video, trend analizi ve günlük rapor): `claude-opus-5-5` ile ayda yaklaşık 15-20 dolar, `claude-sonnet-5-5` ile ayda 8-10 dolar, `claude-haiku-5-5` ile ayda 1 doların altında. Modeli Ayarlar'dan değiştirebilirsin.
+Ücretsiz kota günde 3 video, trend analizi ve günlük rapor için fazlasıyla yeter. Kart bilgisi istemez.
+
+> İstersen Ayarlar'da sağlayıcıyı `claude` yapıp ücretli bir Claude API anahtarı da kullanabilirsin ([platform.claude.com](https://platform.claude.com/) → API Keys). Not: Claude Pro aboneliği API'yi kapsamaz, API ayrı ücretlendirilir.
 
 ### 4. Pixabay API anahtarı (ücretsiz stok video)
 1. [pixabay.com](https://pixabay.com/) adresinde ücretsiz hesap aç ve giriş yap.
@@ -50,7 +51,7 @@ Her şey tek ekranda: **Panel** sekmesinde aboneler, son 7 günün izlenmesi, iz
 
 ### 6. Uygulamayı aç ve ayarla
 Masaüstündeki simgeye tıkla, **Ayarlar** sekmesine geç:
-1. **Claude API anahtarı** ve **Pixabay API anahtarı** alanlarını doldur, **Kaydet**'e bas.
+1. **Gemini API anahtarı** ve **Pixabay API anahtarı** alanlarını doldur, **Kaydet**'e bas.
 2. **YouTube'a Bağlan**'a bas. Tarayıcıda kanal hesabını seç ve izin ver.
 3. **Bağlantıları test et**'e bas. Bütün satırlarda ✓ görmelisin.
 
@@ -66,13 +67,14 @@ Masaüstündeki simgeye tıkla, **Ayarlar** sekmesine geç:
 |---|---|
 | Panel | Tüm özet, grafik ve tek tuşla işlemler |
 | Videolar | Üretilen tüm videolar ve istatistikleri. Çift tıklayınca YouTube'da açılır, tek tıklayınca senaryo, açıklama ve etiketler görünür. |
-| Trendler | En hızlı büyüyen Shorts listesi ve Claude'un trend yorumu |
+| Trendler | En hızlı büyüyen Shorts listesi ve yapay zekanın trend yorumu |
 | Raporlar | Günlük raporlar, trend analizleri ve hata kayıtları |
 | Konu Listesi | Kendi konu fikirlerin ve izleyicilerden gelen istekler |
 | Ayarlar | Anahtarlar, kanal konusu, ses, yükleme saatleri |
 | Kayıtlar | Uygulamanın canlı işlem kaydı |
 
 ## Sık sorulanlar
+- **Tamamen ücretsiz mi?** Evet: Gemini, Pixabay, YouTube API'si, seslendirme (Microsoft Edge sesleri) ve video motoru ücretsiz.
 - **Bilgisayarım zayıf, sorun olur mu?** Hayır. Senaryo, ses ve görüntüler bulutta hazırlanıyor. Bilgisayarın sadece kısa videoyu birleştiriyor. Bu da birkaç dakika sürer.
 - **Uygulama kapalıyken yükleme yapar mı?** Hayır, uygulamanın açık olması gerekir. Kurulum onu Windows başlangıcına ekler. İstemezsen `shell:startup` klasöründeki kısayolu sil.
 - **YouTube kotası yeter mi?** Evet. Trend taraması günde 3 kez yapılır ve ücretsiz kotanın küçük bir kısmını kullanır.

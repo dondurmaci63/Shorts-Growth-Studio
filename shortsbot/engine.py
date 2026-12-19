@@ -140,11 +140,11 @@ class Engine:
         llm = LLM(self.cfg)
         self._set("Bağlantılar kontrol ediliyor...", 2)
         if not llm.ready():
-            raise RuntimeError("Yapay zeka anahtarı yok. Ayarlar'dan Claude API anahtarını gir.")
+            raise RuntimeError("Yapay zeka anahtarı yok. Ayarlar'dan ücretsiz Gemini API anahtarını gir.")
         youtube._credentials()  # fail early if YouTube is not connected
         self.mpt.ensure_up()
 
-        self._set("Claude videoyu planlıyor (trendler + kanal verisi)...", 5)
+        self._set("Yapay zeka videoyu planlıyor (trendler + kanal verisi)...", 5)
         plan = brain.plan_video(llm, self.cfg)
         md = brain.finalize_metadata(plan)
         vid = db.execute(
@@ -190,7 +190,7 @@ class Engine:
              for r in rows])
         db.execute("DELETE FROM trends WHERE scanned_at < ?", (now - 14 * 86400,))
         db.kv_set("last_trends", now)
-        self._set(f"{len(rows)} trend Short bulundu. Claude analiz ediyor...", 60)
+        self._set(f"{len(rows)} trend Short bulundu. Yapay zeka analiz ediyor...", 60)
         llm = LLM(self.cfg)
         if llm.ready():
             brain.analyze_trends(llm, self.cfg)
@@ -234,6 +234,6 @@ class Engine:
 
     def make_report(self) -> None:
         self.refresh_stats()
-        self._set("Claude günlük raporu yazıyor ve stratejiyi güncelliyor...", 70)
+        self._set("Yapay zeka günlük raporu yazıyor ve stratejiyi güncelliyor...", 70)
         brain.daily_report(LLM(self.cfg), self.cfg, db.kv_get("channel"))
         self._set("Günlük rapor hazır. Strateji güncellendi.", 100)

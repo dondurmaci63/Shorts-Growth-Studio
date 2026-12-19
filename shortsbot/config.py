@@ -32,9 +32,12 @@ DEFAULTS: dict = {
         "region_code": "US",
     },
     "llm": {
-        # "claude" uses the official Anthropic SDK (recommended).
-        # "openai_compatible" works with Gemini, Groq, OpenRouter, Ollama, DeepSeek...
-        "provider": "claude",
+        # "gemini" (free key from aistudio.google.com/apikey) is the default.
+        # "claude" uses the official Anthropic SDK (paid API key).
+        # "openai_compatible" works with Groq, OpenRouter, Ollama, DeepSeek...
+        "provider": "gemini",
+        "gemini_api_key": "",
+        "gemini_model": "gemini-2.5-flash",
         "anthropic_api_key": "",
         "claude_model": "claude-opus-5-5",
         "base_url": "",
