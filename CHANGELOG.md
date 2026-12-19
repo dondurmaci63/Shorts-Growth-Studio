@@ -1,5 +1,20 @@
 # Yenilikler
 
+## 1.3.0
+- 🎨 **Kanal stili**: her kanala bir stil paketi (Temiz, Enerjik, Neon, Sinematik, Sade, Eğlenceli). Yazı rengi, vurgu rengi, yazı tipi, müzik türü ve anlatım tonu birlikte gelir. Kanallar → **Stil ve efektler**'den istediğin zaman değiştir, vurgu rengini kendin seç.
+- 🎚 **Efekt oranı**: Çok az / Az / Dengeli / Yoğun ya da **⭐ Önerilen**. Önerilen, kanalın konusuna göre seçilir: eğlence ve oyun kanalında daha fazla, borsa, haber ve teknoloji kanalında daha az.
+- 🎬 **Yeni video kurgusu**: ilk 2 saniyede dikkat çeken büyük **kanca yazısı**, renkli ve zıplayan kısa altyazılar (önemli kelimeler vurgu renginde), cümle başlarında zoom, güçlü anlarda hafif sarsıntı.
+- 😂 **Konuya uygun çıkartmalar**: önemli kelimelerde kısa emoji ya da GIF araları. Kaynak: emoji (her zaman çalışır), Openverse GIF'leri (telifsiz) ya da kendi klasörün. Telif riski olduğu için film ve dizi kareli meme şablonları (imgflip gibi) kullanılmadı.
+- 🔊 **Ses efektleri**: whoosh, pop, ding, boom gibi sesler doğru anlarda. Kaynak: uygulamanın hazır sesleri (internetsiz, telifsiz), Freesound (CC0), Openverse (CC0) ya da kendi klasörün. Pixabay'in ses için API'si yok; Pixabay seslerini indirip kendi klasörüne koyarsan onlar kullanılır.
+- 🎵 **Telifsiz müzik, sesin altında otomatik kısılarak**: Openverse veya Freesound'dan CC0 / kamu malı müzik, kendi klasörün ya da motorun müzikleri. Konuşma başlayınca müzik kendiliğinden kısılıyor. İstersen kaynak gösterilen (CC-BY) müziğe de izin ver; kaynak açıklamaya otomatik eklenir.
+- 🔁 **Döngü sonu**: son cümle ilk cümleye bağlanıyor, video başa sardığında akış kopmuyor (izlenme süresine iyi gelir). Soru açıklamaya taşınıyor.
+- 🖼 **Thumbnail (kapak)**: videodan bir kare ve büyük kanca yazısıyla otomatik kapak. YouTube bunu sadece telefonla doğrulanmış kanallarda kabul eder; doğrulanmamışsa bir uyarı çıkar ve bir hafta tekrar denenmez.
+- ✅ **Yükleme öncesi kalite kontrolü**: siyah ekran, donan görüntü, uzun sessizlik, ses ve görüntü uyumsuzluğu kontrol ediliyor. Sorun varsa video yüklenmeden Videolar sekmesinde onayını bekler.
+- 👀 **Stili önizle**: birkaç saniyelik örnek video ile stilin, yazıların, çıkartmaların ve sesin nasıl görüneceğini hemen gör.
+- ✨ **En iyi ayarlar 2.0**: ülke, konu, kanal adı, kanal açıklaması ve geçmiş videoların performansına bakıp saat, içerik, ses, stil, müzik, efekt, kalite ve büyüme ayarlarını öneriyor. Önce öneriler gösteriliyor: eski → yeni değer ve nedeni. İstediğin bölümü seç, istemediğini **🔒 Kilitle**, sonra **Seçilenleri uygula**. Kanal büyüdükçe haftada bir yeniden bakıyor, yeni öneri varsa 🔔 çıkıyor.
+- 📈 **Günlük rapor GitHub'a**: her günün istatistik özeti (izlenme, izlenme oranı, stil, efekt, saat gibi) "report" etiketiyle GitHub Issues'a gidiyor (Ayarlar'da GitHub token ekliyse), uygulamayı bunlara bakarak geliştireceğiz. Sadece sayılar gider: kanal adı, anahtarlar ve kişisel bilgi gitmez. Depo herkese açık olduğu için raporlar da herkese açıktır. Ayarlar → **Günlük istatistikleri geliştiriciye gönder** ile kapatabilirsin.
+- 🛟 Kurgu bir sebeple başarısız olursa video eski yöntemle yine üretiliyor, gün boşa gitmiyor.
+
 ## 1.2.0
 - ✨ **En iyi ayarlar** butonu: Kanallar'da **Trend bölgesi**'ni (hedef ülke) seçip bas. Saat dilimi, yükleme saatleri, video dili ve ses o ülkeye göre tek tıkla doldurulur.
 - 🌎 Kanal başına **izleyici saat dilimi**: yükleme saatleri izleyicinin saatine göre (ör. ABD Doğu). Yanında bu bilgisayardaki karşılığı görünür.

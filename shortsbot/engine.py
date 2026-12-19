@@ -5,13 +5,14 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import queue
+import shutil
 import threading
 import time
 import traceback
 from pathlib import Path
 from typing import Callable
 
-from . import brain, brand, config, db, errors, languages, power, quota, safety, stock, updater
+from . import advisor, brain, brand, config, db, edit, errors, languages, media, power, quota, reports, safety, stock, style, updater
 from .i18n import pct
 from .i18n import t
 from .llm import LLM, LLMBusy
@@ -74,6 +75,7 @@ class Engine:
         self._stop = threading.Event()
         self._queued: set[tuple[str, str]] = set()
         self.mpt = MoneyPrinter(cfg)
+        self._editor_cache: bool | None = None
 
     @property
     def lang(self) -> str:
@@ -85,6 +87,7 @@ class Engine:
         self.cfg = cfg
         self.mpt = MoneyPrinter(cfg)
         self.mpt._proc = proc
+        self._editor_cache = None
 
     def _notify(self) -> None:
         for fn in list(self.listeners):
@@ -318,38 +321,128 @@ class Engine:
                  md["title"], plan.get("why"))
 
         try:
-            self._set(ch, f"{t('st_rendering', L)}: {plan['topic']}", 10)
-            task = self.mpt.make_video(
-                plan["topic"], plan["script"], terms, ch,
-                self.cfg["stock"]["source"], self.cfg["moneyprinter"].get("max_generation_minutes", 30),
-                music=self._music_for(ch),
-                on_progress=lambda p: self._set(ch, f"{t('st_rendering', L)}: {pct(p, L)}", 10 + int(p * 0.6)))
-            stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-            path = self.mpt.download(task["videos"][0], config.channel_dir(ch["id"]) / "videos" / f"{stamp}.mp4")
-            if not path.exists() or path.stat().st_size < 10_000:
-                raise RuntimeError("The rendered video file is empty or broken.")
-            if ch.get("watermark", True) or ch.get("outro", True):
-                self._set(ch, t("st_branding", L), 72)
-                info = d.kv_get("channel") or {}
-                if not info.get("thumbnail"):  # first video: fetch the channel name and picture once
-                    try:
-                        info = yt.channel_info()
-                        quota.spend(units=1)
-                        d.kv_set("channel", info)
-                    except Exception as e:
-                        log.info("Channel info for branding: %s", e)
-                brand.apply(self.cfg, ch, path, info.get("title") or ch.get("youtube_title", ""),
-                            info.get("thumbnail", ""))
+            path, qc_issues = self._render(ch, d, yt, vid, plan, terms, md)
             d.execute("UPDATE videos SET status='ready', file=? WHERE id=?", (str(path), vid))
             self.mpt.last_used = time.time()
         except Exception as e:
             d.execute("UPDATE videos SET status='failed', error=? WHERE id=?", (str(e)[:500], vid))
             raise
-        if ch.get("review_before_publish") or check["verdict"] == "risky":
+        if ch.get("review_before_publish") or check["verdict"] == "risky" or qc_issues:
             d.execute("UPDATE videos SET status='review' WHERE id=?", (vid,))
             self._set(ch, f"👀 {t('st_waiting_review', L)}: {md['title']}", 100)
             return
         self._upload(ch, d, yt, vid, path, md)
+
+    def _channel_brand(self, d, yt) -> dict:
+        info = d.kv_get("channel") or {}
+        if not info.get("thumbnail"):  # first video: fetch the channel name and picture once
+            try:
+                info = yt.channel_info()
+                quota.spend(units=1)
+                d.kv_set("channel", info)
+            except Exception as e:
+                log.info("Channel info for branding: %s", e)
+        return info
+
+    def _render(self, ch: dict, d, yt, vid: int, plan: dict, terms: list[str], md: dict) -> tuple[Path, list]:
+        """Render, edit (1.3), brand and check one video. Returns (file, problems found)."""
+        L = self.lang
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        vdir = config.channel_dir(ch["id"]) / "videos"
+        path = vdir / f"{stamp}.mp4"
+        use_editor = bool(ch.get("editor", True)) and self._editor_ok()
+        progress = lambda p: self._set(ch, f"{t('st_rendering', L)}: {pct(p, L)}", 10 + int(p * 0.55))  # noqa: E731
+        self._set(ch, f"{t('st_rendering', L)}: {plan['topic']}", 10)
+        info = self._channel_brand(d, yt) if (ch.get("watermark", True) or ch.get("outro", True)) else {}
+        title = info.get("title") or ch.get("youtube_title", "")
+        st = style.resolve(ch)
+        style_note = f"{st['pack']}/{st['fx_level']}"
+        edited = None
+        if use_editor:
+            task = self.mpt.make_video(plan["topic"], plan["script"], terms, ch, self.cfg["stock"]["source"],
+                                       self.cfg["moneyprinter"].get("max_generation_minutes", 30),
+                                       on_progress=progress, plain=True)
+            base = self.mpt.download(task["videos"][0], vdir / f"{stamp}.base.mp4")
+            try:
+                self._set(ch, t("st_editing", L), 68)
+                narration, srt = self.mpt.narration(ch, plan["script"], vdir / f"{stamp}.parts")
+                music = media.music(self.cfg, ch, st["music"]) if ch.get("music", "none") != "none" else None
+                edited = edit.render(self.cfg, ch, base, narration, srt, plan, path, title,
+                                     info.get("thumbnail", ""), music=music)
+                if not edited["ok"]:
+                    raise RuntimeError(edited["error"])
+                ev = edited["events"]
+                style_note += f" · {len(ev['stickers'])} stickers, {len(ev['sounds'])} sfx, " \
+                              f"{len(ev['punches'])} zooms" + (" + music" if music else "")
+                if edited.get("credit"):
+                    desc = (md["description"] + "\n\n" + edited["credit"])[:4900]
+                    md["description"] = desc
+                    d.execute("UPDATE videos SET description=? WHERE id=?", (desc, vid))
+            except Exception as e:  # never lose the video: fall back to the engine's own captions
+                log.warning("Editor failed, using the engine's captions instead: %s", str(e)[:300])
+                errors.record("editor", e if isinstance(e, Exception) else str(e))
+                edited = None
+            if ch.get("thumbnail", True):
+                thumb = edit.thumbnail(self.cfg, ch, base, (edited or {}).get("hook_text") or plan.get("hook_text")
+                                       or plan["title"], vdir / f"{stamp}.jpg", at=1.2)
+                if thumb:
+                    d.execute("UPDATE videos SET thumb=? WHERE id=?", (str(thumb), vid))
+            shutil.rmtree(vdir / f"{stamp}.parts", ignore_errors=True)
+            if edited:
+                base.unlink(missing_ok=True)
+        if not edited:
+            if use_editor:
+                path.unlink(missing_ok=True)
+                (vdir / f"{stamp}.base.mp4").unlink(missing_ok=True)
+                style_note += " · engine captions"
+            task = self.mpt.make_video(plan["topic"], plan["script"], terms, ch, self.cfg["stock"]["source"],
+                                       self.cfg["moneyprinter"].get("max_generation_minutes", 30),
+                                       music=self._music_for(ch), on_progress=progress)
+            path = self.mpt.download(task["videos"][0], path)
+            if not path.exists() or path.stat().st_size < 10_000:
+                raise RuntimeError("The rendered video file is empty or broken.")
+            if ch.get("watermark", True) or ch.get("outro", True):
+                self._set(ch, t("st_branding", L), 72)
+                brand.apply(self.cfg, ch, path, title, info.get("thumbnail", ""))
+        issues = []
+        if ch.get("video_qc", True):
+            self._set(ch, t("st_qc", L), 73)
+            issues = edit.quality_check(self.cfg, path, (edited or {}).get("duration", 0.0))
+            if issues:
+                log.warning("Video check found problems: %s", "; ".join(issues))
+        d.execute("UPDATE videos SET style=?, qc=? WHERE id=?",
+                  (style_note[:200], "; ".join(issues) if issues else "ok", vid))
+        if not path.exists() or path.stat().st_size < 10_000:
+            raise RuntimeError("The rendered video file is empty or broken.")
+        return path, issues
+
+    def _thumbnail(self, ch: dict, d, yt, vid: int, yt_id: str) -> None:
+        """Upload the custom thumbnail (needs a phone-verified channel; skipped for a week if not)."""
+        row = d.one("SELECT thumb FROM videos WHERE id=?", (vid,)) or {}
+        thumb = Path(row.get("thumb") or "")
+        off = d.kv_get("thumb_off") or 0
+        if not ch.get("thumbnail", True) or not row.get("thumb") or not thumb.exists() or time.time() - off < 7 * 86400:
+            return
+        if not quota.can_spend(50, self.cfg["schedule"].get("quota_limit", 10000)):
+            return
+        try:
+            yt.set_thumbnail(yt_id, thumb)
+            quota.spend(units=50)
+            log.info("Thumbnail uploaded")
+        except Exception as e:
+            text = str(e)
+            if "403" in text or "forbidden" in text.lower() or "verif" in text.lower():
+                d.kv_set("thumb_off", time.time())
+                log.warning(t("warn_thumb_verify", self.lang))
+            else:
+                log.info("Thumbnail upload failed: %s", text[:300])
+
+    def _editor_ok(self) -> bool:
+        if self._editor_cache is None:
+            self._editor_cache = edit.available(self.cfg)
+            if not self._editor_cache:
+                log.warning("The video editor needs ffmpeg with subtitle support; using the engine's captions")
+        return self._editor_cache
 
     def approve(self, ch: dict, video_id: str) -> None:
         """Upload a video the owner approved on the Videos tab."""
@@ -481,6 +574,7 @@ class Engine:
         if ch.get("delete_after_upload"):
             path.unlink(missing_ok=True)
             d.execute("UPDATE videos SET file='' WHERE id=?", (vid,))
+        self._thumbnail(ch, d, yt, vid, yt_id)
         self._first_comment(ch, d, yt, vid, yt_id)
         if ycfg.get("publish_at") and ch.get("privacy_status", "public") == "public":
             local = when.astimezone().strftime("%d.%m %H:%M")
@@ -542,8 +636,12 @@ class Engine:
         try:
             info = yt.channel_info()
             d.kv_set("channel", info)
-            if ch.get("youtube_title") != info["title"]:
-                ch["youtube_title"] = info["title"]
+            changed = ch.get("youtube_title") != info["title"]
+            ch["youtube_title"] = info["title"]
+            if info.get("description") and not ch.get("description"):
+                ch["description"] = info["description"][:400]  # 1.3: used by Best settings
+                changed = True
+            if changed:
                 config.save(self.cfg)
         except Exception as e:
             log.warning("channel info: %s", e)
@@ -672,8 +770,20 @@ class Engine:
         if time.time() - (d.kv_get("last_stats", 0) or 0) > 3600:  # fresh enough? skip extra API calls
             self.stats(ch)
         self._set(ch, t("st_report", L), 70)
-        brain.daily_report(LLM(self.cfg), ch, d, d.kv_get("channel"), L)
+        rep = brain.daily_report(LLM(self.cfg), ch, d, d.kv_get("channel"), L)
         self._adjust_times(ch, d)
+        try:
+            link = reports.submit(self.cfg, ch, d, rep)
+            if link:
+                log.info("Daily summary sent to GitHub: %s", link)
+        except Exception as e:  # a report upload must never break the daily report
+            log.info("Report upload skipped: %s", e)
+        try:
+            advice = advisor.recheck(self.cfg, ch, d)
+            if advice:
+                log.info("[%s] %s", ch["name"], t("advice_new", L).format(n=len(advice)))
+        except Exception as e:
+            log.info("Settings advice skipped: %s", e)
         self._set(ch, t("st_report_done", L), 100)
 
     def _adjust_times(self, ch: dict, d) -> None:

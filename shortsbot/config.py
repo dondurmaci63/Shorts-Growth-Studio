@@ -93,6 +93,24 @@ CHANNEL_DEFAULTS: dict = {
     "prepare_hours": 10,         # how many hours before a slot the video may be made
     "timezone": "",              # upload times are in this zone (e.g. America/New_York); "" = this PC
     "youtube_title": "",         # filled after connecting
+    # 1.3: the app's own editor, style and sound
+    "description": "",           # what the channel is about (also read from YouTube)
+    "style_pack": "auto",        # auto / clean / energetic / neon / cinematic / minimal / playful
+    "style_accent": "",          # optional own colours (#RRGGBB) on top of the pack
+    "style_text": "",
+    "fx_level": "recommended",   # recommended / minimal / low / balanced / high
+    "editor": True,              # the app edits the video (styled captions, effects, sounds)
+    "hook_intro": True,          # big text + zoom + whoosh in the first 2 seconds
+    "loop_end": True,            # the last sentence flows back into the first (rewatch loop)
+    "stickers": True,            # emoji / GIF stickers on key words
+    "sticker_source": "emoji",   # emoji / openverse / folder
+    "sfx": True,                 # sound effects
+    "sfx_source": "builtin",     # builtin / freesound / openverse / folder
+    "music_genre": "auto",       # auto (from the style) or a genre
+    "music_allow_attribution": False,  # also allow CC-BY music (credit is added to the description)
+    "thumbnail": True,           # make and upload a thumbnail
+    "video_qc": True,            # check the finished video before upload
+    "locked": [],                # settings groups "Best settings" must not change
 }
 
 DEFAULTS: dict = {
@@ -113,6 +131,11 @@ DEFAULTS: dict = {
         "pexels_api_key": "",
         "coverr_api_key": "",
         "music_folder": "",      # your own licensed music (e.g. YouTube Audio Library downloads)
+    },
+    "media": {
+        "freesound_api_key": "", # free key from freesound.org (sound effects and music, CC0 only)
+        "sfx_folder": "",        # your own sound effects (e.g. downloaded from Pixabay)
+        "gif_folder": "",        # your own GIF / PNG stickers
     },
     "moneyprinter": {
         "url": "http://127.0.0.1:8080",
@@ -139,6 +162,7 @@ DEFAULTS: dict = {
         "github_token": "",
         "check_on_start": True,
         "auto_report": True,      # with a GitHub token: send new errors automatically
+        "send_reports": True,     # with a GitHub token: send the daily stats summary (label "report")
 
     },
     "active_channel": "",

@@ -1,0 +1,557 @@
+"""The video editor (1.3): turns the engine's plain render into a lively Short.
+
+One ffmpeg pass adds:
+  - the 2-second hook: big title text, a zoom punch and a whoosh at the very start
+  - styled captions (2-5 words, pop-in, keywords in the channel's accent colour)
+  - zoom punches and light shakes on sentence starts, stickers (emoji/GIF) on key words
+  - sound effects, background music that ducks under the voice, a soft limiter
+  - the channel logo watermark and end card (brand.py)
+
+Then a quality check looks for black or frozen frames, long silences and length problems.
+If anything fails the caller keeps the engine's own video, so editing can't block an upload.
+"""
+from __future__ import annotations
+
+import logging
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from . import brand, languages, media, style
+
+log = logging.getLogger("shortsbot")
+_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
+W, H, FPS = 1080, 1920, 30
+STICKER_SECONDS = 1.3
+
+# font file -> (ASS family, bold)
+FAMILIES = {
+    "BeVietnamPro-Bold.ttf": ("Be Vietnam Pro", True),
+    "BeVietnamPro-Medium.ttf": ("Be Vietnam Pro", False),
+    "UTM Kabel KT.ttf": ("UTM Kabel KT", False),
+    "Charm-Bold.ttf": ("Charm", True),
+    "MicrosoftYaHeiBold.ttc": ("Microsoft YaHei", True),
+    "MicrosoftYaHeiNormal.ttc": ("Microsoft YaHei", False),
+    "NotoSansDevanagari-Regular.ttf": ("Noto Sans Devanagari", False),
+}
+# Fonts with only basic Latin + Vietnamese: safe for English and Indonesian only.
+_BASIC_LATIN_FONTS = {"UTM Kabel KT.ttf", "Charm-Bold.ttf"}
+_LATIN_LANGS = {"en", "tr", "es", "de", "fr", "pt", "it", "id"}
+UPPER_PACKS = {"energetic", "neon", "playful"}
+
+
+# ------------------------------------------------------------------ helpers
+def run(cmd: list[str], cwd: Path | None = None, timeout: int = 1200) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, cwd=str(cwd) if cwd else None, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=timeout, creationflags=_NO_WINDOW)
+
+
+def has_filters(ffmpeg: str, *names: str) -> bool:
+    try:
+        out = run([ffmpeg, "-hide_banner", "-filters"], timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return all(re.search(rf"\s{re.escape(n)}\s", out) for n in names)
+
+
+def available(cfg: dict) -> bool:
+    """True when this PC's ffmpeg can do the full edit (libass captions etc.)."""
+    ff = brand.find_ffmpeg(cfg)
+    return bool(ff) and has_filters(ff, "ass", "zoompan", "sidechaincompress", "amix")
+
+
+def font_choice(cfg: dict, ch: dict, st: dict) -> tuple[Path | None, str, bool]:
+    """(font file, ASS family, bold) that can write the channel's language."""
+    folder = Path((cfg.get("moneyprinter", {}).get("folder") or "").strip() or ".") / "resource" / "fonts"
+    code = ch.get("content_language", "en")
+    name = st.get("font") or "BeVietnamPro-Bold.ttf"
+    if code not in _LATIN_LANGS:
+        name = languages.lang(code)["font"]
+    elif name in _BASIC_LATIN_FONTS and code not in ("en", "id"):
+        name = "BeVietnamPro-Bold.ttf"
+    if not (folder / name).exists():
+        name = languages.lang(code)["font"]
+    family, bold = FAMILIES.get(name, ("Be Vietnam Pro", True))
+    path = folder / name
+    return (path if path.exists() else None), family, bold
+
+
+def parse_srt(text: str) -> list[dict]:
+    def secs(s):
+        h, m, rest = s.replace(",", ".").split(":")
+        return int(h) * 3600 + int(m) * 60 + float(rest)
+    cues = []
+    for block in re.split(r"\n\s*\n", text.replace("\r", "").strip()):
+        lines = [x for x in block.split("\n") if x.strip()]
+        for i, line in enumerate(lines):
+            m = re.match(r"(\d+:\d+:\d+[,.]\d+)\s*-->\s*(\d+:\d+:\d+[,.]\d+)", line)
+            if m:
+                body = " ".join(lines[i + 1:]).strip()
+                if body:
+                    cues.append({"start": secs(m.group(1)), "end": secs(m.group(2)), "text": body})
+                break
+    return cues
+
+
+def chunk_cues(cues: list[dict], max_words: int = 5) -> list[dict]:
+    """Split long cues into 2-5 word captions, timed by text length."""
+    out = []
+    for c in cues:
+        words = c["text"].split()
+        if len(words) <= max_words:
+            out.append(dict(c))
+            continue
+        n = -(-len(words) // max_words)
+        size = -(-len(words) // n)
+        parts = [words[i:i + size] for i in range(0, len(words), size)]
+        total = sum(len(" ".join(p)) for p in parts) or 1
+        t = c["start"]
+        for p in parts:
+            dur = (c["end"] - c["start"]) * len(" ".join(p)) / total
+            out.append({"start": t, "end": t + dur, "text": " ".join(p)})
+            t += dur
+    return out
+
+
+def _ass_color(hex_color: str, alpha: int = 0) -> str:
+    h = (hex_color or "#FFFFFF").lstrip("#")
+    r, g, b = h[0:2], h[2:4], h[4:6]
+    return f"&H{alpha:02X}{b}{g}{r}".upper()
+
+
+def _ass_time(t: float) -> str:
+    t = max(0.0, t)
+    cs = int(round(t * 100))
+    return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+
+
+def _esc(text: str) -> str:
+    return text.replace("\\", "/").replace("{", "(").replace("}", ")").replace("\n", " ")
+
+
+def _stem(word: str) -> str:
+    w = re.sub(r"[^\w]", "", word.lower())
+    return w[:5] if len(w) > 5 else w
+
+
+# ------------------------------------------------------------------ planning
+def plan_events(cues: list[dict], duration: float, emphasis: list[dict], fx: dict,
+                stickers_on: bool, sfx_on: bool, hook_seconds: float, budget_seconds: float = 0.0) -> dict:
+    """Decide where punches, shakes, stickers and sound effects go (balanced, never crowded)."""
+    per10 = max(duration, budget_seconds, 1.0) / 10.0
+    want_stickers = int(round(fx["stickers"] * per10)) if stickers_on else 0
+    want_punch = int(round(fx["punch"] * per10))
+    want_shake = int(round(fx["shake"] * per10))
+    want_sfx = int(round(fx["sfx"] * per10)) if sfx_on else 0
+
+    starts = [c["start"] for i, c in enumerate(cues)
+              if i == 0 or budget_seconds or re.search(r"[.!?…]\s*$", cues[i - 1]["text"])]
+    starts = [t for t in starts if hook_seconds + 0.3 < t < duration - (0.8 if budget_seconds else 1.5)]
+
+    def spaced(times, gap, limit, taken=()):
+        picked = []
+        for t in sorted(times):
+            if len(picked) >= limit:
+                break
+            if all(abs(t - x) >= gap for x in list(picked) + list(taken)):
+                picked.append(t)
+        return picked
+
+    moments = []  # emphasis words found in the captions
+    used = set()
+    for e in emphasis or []:
+        stem = _stem(e.get("word", ""))
+        if not stem:
+            continue
+        for c in cues:
+            if c["start"] < hook_seconds or c["start"] > duration - (1.0 if budget_seconds else 2.0):
+                continue
+            words = c["text"].split()
+            hit = next((i for i, w in enumerate(words) if _stem(w) == stem), None)
+            if hit is not None and (c["start"], stem) not in used:
+                frac = hit / max(1, len(words))
+                t = c["start"] + (c["end"] - c["start"]) * frac
+                moments.append({"t": round(t, 2), "word": e.get("word", ""), "emoji": e.get("emoji", ""),
+                                "sfx": e.get("sfx", "pop")})
+                used.add((c["start"], stem))
+                break
+    moments.sort(key=lambda m: m["t"])
+
+    sticker_times = spaced([m["t"] for m in moments], STICKER_SECONDS + 1.2, want_stickers)
+    stickers = [m for m in moments if m["t"] in sticker_times]
+    punches = spaced(starts, 2.5, want_punch)
+    shakes = spaced([m["t"] for m in moments if m["sfx"] in ("boom", "rise")] + starts, 4.0, want_shake, punches)
+
+    sounds = [{"t": 0.0, "kind": "whoosh"}]  # the hook always gets one
+    for m in moments:
+        if len(sounds) >= want_sfx + 1:
+            break
+        if all(abs(m["t"] - s["t"]) >= 1.2 for s in sounds):
+            sounds.append({"t": m["t"], "kind": m["sfx"] if m["sfx"] in media.SFX_KINDS else "pop"})
+    for i, t in enumerate(starts):
+        if len(sounds) >= want_sfx + 1:
+            break
+        if all(abs(t - s["t"]) >= 1.2 for s in sounds):
+            sounds.append({"t": t, "kind": "whoosh" if i % 2 == 0 else "click"})
+    if not sfx_on:
+        sounds = []
+    return {"stickers": stickers, "punches": punches, "shakes": shakes,
+            "sounds": sorted(sounds, key=lambda s: s["t"]), "keywords": {_stem(m["word"]) for m in moments}}
+
+
+# ------------------------------------------------------------------ ASS captions
+def build_ass(cues: list[dict], st: dict, family: str, bold: bool, hook_text: str, hook_seconds: float,
+              keywords: set[str], captions_on: bool = True) -> str:
+    size = int(st.get("size", 82))
+    accent, text, outline = _ass_color(st["accent"]), _ass_color(st["text"]), _ass_color(st["outline"])
+    box = bool(st.get("box"))
+    bstyle, back = (3, _ass_color("#000000", 0x60)) if box else (1, _ass_color("#000000", 0x80))
+    b = -1 if bold else 0
+    y = int(H * float(st.get("pos", 0.66)))
+    hook_back = _ass_color(st["accent"], 0x10)
+    hook_text_color = _ass_color("#111111") if st["accent"].upper() in ("#FFFFFF", "#FACC15", "#34D399",
+                                                                      "#22D3EE", "#F59E0B") else text
+    lines = [
+        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 0",
+        "ScaledBorderAndShadow: yes", "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
+        "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+        "Alignment, MarginL, MarginR, MarginV, Encoding",
+        f"Style: Cap,{family},{size},{text},{accent},{outline},{back},{b},0,0,0,100,100,1,0,{bstyle},"
+        f"{6 if not box else 14},{2 if not box else 0},5,70,70,0,1",
+        f"Style: Hook,{family},{int(size * 1.2)},{hook_text_color},{accent},{hook_back},{hook_back},{b},0,0,0,"
+        f"100,100,1,0,3,22,0,5,90,90,0,1",
+        "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+    upper = st.get("pack") in UPPER_PACKS
+    if hook_text:
+        ht = _esc(hook_text.upper() if upper else hook_text)
+        lines.append(f"Dialogue: 1,{_ass_time(0)},{_ass_time(hook_seconds)},Hook,,0,0,0,,"
+                     f"{{\\pos({W // 2},{int(H * 0.25)})\\fscx40\\fscy40\\t(0,180,\\fscx112\\fscy112)"
+                     f"\\t(180,300,\\fscx100\\fscy100)\\fad(0,220)}}{ht}")
+    if captions_on:
+        for c in cues:
+            words = []
+            for w in re.sub(r"[,;:]+$", "", c["text"].strip()).split():
+                shown = _esc(w.upper() if upper else w)
+                if _stem(w) in keywords:
+                    shown = f"{{\\c{accent}}}{shown}{{\\c{text}}}"
+                words.append(shown)
+            anim = ("\\fad(40,40)" if box else
+                    "\\fscx70\\fscy70\\t(0,110,\\fscx106\\fscy106)\\t(110,180,\\fscx100\\fscy100)\\fad(30,30)")
+            lines.append(f"Dialogue: 0,{_ass_time(c['start'])},{_ass_time(c['end'])},Cap,,0,0,0,,"
+                         f"{{\\pos({W // 2},{y}){anim}}}{' '.join(words)}")
+    return "\n".join(lines) + "\n"
+
+
+# ------------------------------------------------------------------ ffmpeg graph
+def _zoom_expr(punches: list[float], shakes: list[float]) -> tuple[str, str]:
+    z = ["0.10*max(0,1-it/0.45)"]
+    z += [f"0.075*between(it,{t:.2f},{t + 0.35:.2f})*(1-(it-{t:.2f})/0.35)" for t in punches]
+    z += [f"0.05*between(it,{t:.2f},{t + 0.6:.2f})" for t in shakes]
+    x = "+".join(f"if(between(it,{t:.2f},{t + 0.6:.2f}),12*sin(it*75),0)" for t in shakes) or "0"
+    return "1+" + "+".join(z), x
+
+
+def build_graph(n_inputs: dict, events: dict, dur: float, base_dur: float, music_vol: float,
+                brand_graph: str = "") -> str:
+    """n_inputs: indexes of base, narration, music, logo, stickers[], sounds[]."""
+    chains = []
+    v = "[0:v]"
+    pad = max(0.0, dur - base_dur + 0.1)
+    pre = f"{v}fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
+    if pad > 0.15:
+        pre += f",tpad=stop_mode=clone:stop_duration={pad:.2f}"
+    z, x = _zoom_expr(events["punches"], events["shakes"])
+    chains.append(f"{pre},zoompan=z='{z}':x='iw/2-(iw/zoom/2)+{x}':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS}"
+                  f",trim=duration={dur:.2f}[vz]")
+    v = "[vz]"
+    for i, (idx, s) in enumerate(zip(n_inputs["stickers"], events["stickers"])):
+        t = s["t"]
+        left = i % 2 == 1
+        xpos = "90" if left else "W-w-90"
+        ypos = f"H*0.36-70*exp(-9*(t-{t:.2f}))"
+        chains.append(f"[{idx}:v]scale=300:-1,format=rgba,fade=t=in:st=0:d=0.12:alpha=1,"
+                      f"fade=t=out:st={STICKER_SECONDS - 0.25:.2f}:d=0.25:alpha=1,setpts=PTS+{t:.2f}/TB[s{i}]")
+        chains.append(f"{v}[s{i}]overlay=x={xpos}:y='{ypos}':eof_action=pass:"
+                      f"enable='between(t,{t:.2f},{t + STICKER_SECONDS:.2f})'[vs{i}]")
+        v = f"[vs{i}]"
+    chains.append(f"{v}ass=captions.ass:fontsdir=sgs_fonts[vc]")
+    v = "[vc]"
+    if brand_graph:
+        chains.append(brand_graph.replace("[0:v]", v, 1))
+        v = "[vout]"
+    else:
+        chains.append(f"{v}null[vout]")
+
+    # audio: narration (master) + ducked music + sound effects
+    a = f"[{n_inputs['narration']}:a]aresample=44100,aformat=channel_layouts=stereo,apad=whole_dur={dur:.2f}[nar]"
+    chains.append(a)
+    mix = ["[n1]"]
+    if n_inputs.get("music") is not None:
+        chains.append("[nar]asplit=2[n1][n2]")
+        mi = n_inputs["music"]
+        chains.append(f"[{mi}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=duration={dur:.2f},"
+                      f"volume={music_vol:.3f},afade=t=in:d=0.6,afade=t=out:st={max(0.0, dur - 1.2):.2f}:d=1.2[mus]")
+        chains.append("[mus][n2]sidechaincompress=threshold=0.04:ratio=6:attack=15:release=350[duck]")
+        mix.append("[duck]")
+    else:
+        chains.append("[nar]anull[n1]")
+    for i, (idx, s) in enumerate(zip(n_inputs["sounds"], events["sounds"])):
+        ms = int(s["t"] * 1000)
+        vol = 0.45 if s["kind"] in ("boom", "rise") else 0.55
+        chains.append(f"[{idx}:a]aresample=44100,aformat=channel_layouts=stereo,volume={vol},"
+                      f"adelay={ms}|{ms}[x{i}]")
+        mix.append(f"[x{i}]")
+    if len(mix) > 1:
+        chains.append(f"{''.join(mix)}amix=inputs={len(mix)}:normalize=0:duration=first,"
+                      f"alimiter=limit=0.95[aout]")
+    else:
+        chains.append("[n1]alimiter=limit=0.95[aout]")
+    return ";".join(chains)
+
+
+def duration(ffmpeg: str, path: Path) -> float:
+    return brand.duration(ffmpeg, path)
+
+
+def render(cfg: dict, ch: dict, base: Path, narration: Path, srt_text: str, plan: dict, out: Path,
+           channel_title: str = "", thumbnail_url: str = "", music: Path | None = None) -> dict:
+    """Edit `base` into `out`. Returns {"ok": bool, "error": str, "events": {...}}."""
+    ffmpeg = brand.find_ffmpeg(cfg)
+    if not ffmpeg:
+        return {"ok": False, "error": "ffmpeg not found"}
+    st = style.resolve(ch)
+    fx = st["fx"]
+    work = out.parent
+    tmp: list[Path] = []
+    try:
+        base_dur = duration(ffmpeg, base)
+        nar_dur = duration(ffmpeg, narration)
+        if base_dur < 3 or nar_dur < 3:
+            return {"ok": False, "error": f"bad input length (video {base_dur:.1f}s, voice {nar_dur:.1f}s)"}
+        dur = max(base_dur, nar_dur + 0.25)
+        cues = chunk_cues(parse_srt(srt_text), 5 if ch.get("captions") != "word" else 1)
+        if not cues:
+            return {"ok": False, "error": "no subtitle timings"}
+        first_end = cues[0]["end"]
+        hook_seconds = min(2.4, max(1.6, first_end + 0.2))
+        hook_text = ""
+        if ch.get("hook_intro", True):
+            hook_text = (plan.get("hook_text") or "").strip() or " ".join((plan.get("hook") or "").split()[:5])
+            hook_text = hook_text[:48]
+        events = plan_events(cues, dur, plan.get("emphasis") or [], fx, bool(ch.get("stickers", True)),
+                             bool(ch.get("sfx", True)), hook_seconds if hook_text else 0.8,
+                             budget_seconds=20.0 if plan.get("preview") else 0.0)
+
+        font, family, bold = font_choice(cfg, ch, st)
+        fonts_dir = work / "sgs_fonts"
+        fonts_dir.mkdir(exist_ok=True)
+        tmp.append(fonts_dir)
+        if font:
+            shutil.copy2(font, fonts_dir / font.name)
+        (work / "captions.ass").write_text(
+            build_ass(cues, st, family, bold, hook_text, hook_seconds, events["keywords"],
+                      captions_on=ch.get("captions") != "off"), encoding="utf-8")
+        tmp.append(work / "captions.ass")
+
+        inputs: list[list[str]] = [["-i", str(base)], ["-i", str(narration)]]
+        n = {"narration": 1, "stickers": [], "sounds": [], "music": None}
+        if music and (not music.exists() or duration(ffmpeg, music) < 1.0):
+            log.info("Music file unreadable, making the video without music: %s", music.name)
+            music = None
+        if music:
+            inputs.append(["-stream_loop", "-1", "-i", str(music)])
+            n["music"] = len(inputs) - 1
+        kept_stickers = []
+        for s in events["stickers"]:
+            p = media.sticker(cfg, ch, s.get("emoji") or "", s.get("word") or "")
+            if not p:
+                continue
+            media.touch(p)
+            if p.suffix.lower() == ".gif":
+                inputs.append(["-ignore_loop", "0", "-t", f"{STICKER_SECONDS:.2f}", "-i", str(p)])
+            else:
+                inputs.append(["-loop", "1", "-framerate", str(FPS), "-t", f"{STICKER_SECONDS:.2f}", "-i", str(p)])
+            n["stickers"].append(len(inputs) - 1)
+            kept_stickers.append(s)
+        events["stickers"] = kept_stickers
+        kept_sounds = []
+        for s in events["sounds"]:
+            p = media.sfx(cfg, ch, ffmpeg, s["kind"])
+            if p:
+                inputs.append(["-i", str(p)])
+                n["sounds"].append(len(inputs) - 1)
+                kept_sounds.append(s)
+        events["sounds"] = kept_sounds
+
+        brand_graph, brand_tmp = "", []
+        if ch.get("watermark", True) or ch.get("outro", True):
+            prep = brand.prepare(cfg, ch, work, channel_title, thumbnail_url)
+            brand_tmp = prep["tmp"]
+            tmp += brand_tmp
+            if prep["has_logo"]:
+                inputs.append(["-loop", "1", "-i", "brand_logo.jpg"])
+            logo_idx = len(inputs) - 1
+            brand_graph = brand.build_filter(dur, prep["has_logo"], bool(ch.get("watermark", True)),
+                                             bool(ch.get("outro", True)), prep["has_font"],
+                                             logo=f"[{logo_idx}:v]").replace("{ext}", prep["ext"])
+
+        threads = str(max(1, min(16, int(cfg.get("moneyprinter", {}).get("threads", 2) or 2))))
+        graph = build_graph(n, events, dur, base_dur, fx["music"] * float(ch.get("bgm_volume", 0.15)) / 0.15,
+                            brand_graph)
+        (work / "edit_graph.txt").write_text(graph, encoding="utf-8")  # kept for bug reports, tiny
+        tmp_out = work / (out.stem + ".edit.mp4")
+        tmp.append(tmp_out)
+        cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
+        for part in inputs:
+            cmd += part
+        cmd += ["-filter_complex", graph, "-map", "[vout]", "-map", "[aout]", "-t", f"{dur:.2f}",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-r", str(FPS),
+                "-threads", threads, "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", tmp_out.name]
+        p = run(cmd, cwd=work)
+        if p.returncode != 0 or not tmp_out.exists() or tmp_out.stat().st_size < 10_000:
+            return {"ok": False, "error": (p.stderr or "ffmpeg failed")[-600:], "events": events}
+        tmp_out.replace(out)
+        tmp.remove(tmp_out)
+        credit = media.credit_for(music) if music else ""
+        return {"ok": True, "error": "", "events": events, "duration": dur, "credit": credit,
+                "hook_text": hook_text}
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        return {"ok": False, "error": str(e)[:600]}
+    finally:
+        for f in tmp:
+            try:
+                if f.is_dir():
+                    shutil.rmtree(f, ignore_errors=True)
+                else:
+                    f.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+# ------------------------------------------------------------------ quality check
+def quality_check(cfg: dict, video: Path, expected: float = 0.0) -> list[str]:
+    """Problems a viewer would notice. Empty list = looks fine."""
+    ffmpeg = brand.find_ffmpeg(cfg)
+    if not ffmpeg or not video.exists():
+        return ["video file missing"]
+    issues = []
+    p = run([ffmpeg, "-hide_banner", "-i", str(video), "-vf",
+             "blackdetect=d=0.7:pix_th=0.08,freezedetect=n=0.001:d=4",
+             "-af", "silencedetect=n=-45dB:d=2.5", "-f", "null", "-"], timeout=900)
+    err = p.stderr or ""
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", err)
+    dur = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
+    if dur < 5:
+        issues.append(f"video too short ({dur:.1f}s)")
+    if expected and abs(dur - expected) > 2.0:
+        issues.append(f"length {dur:.1f}s, expected {expected:.1f}s")
+    if dur > 180:
+        issues.append(f"longer than 3 minutes ({dur:.0f}s), not a Short")
+    if not re.search(r"Stream #\d+:\d+.*Audio", err):
+        issues.append("no sound")
+    if not re.search(r"Stream #\d+:\d+.*Video", err):
+        issues.append("no picture")
+    blacks = re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", err)
+    black = sum(float(b) - float(a) for a, b in blacks)
+    if black >= 1.0:
+        issues.append(f"black frames for {black:.1f}s")
+    if re.search(r"freeze_duration:\s*([\d.]+)", err):
+        longest = max(float(x) for x in re.findall(r"freeze_duration:\s*([\d.]+)", err))
+        if longest >= 4:
+            issues.append(f"picture frozen for {longest:.1f}s")
+    silences = [float(x) for x in re.findall(r"silence_duration:\s*([\d.]+)", err)]
+    if silences and max(silences) >= 2.5:
+        issues.append(f"silence for {max(silences):.1f}s")
+    return issues
+
+
+# ------------------------------------------------------------------ thumbnail
+def thumbnail(cfg: dict, ch: dict, base: Path, text: str, out: Path, at: float = 1.0) -> Path | None:
+    """A vertical thumbnail: a frame from the video with the hook text in the channel's style."""
+    ffmpeg = brand.find_ffmpeg(cfg)
+    if not ffmpeg or not base.exists():
+        return None
+    st = style.resolve(ch)
+    font, family, bold = font_choice(cfg, ch, st)
+    work = out.parent
+    fonts_dir = work / "sgs_thumb_fonts"
+    try:
+        fonts_dir.mkdir(exist_ok=True)
+        if font:
+            shutil.copy2(font, fonts_dir / font.name)
+        big = dict(st, size=int(st.get("size", 82) * 1.25))
+        ass = build_ass([], big, family, bold, text[:48], 5.0, set(), captions_on=False)
+        ass = ass.replace("\\fscx40\\fscy40\\t(0,180,\\fscx112\\fscy112)\\t(180,300,\\fscx100\\fscy100)\\fad(0,220)",
+                          "").replace(f"\\pos({W // 2},{int(H * 0.25)})", f"\\pos({W // 2},{int(H * 0.30)})")
+        (work / "thumb.ass").write_text(ass, encoding="utf-8")
+        p = run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{at:.2f}", "-i", str(base),
+                 "-frames:v", "1", "-vf",
+                 f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},eq=saturation=1.25:contrast=1.08,"
+                 "ass=thumb.ass:fontsdir=sgs_thumb_fonts", "-q:v", "3", out.name], cwd=work, timeout=120)
+        if p.returncode == 0 and out.exists() and 5_000 < out.stat().st_size < 2_000_000:
+            return out
+        log.info("Thumbnail failed: %s", (p.stderr or "")[-300:])
+        return None
+    except (OSError, subprocess.SubprocessError) as e:
+        log.info("Thumbnail failed: %s", e)
+        return None
+    finally:
+        shutil.rmtree(fonts_dir, ignore_errors=True)
+        (work / "thumb.ass").unlink(missing_ok=True)
+
+
+# ------------------------------------------------------------------ style preview
+def preview(cfg: dict, ch: dict, out: Path, narration: Path | None = None, base: Path | None = None) -> dict:
+    """A ~5 second sample in the channel's style (for the "preview style" button)."""
+    ffmpeg = brand.find_ffmpeg(cfg)
+    if not ffmpeg:
+        return {"ok": False, "error": "ffmpeg not found"}
+    work = out.parent
+    work.mkdir(parents=True, exist_ok=True)
+    sample = languages.SAMPLES.get(ch.get("content_language", "en"), languages.SAMPLES["en"])
+    words = sample.split()
+    tmp = []
+    try:
+        if not base or not base.exists():
+            base = work / "preview_base.mp4"
+            tmp.append(base)
+            st = style.resolve(ch)
+            c1, c2 = st["outline"].lstrip("#"), st["accent"].lstrip("#")
+            p = run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                     f"gradients=s={W}x{H}:c0=0x{c1}:c1=0x{c2}:x0=0:y0=0:x1={W}:y1={H}:d=6:r={FPS}:speed=0.02",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", base.name], cwd=work)
+            if p.returncode != 0:
+                run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                     f"color=c=0x{c1}:s={W}x{H}:d=6:r={FPS}", "-c:v", "libx264", "-preset", "ultrafast",
+                     "-pix_fmt", "yuv420p", base.name], cwd=work)
+        nar_dur = duration(ffmpeg, narration) if narration and narration.exists() else 0.0
+        if nar_dur < 1:
+            narration = work / "preview_silence.wav"
+            tmp.append(narration)
+            run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                 "anullsrc=r=44100:cl=stereo", "-t", "5.5", narration.name], cwd=work)
+            nar_dur = 5.5
+        step = nar_dur / max(1, len(words))
+        srt, i, t = [], 1, 0.0
+        for k in range(0, len(words), 3):
+            part = words[k:k + 3]
+            a, b = f"00:00:{t:06.3f}".replace(".", ","), f"00:00:{t + step * len(part):06.3f}".replace(".", ",")
+            srt.append(f"{i}\n{a} --> {b}\n{' '.join(part)}\n")
+            i += 1
+            t += step * len(part)
+        key = max(words, key=len).strip(".,!?")
+        plan = {"preview": True, "hook_text": (ch.get("youtube_title") or ch.get("name") or "")[:30],
+                "emphasis": [{"word": key, "emoji": "🤯", "sfx": "pop"},
+                             {"word": words[-1].strip(".,!?"), "emoji": "🔥", "sfx": "ding"}]}
+        res = render(cfg, dict(ch, outro=False), base, narration, "\n".join(srt), plan, out,
+                     channel_title=ch.get("youtube_title") or ch.get("name", ""),
+                     music=media.music(cfg, ch, style.resolve(ch)["music"]))
+        return res
+    finally:
+        for f in tmp:
+            f.unlink(missing_ok=True)

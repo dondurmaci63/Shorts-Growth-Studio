@@ -69,7 +69,7 @@ def duration(ffmpeg: str, video: Path) -> float:
 
 
 def build_filter(dur: float, has_logo: bool, watermark: bool, outro: bool, has_font: bool,
-                 threads: int = 2) -> str:
+                 threads: int = 2, logo: str = "[1:v]") -> str:
     """ffmpeg filter graph. All files are referenced by short relative names (no Windows ':')."""
     start = max(0.0, dur - OUTRO_SECONDS)
     chains, last = [], "[0:v]"
@@ -81,7 +81,7 @@ def build_filter(dur: float, has_logo: bool, watermark: bool, outro: bool, has_f
         round_mask = "geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(lte(hypot(X-W/2,Y-H/2),W/2-1),255,0)'"
         splits = (1 if watermark else 0) + (1 if outro else 0)
         if splits:
-            chains.append(f"[1:v]scale=240:240,format=rgba,{round_mask},split={splits}"
+            chains.append(f"{logo}scale=240:240,format=rgba,{round_mask},split={splits}"
                           + ("[lw]" if watermark else "") + ("[lo]" if outro else ""))
         if watermark:
             chains.append("[lw]scale=110:110,colorchannelmixer=aa=0.8[lw2]")
@@ -103,6 +103,28 @@ def build_filter(dur: float, has_logo: bool, watermark: bool, outro: bool, has_f
     return ";\n".join(chains)
 
 
+def prepare(cfg: dict, ch: dict, work: Path, channel_title: str = "", thumbnail_url: str = "") -> dict:
+    """Copy the logo, font and text files the branding filter needs into `work`."""
+    outro = bool(ch.get("outro", True))
+    logo = logo_path(ch, thumbnail_url)
+    font = font_for(cfg, ch)
+    tmp: list[Path] = []
+    has_logo = bool(logo)
+    if has_logo:
+        shutil.copy2(logo, work / "brand_logo.jpg")
+        tmp.append(work / "brand_logo.jpg")
+    name = channel_title or ch.get("youtube_title") or ch.get("name", "")
+    has_font = bool(font) and outro
+    ext = font.suffix if font else ".ttf"
+    if has_font:
+        shutil.copy2(font, work / f"brand_font{ext}")
+        (work / "brand_name.txt").write_text(name[:40], encoding="utf-8")
+        sub = languages.SUBSCRIBE.get(ch.get("content_language", "en"), languages.SUBSCRIBE["en"])
+        (work / "brand_sub.txt").write_text(sub, encoding="utf-8")
+        tmp += [work / f"brand_font{ext}", work / "brand_name.txt", work / "brand_sub.txt"]
+    return {"has_logo": has_logo, "has_font": has_font, "ext": ext, "tmp": tmp}
+
+
 def apply(cfg: dict, ch: dict, video: Path, channel_title: str = "", thumbnail_url: str = "") -> bool:
     """Brand the video in place. Returns True if it was changed."""
     watermark, outro = bool(ch.get("watermark", True)), bool(ch.get("outro", True))
@@ -113,26 +135,14 @@ def apply(cfg: dict, ch: dict, video: Path, channel_title: str = "", thumbnail_u
         log.info("Branding skipped: ffmpeg not found")
         return False
     work = video.parent
-    logo = logo_path(ch, thumbnail_url)
-    font = font_for(cfg, ch)
     tmp_files = []
     try:
         dur = duration(ffmpeg, video)
         if dur < 4:
             return False
-        has_logo = bool(logo)
-        if has_logo:
-            shutil.copy2(logo, work / "brand_logo.jpg")
-            tmp_files.append(work / "brand_logo.jpg")
-        name = channel_title or ch.get("youtube_title") or ch.get("name", "")
-        has_font = bool(font) and outro
-        ext = font.suffix if font else ".ttf"
-        if has_font:
-            shutil.copy2(font, work / f"brand_font{ext}")
-            (work / "brand_name.txt").write_text(name[:40], encoding="utf-8")
-            sub = languages.SUBSCRIBE.get(ch.get("content_language", "en"), languages.SUBSCRIBE["en"])
-            (work / "brand_sub.txt").write_text(sub, encoding="utf-8")
-            tmp_files += [work / f"brand_font{ext}", work / "brand_name.txt", work / "brand_sub.txt"]
+        prep = prepare(cfg, ch, work, channel_title, thumbnail_url)
+        tmp_files += prep["tmp"]
+        has_logo, has_font, ext = prep["has_logo"], prep["has_font"], prep["ext"]
         out = work / (video.stem + ".brand.mp4")
         tmp_files.append(out)
         threads = str(max(1, min(16, int(cfg.get("moneyprinter", {}).get("threads", 2) or 2))))

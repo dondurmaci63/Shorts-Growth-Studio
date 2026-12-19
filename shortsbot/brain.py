@@ -15,7 +15,7 @@ import json
 import re
 import time
 
-from . import config, languages, safety
+from . import config, languages, safety, style
 from .db import DB
 from .i18n import LANGUAGE_NAMES_EN, num, t
 from .llm import LLM
@@ -38,10 +38,21 @@ PLAN_SCHEMA = {
         "comment_question": {"type": "string"},
         "series": {"type": "string"},
         "part": {"type": "integer"},
+        "hook_text": {"type": "string"},
+        "emphasis": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"word": {"type": "string"}, "emoji": {"type": "string"},
+                               "sfx": {"type": "string", "enum": ["pop", "ding", "whoosh", "boom", "rise", "click"]}},
+                "required": ["word", "emoji", "sfx"],
+                "additionalProperties": False,
+            },
+        },
     },
     "required": ["topic", "angle", "hook", "script", "search_terms", "title",
                  "description", "hashtags", "tags", "why", "backup_terms", "comment_question",
-                 "series", "part"],
+                 "series", "part", "hook_text", "emphasis"],
     "additionalProperties": False,
 }
 
@@ -510,6 +521,10 @@ def similar_from_trends(d: DB, topic: str, limit: int = 5) -> list[dict]:
 
 
 # ------------------------------------------------------------------ plan
+def _emphasis_count(ch: dict) -> str:
+    return {"minimal": "2-3", "low": "3-4", "balanced": "4-6", "high": "6-8"}[style.fx_level(ch)]
+
+
 def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = None) -> dict:
     lang_name = _content_lang_name(ch)
     lo, hi, secs = languages.LENGTHS.get(ch.get("video_length", "medium"), languages.LENGTHS["medium"])
@@ -570,8 +585,18 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         f"- script: spoken narration only, {lo}-{hi} words ({secs} seconds), written as the host."
         " The first sentence is the hook and must create curiosity in under 2 seconds. Speak in"
         " short phrases: put a comma or full stop every 2-5 words so on-screen captions stay short."
-        " Build to a payoff. Last line asks the viewer a question to answer in the comments."
-        " No emojis, hashtags, stage directions or headings.\n"
+        + (" Build to a payoff. The LAST sentence must flow straight back into the FIRST sentence, so"
+           " the video loops seamlessly when it restarts (e.g. end with '...and that is why' when the"
+           " script starts with the reason). Ask the comment question only in the description."
+           if ch.get("loop_end", True) else
+           " Build to a payoff. Last line asks the viewer a question to answer in the comments.")
+        + " No emojis, hashtags, stage directions or headings.\n"
+        f"- {style.tone_text(ch)}\n"
+        "- hook_text: the big on-screen text for the first 2 seconds, 2-5 words in the script"
+        " language, bold and curiosity-driven (not the same as the title or the first sentence).\n"
+        f"- emphasis: {_emphasis_count(ch)} key words that appear EXACTLY in the script (one word each),"
+        " in script order, each with one fitting emoji and a sound effect: pop (fun fact), ding"
+        " (answer/number), whoosh (change/fast), boom (shocking), rise (build-up), click (tech/UI).\n"
         "- search_terms: one per sentence, in the same order as the script (6-10 terms), in ENGLISH,"
         " 2-4 words each. Each must be something a camera can film that literally shows that"
         " sentence AND fits the niche (e.g. 'phone tapping card reader', not 'invisible"
@@ -596,6 +621,8 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
     plan["format"] = fmt
     plan.setdefault("backup_terms", [])
     plan.setdefault("comment_question", "")
+    plan["hook_text"] = re.sub(r"[#<>]", "", plan.get("hook_text") or "").strip()[:48]
+    plan["emphasis"] = [e for e in plan.get("emphasis") or [] if isinstance(e, dict) and e.get("word")][:10]
     plan["series"] = (plan.get("series") or "").strip() if series else ""
     plan["part"] = int(plan.get("part") or 0) if plan["series"] else 0
     plan["source"] = "owner" if manual else ("trend" if insights or latest_trends(d, 1) else "strategy")
@@ -607,10 +634,14 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
 def clean_plan(plan: dict) -> list[str]:
     """Profanity safety net on everything viewers see or hear. Returns what was removed."""
     found = sorted(set(safety.find(plan.get("script", "")) + safety.find(plan.get("title", ""))
-                       + safety.find(plan.get("description", "")) + safety.find(plan.get("hook", ""))))
+                       + safety.find(plan.get("description", "")) + safety.find(plan.get("hook", ""))
+                       + safety.find(plan.get("hook_text", ""))
+                       + safety.find(" ".join(e.get("word", "") for e in plan.get("emphasis") or []))))
     if found:
         plan["script"] = safety.remove(plan.get("script", ""))
         plan["hook"] = safety.remove(plan.get("hook", ""))
+        plan["hook_text"] = safety.remove(plan.get("hook_text", ""))
+        plan["emphasis"] = [e for e in plan.get("emphasis") or [] if safety.is_clean(e.get("word", ""))]
         plan["title"] = safety.mask(plan.get("title", ""))
         plan["description"] = safety.mask(plan.get("description", ""))
     return found

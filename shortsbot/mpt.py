@@ -167,7 +167,8 @@ class MoneyPrinter:
 
     def make_video(self, subject: str, script: str, terms: list[str], ch: dict, stock_source: str,
                    max_minutes: int = 30, on_progress: Callable[[int], None] | None = None,
-                   music: dict | None = None) -> dict:
+                   music: dict | None = None, plain: bool = False) -> dict:
+        """plain=True (1.3 editor): no captions and no music, the app's editor adds its own."""
         lng = languages.lang(ch.get("content_language", "en"))
         body = {
             "video_subject": subject,
@@ -198,6 +199,9 @@ class MoneyPrinter:
             "stroke_width": 2.0,
             "n_threads": max(1, min(16, int(self.cfg.get("threads", 2) or 2))),
         }
+        if plain:
+            body["subtitle_enabled"] = False
+            music = None
         if music:
             body.update(music)
         if not body.get("bgm_type"):
@@ -247,6 +251,38 @@ class MoneyPrinter:
                     self.download(f"tasks/{task_id}/{name}", dest)
                 return dest
         raise RuntimeError("Voice preview timed out")
+
+    def narration(self, ch: dict, script: str, dest_dir: Path, max_seconds: int = 300) -> tuple[Path, str]:
+        """The voice-over and its subtitle timings (same voice and speed as the video)."""
+        lng = languages.lang(ch.get("content_language", "en"))
+        body = {"video_script": script, "video_language": lng["mpt"], "voice_name": languages.channel_voice(ch),
+                "voice_rate": languages.channel_rate(ch), "voice_volume": 1.0, "bgm_type": "", "bgm_volume": 0.0,
+                "subtitle_enabled": True}
+        task_id = self._post("api/v1/subtitle", body)["task_id"]
+        deadline = time.time() + max_seconds
+        while time.time() < deadline:
+            time.sleep(2)
+            self.last_used = time.time()
+            task = self._get(f"api/v1/tasks/{task_id}")
+            if task.get("state") == -1:
+                raise RuntimeError(f"Voice-over failed: {task.get('error')}")
+            srt = task.get("subtitle_path")
+            if task.get("state") == 1 and srt:
+                dest_dir.mkdir(parents=True, exist_ok=True)
+                audio = dest_dir / "narration.mp3"
+                sub = dest_dir / "narration.srt"
+                self._fetch(task_id, srt, sub)
+                self._fetch(task_id, task.get("audio_file") or "audio.mp3", audio)
+                return audio, sub.read_text(encoding="utf-8", errors="replace")
+        raise RuntimeError("Voice-over timed out")
+
+    def _fetch(self, task_id: str, ref: str, dest: Path) -> Path:
+        """Copy a task file: directly when the engine runs on this PC, else over HTTP."""
+        if Path(ref).is_file():
+            shutil.copy2(ref, dest)
+            return dest
+        name = Path(str(ref).replace("\\", "/")).name
+        return self.download(f"tasks/{task_id}/{name}", dest)
 
     def download(self, url: str, dest: Path) -> Path:
         full = url if url.startswith("http") else urljoin(self.base, url.lstrip("/"))

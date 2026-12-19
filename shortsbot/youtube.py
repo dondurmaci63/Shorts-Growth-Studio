@@ -155,7 +155,14 @@ class YouTube:
             "views": int(s.get("viewCount", 0)),
             "videos": int(s.get("videoCount", 0)),
             "thumbnail": thumb,
+            "description": (c["snippet"].get("description") or "")[:600],
         }
+
+    def set_thumbnail(self, video_id: str, image: Path) -> None:
+        """Custom thumbnail (50 quota units). Needs a phone-verified channel."""
+        from googleapiclient.http import MediaFileUpload
+        self._yt().thumbnails().set(videoId=video_id,
+                                    media_body=MediaFileUpload(str(image), mimetype="image/jpeg")).execute()
 
     # --------------------------------------------------------------- community
     def post_comment(self, video_id: str, text: str) -> str:

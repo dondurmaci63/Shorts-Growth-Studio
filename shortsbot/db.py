@@ -85,7 +85,8 @@ class DB:
         # 1.1: format, check_notes · 1.2: series, part, score, first_comment, hashtags
         for col, kind in (("format", "TEXT"), ("check_notes", "TEXT"), ("series", "TEXT"),
                           ("part", "INTEGER"), ("score", "INTEGER"), ("first_comment", "TEXT"),
-                          ("hashtags", "TEXT"), ("publish_at", "TEXT")):
+                          ("hashtags", "TEXT"), ("publish_at", "TEXT"),
+                          ("thumb", "TEXT"), ("style", "TEXT"), ("qc", "TEXT")):  # 1.3
             if col not in cols:
                 self._conn.execute(f"ALTER TABLE videos ADD COLUMN {col} {kind}")
         ccols = {r[1] for r in self._conn.execute("PRAGMA table_info(comments)")}

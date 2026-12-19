@@ -19,9 +19,9 @@ from tkinter import filedialog, messagebox, ttk
 
 import customtkinter as ctk
 
-from . import __version__, brain, config, db, errors, languages, power, quota, updater
+from . import __version__, advisor, brain, config, db, edit, errors, languages, media, power, quota, style, updater
 from .engine import Engine, forget_connection, is_connected, youtube_for
-from .i18n import UI_LANGUAGES, num, pct, t
+from .i18n import LANGUAGE_NAMES_EN, UI_LANGUAGES, num, pct, t
 from .llm import LLM, PROVIDERS
 
 log = logging.getLogger("shortsbot")
@@ -553,7 +553,12 @@ class App(ctk.CTk):
         r += 1
         best_row = ctk.CTkFrame(sf, fg_color="transparent")
         best_row.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=(6, 0))
-        self._btn(best_row, "✨ " + self.tr("best_settings"), self._best_settings).pack(side="left")
+        self.best_btn = self._btn(best_row, "✨ " + self.tr("best_settings"), self._best_settings)
+        self.best_btn.pack(side="left")
+        advice = (db.for_channel(ch["id"]).kv_get("advice") or {}).get("changes") or []
+        if advice:
+            ctk.CTkLabel(best_row, text="🔔 " + self.tr("advice_new").format(n=len(advice)),
+                         text_color=self.accent).pack(side="left", padx=(8, 0))
         ctk.CTkLabel(best_row, text=self.tr("h_best_settings"), text_color=MUTED, wraplength=520,
                      justify="left").pack(side="left", padx=10)
         r += 1
@@ -562,6 +567,7 @@ class App(ctk.CTk):
         f = lambda *a, **k: self._form_field(sf, self.cf, *a, **k)  # noqa: E731
         f(r, "name", self.tr("f_channel_name"), ch["name"]); r += 1
         f(r, "niche", self.tr("f_niche"), ch["niche"], hint=self.tr("h_niche")); r += 1
+        f(r, "description", self.tr("f_description"), ch.get("description", ""), hint=self.tr("h_description")); r += 1
         f(r, "audience", self.tr("f_audience"), ch["audience"]); r += 1
         lang_names = [f"{v['name']} ({k})" for k, v in languages.CONTENT_LANGUAGES.items()]
         cur_lang = next(n for n in lang_names if n.endswith(f"({ch['content_language']})"))
@@ -593,6 +599,47 @@ class App(ctk.CTk):
         self.preview_btn.pack(side="left")
         r += 1
 
+        self._section(sf, r, "🎨 " + self.tr("sec_style")); r += 1
+        rec_pack, rec_fx = style.recommend(ch)
+        self.pack_map = {f"⭐ {self.tr('rec_auto')} ({self.tr('pack_' + rec_pack)})": "auto"}
+        self.pack_map.update({self.tr("pack_" + k): k for k in style.PACK_NAMES})
+        invp = {v: k for k, v in self.pack_map.items()}
+        f(r, "style_pack", self.tr("f_style_pack"), invp.get(ch.get("style_pack", "auto"), list(self.pack_map)[0]),
+          kind="option", options=list(self.pack_map), hint=self.tr("h_style_pack")); r += 1
+        self.fx_map = {f"⭐ {self.tr('rec_auto')} ({self.tr('fx_' + rec_fx)})": "recommended"}
+        self.fx_map.update({self.tr("fx_" + k): k for k in ("minimal", "low", "balanced", "high")})
+        invf = {v: k for k, v in self.fx_map.items()}
+        f(r, "fx_level", self.tr("f_fx_level"), invf.get(ch.get("fx_level", "recommended"), list(self.fx_map)[0]),
+          kind="option", options=list(self.fx_map), hint=self.tr("h_fx_level")); r += 1
+        f(r, "style_accent", self.tr("f_style_accent"), ch.get("style_accent", ""), hint=self.tr("h_style_accent")); r += 1
+        f(r, "editor", self.tr("f_editor"), ch.get("editor", True), kind="switch", hint=self.tr("h_editor")); r += 1
+        f(r, "hook_intro", self.tr("f_hook_intro"), ch.get("hook_intro", True), kind="switch",
+          hint=self.tr("h_hook_intro")); r += 1
+        f(r, "loop_end", self.tr("f_loop_end"), ch.get("loop_end", True), kind="switch", hint=self.tr("h_loop_end")); r += 1
+        f(r, "stickers", self.tr("f_stickers"), ch.get("stickers", True), kind="switch", hint=self.tr("h_stickers")); r += 1
+        self.sticker_map = {self.tr("src_" + k): k for k in media.STICKER_SOURCES}
+        invs = {v: k for k, v in self.sticker_map.items()}
+        f(r, "sticker_source", self.tr("f_sticker_source"), invs.get(ch.get("sticker_source", "emoji"),
+          list(self.sticker_map)[0]), kind="option", options=list(self.sticker_map),
+          hint=self.tr("h_sticker_source")); r += 1
+        f(r, "sfx", self.tr("f_sfx"), ch.get("sfx", True), kind="switch", hint=self.tr("h_sfx")); r += 1
+        self.sfx_map = {self.tr("src_" + k): k for k in media.SFX_SOURCES}
+        invx = {v: k for k, v in self.sfx_map.items()}
+        f(r, "sfx_source", self.tr("f_sfx_source"), invx.get(ch.get("sfx_source", "builtin"), list(self.sfx_map)[0]),
+          kind="option", options=list(self.sfx_map), hint=self.tr("h_sfx_source")); r += 1
+        self.genre_map = {self.tr("genre_" + k): k for k in style.MUSIC_GENRES}
+        invgn = {v: k for k, v in self.genre_map.items()}
+        f(r, "music_genre", self.tr("f_music_genre"), invgn.get(ch.get("music_genre", "auto"), list(self.genre_map)[0]),
+          kind="option", options=list(self.genre_map), hint=self.tr("h_music_genre")); r += 1
+        f(r, "thumbnail", self.tr("f_thumbnail"), ch.get("thumbnail", True), kind="switch",
+          hint=self.tr("h_thumbnail")); r += 1
+        f(r, "video_qc", self.tr("f_video_qc"), ch.get("video_qc", True), kind="switch", hint=self.tr("h_video_qc")); r += 1
+        srow = ctk.CTkFrame(sf, fg_color="transparent")
+        srow.grid(row=r, column=1, sticky="w", padx=8)
+        self.style_preview_btn = self._btn(srow, "🎬 " + self.tr("preview_style"), self._preview_style)
+        self.style_preview_btn.pack(side="left")
+        r += 1
+
         self._section(sf, r, self.tr("sec_video")); r += 1
         self.length_map = {self.tr("len_short"): "short", self.tr("len_medium"): "medium", self.tr("len_long"): "long"}
         inv = {v: k for k, v in self.length_map.items()}
@@ -614,12 +661,15 @@ class App(ctk.CTk):
           hint=self.tr("h_watermark")); r += 1
         f(r, "outro", self.tr("f_outro"), ch.get("outro", True), kind="switch", hint=self.tr("h_outro")); r += 1
         self.music_map = {self.tr("music_none"): "none", self.tr("music_own"): "own",
-                          self.tr("music_engine"): "engine"}
+                          self.tr("music_engine"): "engine", self.tr("music_openverse"): "openverse",
+                          self.tr("music_freesound"): "freesound"}
         inv5 = {v: k for k, v in self.music_map.items()}
         f(r, "music", self.tr("f_music"), inv5.get(ch.get("music", "none"), inv5["none"]), kind="option",
           options=list(self.music_map), hint=self.tr("h_music")); r += 1
         f(r, "bgm_volume", self.tr("f_music_volume"), ch["bgm_volume"], kind="option",
           options=["0", "0.1", "0.15", "0.2", "0.3"]); r += 1
+        f(r, "music_allow_attribution", self.tr("f_music_cc_by"), ch.get("music_allow_attribution", False),
+          kind="switch", hint=self.tr("h_music_cc_by")); r += 1
         f(r, "video_clip_duration", self.tr("f_clip_duration"), ch["video_clip_duration"], kind="option",
           options=["2", "3", "4", "5"], hint=self.tr("h_clip")); r += 1
         f(r, "delete_after_upload", self.tr("f_delete_after"), ch["delete_after_upload"], kind="switch"); r += 1
@@ -726,22 +776,135 @@ class App(ctk.CTk):
                 self.after(0, lambda: messagebox.showerror(self.tr("preview_voice"), err))
         threading.Thread(target=work, daemon=True, name="voice-preview").start()
 
+    # field -> label key for the Best settings window
+    ADVICE_LABELS = {
+        "timezone": "f_timezone", "upload_times": "f_upload_times", "schedule_publish": "f_schedule_publish",
+        "auto_times": "f_auto_times", "content_language": "f_content_lang", "video_length": "f_length",
+        "audience": "f_audience", "trend_queries": "f_trend_queries", "voice_gender": "f_voice_gender",
+        "voice_energy": "f_voice_energy", "voice_name": "f_voice", "host_personality": "f_host_personality",
+        "style_pack": "f_style_pack", "fx_level": "f_fx_level", "captions": "f_captions", "music": "f_music",
+        "music_genre": "f_music_genre", "sfx": "f_sfx", "sfx_source": "f_sfx_source", "editor": "f_editor",
+        "stickers": "f_stickers", "sticker_source": "f_sticker_source", "hook_intro": "f_hook_intro",
+        "loop_end": "f_loop_end", "match_visuals": "f_match_visuals", "thumbnail": "f_thumbnail",
+        "watermark": "f_watermark", "outro": "f_outro", "fact_check": "f_fact_check",
+        "quality_loop": "f_quality_loop", "research_similar": "f_research", "video_qc": "f_video_qc",
+        "profanity_filter": "f_profanity", "series": "f_series", "first_comment": "f_first_comment",
+    }
+
+    def _advice_value(self, key, value) -> str:
+        if isinstance(value, bool):
+            return "✓" if value else "✗"
+        if isinstance(value, list):
+            return ", ".join(str(x) for x in value)
+        if value in (None, ""):
+            return {"timezone": self.tr("tz_local"), "voice_name": self.tr("voice_auto")}.get(key, "—")
+        prefix = {"style_pack": "pack_", "fx_level": "fx_", "music_genre": "genre_", "sfx_source": "src_",
+                  "sticker_source": "src_", "music": "music_", "voice_gender": "gender_", "voice_energy": "energy_",
+                  "video_length": "len_", "captions": "captions_"}.get(key)
+        if prefix:
+            name = "rec_auto" if value in ("auto", "recommended") else prefix + str(value)
+            label = self.tr(name)
+            return label if label != name else str(value)
+        if key == "content_language":
+            return languages.lang(value)["name"]
+        return str(value)[:80]
+
     def _best_settings(self):
-        """Fill the form with recommended settings for the channel's target country."""
-        region = self.cf["region_code"].get()
-        if not messagebox.askyesno(self.tr("best_settings"), self.tr("confirm_best_settings").format(region=region)):
+        """Smart Best settings: suggestions by country, concept and data; pick groups, lock groups."""
+        self._save_channel(quiet=True)  # keep what the user typed
+        btn_text = "✨ " + self.tr("best_settings")
+        self.best_btn.configure(state="disabled", text="⏳ " + self.tr("best_thinking"))
+        ch = self.ch
+
+        def work():
+            items, err = [], None
+            try:
+                llm = LLM(self.cfg)
+                items = advisor.suggest(self.cfg, ch, db.for_channel(ch["id"]), llm if llm.ready() else None,
+                                        ai_reason_lang=LANGUAGE_NAMES_EN.get(self.L, "English"))
+            except Exception as e:
+                err = str(e)[:300]
+
+            def done():
+                self.best_btn.configure(state="normal", text=btn_text)
+                if err:
+                    messagebox.showerror(self.tr("best_settings"), err)
+                else:
+                    self._best_settings_window(ch, items)
+            self.after(0, done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _best_settings_window(self, ch, items):
+        diff = advisor.changes(ch, items)
+        if not diff:
+            messagebox.showinfo(self.tr("best_settings"), self.tr("best_already"))
             return
-        gender = self.gender_map.get(self.cf["voice_gender"].get(), "male")
-        preset = languages.best_settings(region, gender)
-        self._save_channel(quiet=True)  # keep what the user typed in the other fields
-        self.ch.update(preset)
-        config.save(self.cfg)
-        self._after_channel_change()
-        tz = preset["timezone"] or self.tr("tz_local")
-        local = ", ".join(config.to_local(x, preset["timezone"]) for x in preset["upload_times"])
-        messagebox.showinfo(self.tr("best_settings"), self.tr("best_settings_done").format(
-            region=region, tz=tz, times=", ".join(preset["upload_times"]), local=local,
-            lang=languages.lang(preset["content_language"])["name"]))
+        win = ctk.CTkToplevel(self)
+        win.title("✨ " + self.tr("best_settings"))
+        win.geometry("900x640")
+        win.transient(self)
+        ctk.CTkLabel(win, text=self.tr("best_intro"), wraplength=840, justify="left").pack(
+            anchor="w", padx=16, pady=(14, 6))
+        body = ctk.CTkScrollableFrame(win, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=10, pady=4)
+        locked = set(ch.get("locked") or [])
+        picks, locks = {}, {}
+        for g in advisor.GROUPS:
+            rows = [c for c in diff if c["group"] == g]
+            if not rows:
+                continue
+            box = ctk.CTkFrame(body)
+            box.pack(fill="x", padx=4, pady=6)
+            head = ctk.CTkFrame(box, fg_color="transparent")
+            head.pack(fill="x", padx=8, pady=(8, 2))
+            picks[g] = ctk.CTkCheckBox(head, text=self.tr("adv_g_" + g), font=ctk.CTkFont(size=14, weight="bold"),
+                                       fg_color=self.accent)
+            picks[g].pack(side="left")
+            locks[g] = ctk.CTkSwitch(head, text="🔒 " + self.tr("adv_lock"), progress_color=self.accent)
+            locks[g].pack(side="right")
+            if g in locked:
+                locks[g].select()
+            else:
+                picks[g].select()
+
+            def sync(g=g):
+                if locks[g].get():
+                    picks[g].deselect()
+            locks[g].configure(command=sync)
+            for c in rows:
+                label = self.tr(self.ADVICE_LABELS.get(c["key"], c["key"]))
+                params = dict(c.get("params") or {})
+                for k, pre in (("level", "fx_"), ("pack", "pack_"), ("genre", "genre_")):
+                    if k in params:
+                        params[k] = self.tr(pre + str(params[k]))
+                reason = self.tr(c["reason"]).format(**params)
+                line = (f"{label}:  {self._advice_value(c['key'], c.get('old'))}  →  "
+                        f"{self._advice_value(c['key'], c['value'])}")
+                ctk.CTkLabel(box, text=line, anchor="w", justify="left", wraplength=820).pack(
+                    anchor="w", padx=34, pady=(2, 0))
+                ctk.CTkLabel(box, text=reason, anchor="w", justify="left", wraplength=820, text_color=MUTED,
+                             font=ctk.CTkFont(size=11)).pack(anchor="w", padx=34, pady=(0, 4))
+        btns = ctk.CTkFrame(win, fg_color="transparent")
+        btns.pack(fill="x", padx=16, pady=12)
+
+        def apply():
+            ch["locked"] = sorted({g for g in advisor.GROUPS if g in locks and locks[g].get()}
+                                  | (locked - set(locks)))
+            chosen = {g for g, cb in picks.items() if cb.get()}
+            changed = advisor.apply(ch, items, chosen)
+            db.for_channel(ch["id"]).kv_set("advice", {"at": time.time(), "changes": []})
+            config.save(self.cfg)
+            win.destroy()
+            self._after_channel_change()
+            tz = ch.get("timezone") or ""
+            local = ", ".join(config.to_local(x, tz) for x in ch["upload_times"]) if tz else ""
+            msg = self.tr("best_applied").format(n=len(changed))
+            if tz:
+                msg += "\n" + self.tr("local_equiv").format(times=local)
+            messagebox.showinfo(self.tr("best_settings"), msg)
+        self._btn(btns, self.tr("best_apply"), apply, primary=True, height=38).pack(side="left")
+        ctk.CTkButton(btns, text=self.tr("cancel"), fg_color="#444", height=38, command=win.destroy).pack(
+            side="left", padx=8)
 
     def _save_channel(self, quiet=False):
         ch, f = self.ch, self.cf
@@ -792,6 +955,7 @@ class App(ctk.CTk):
             "category_id": self.cat_map[f["category_id"].get()],
             "made_for_kids": bool(f["made_for_kids"].get()),
             "contains_synthetic_media": bool(f["contains_synthetic_media"].get()),
+            **self._form_style_settings(),
         })
         config.save(self.cfg)
         self._refresh_channel_menu()
@@ -800,6 +964,64 @@ class App(ctk.CTk):
             if ch.get("timezone"):  # show the new local-time equivalents
                 self._render_channel_form()
             messagebox.showinfo(self.tr("saved"), self.tr("channel_saved"))
+
+    def _form_style_settings(self) -> dict:
+        f = self.cf
+        accent = f["style_accent"].get().strip()
+        if accent and not accent.startswith("#"):
+            accent = "#" + accent
+        return {
+            "description": f["description"].get().strip()[:600],
+            "style_pack": self.pack_map.get(f["style_pack"].get(), "auto"),
+            "fx_level": self.fx_map.get(f["fx_level"].get(), "recommended"),
+            "style_accent": accent if len(accent) == 7 else "",
+            "editor": bool(f["editor"].get()),
+            "hook_intro": bool(f["hook_intro"].get()),
+            "loop_end": bool(f["loop_end"].get()),
+            "stickers": bool(f["stickers"].get()),
+            "sticker_source": self.sticker_map.get(f["sticker_source"].get(), "emoji"),
+            "sfx": bool(f["sfx"].get()),
+            "sfx_source": self.sfx_map.get(f["sfx_source"].get(), "builtin"),
+            "music_genre": self.genre_map.get(f["music_genre"].get(), "auto"),
+            "music_allow_attribution": bool(f["music_allow_attribution"].get()),
+            "thumbnail": bool(f["thumbnail"].get()),
+            "video_qc": bool(f["video_qc"].get()),
+        }
+
+    def _preview_style(self):
+        """A 5-second sample in the style on the form (not saved yet), with the channel's voice if possible."""
+        trial = dict(self.ch, **self._form_voice_settings(), **self._form_style_settings())
+        trial["music"] = self.music_map[self.cf["music"].get()]
+        self.style_preview_btn.configure(state="disabled", text="⏳ " + self.tr("preview_making"))
+
+        def work():
+            err = None
+            out = config.USER_DIR / "style_preview" / "style_preview.mp4"
+            try:
+                narration = None
+                try:
+                    self.engine.mpt.ensure_up()
+                    narration = self.engine.mpt.preview_voice(
+                        trial, languages.SAMPLES.get(trial["content_language"], languages.SAMPLES["en"]),
+                        out.parent / "voice.mp3")
+                except Exception as e:  # the preview still works without the engine (silent)
+                    log.info("Style preview without voice: %s", e)
+                res = edit.preview(self.cfg, trial, out, narration=narration)
+                if not res.get("ok"):
+                    raise RuntimeError(res.get("error") or "preview failed")
+                if sys.platform == "win32":
+                    os.startfile(str(out))
+                else:
+                    webbrowser.open(out.as_uri())
+            except Exception as e:
+                err = str(e)[:300]
+
+            def done():
+                self.style_preview_btn.configure(state="normal", text="🎬 " + self.tr("preview_style"))
+                if err:
+                    messagebox.showerror(self.tr("preview_style"), err)
+            self.after(0, done)
+        threading.Thread(target=work, daemon=True).start()
 
     def _add_channel(self):
         dialog = ctk.CTkInputDialog(text=self.tr("new_channel_name"), title=self.tr("add_channel"))
@@ -955,6 +1177,17 @@ class App(ctk.CTk):
                       command=lambda: webbrowser.open("https://studio.youtube.com/channel/UC/music")).pack(
             side="left", padx=6)
         r += 1
+        self._section(sf, r, "🔊 " + self.tr("sec_media")); r += 1
+        m = c.get("media", {})
+        f(r, "media.freesound_api_key", "Freesound API key", m.get("freesound_api_key", ""), secret=True,
+          hint=self.tr("h_freesound")); r += 1
+        for key, label, hint in (("sfx_folder", "f_sfx_folder", "h_sfx_folder"),
+                                 ("gif_folder", "f_gif_folder", "h_gif_folder")):
+            f(r, f"media.{key}", self.tr(label), m.get(key, ""), hint=self.tr(hint)); r += 1
+            ctk.CTkButton(sf, text="📁 " + self.tr("pick_folder"), width=150, fg_color="#444",
+                          command=lambda k=key: self._pick_folder_into(f"media.{k}")).grid(
+                row=r, column=1, sticky="w", padx=8)
+            r += 1
 
         self._section(sf, r, "🔐 " + self.tr("sec_google")); r += 1
         ctk.CTkButton(sf, text=self.tr("pick_client_secret"), fg_color="#444",
@@ -1013,6 +1246,8 @@ class App(ctk.CTk):
           hint=self.tr("h_github_token")); r += 1
         f(r, "update.auto_report", self.tr("f_auto_report"), c["update"].get("auto_report", True), kind="switch",
           hint=self.tr("h_auto_report")); r += 1
+        f(r, "update.send_reports", self.tr("f_send_reports"), c["update"].get("send_reports", True), kind="switch",
+          hint=self.tr("h_send_reports")); r += 1
 
         btns = ctk.CTkFrame(sf, fg_color="transparent")
         btns.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=16)
@@ -1108,6 +1343,10 @@ class App(ctk.CTk):
         c["schedule"]["stats_refresh_hours"] = int(s["schedule.stats_refresh_hours"].get())
         c["update"]["check_on_start"] = bool(s["update.check_on_start"].get())
         c["update"]["auto_report"] = bool(s["update.auto_report"].get())
+        c["update"]["send_reports"] = bool(s["update.send_reports"].get())
+        c.setdefault("media", {})
+        for k in ("freesound_api_key", "sfx_folder", "gif_folder"):
+            c["media"][k] = s[f"media.{k}"].get().strip()
         c["update"]["github_token"] = s["update.github_token"].get().strip()
         # Use the stock source that has a key if the chosen one has none.
         if not c["stock"].get(f"{c['stock']['source']}_api_key"):
@@ -1127,6 +1366,13 @@ class App(ctk.CTk):
             return
         if not quiet:
             messagebox.showinfo(self.tr("saved"), self.tr("settings_saved"))
+
+    def _pick_folder_into(self, key: str):
+        folder = filedialog.askdirectory()
+        if folder:
+            w = self.sf[key]
+            w.delete(0, "end")
+            w.insert(0, folder)
 
     def _pick_music_folder(self):
         folder = filedialog.askdirectory(title=self.tr("f_music_folder"))
