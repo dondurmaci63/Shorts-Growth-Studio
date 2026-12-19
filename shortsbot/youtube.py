@@ -121,13 +121,70 @@ class YouTube:
             raise YouTubeError("This Google account has no YouTube channel.")
         c = items[0]
         s = c.get("statistics", {})
+        thumbs = c["snippet"].get("thumbnails", {})
+        thumb = (thumbs.get("high") or thumbs.get("medium") or thumbs.get("default") or {}).get("url", "")
         return {
             "id": c["id"],
             "title": c["snippet"]["title"],
             "subscribers": int(s.get("subscriberCount", 0)),
             "views": int(s.get("viewCount", 0)),
             "videos": int(s.get("videoCount", 0)),
+            "thumbnail": thumb,
         }
+
+    # --------------------------------------------------------------- community
+    def post_comment(self, video_id: str, text: str) -> str:
+        """Write a top-level comment as the channel (50 quota units). YouTube's API can't pin it."""
+        res = self._yt().commentThreads().insert(part="snippet", body={"snippet": {
+            "videoId": video_id, "topLevelComment": {"snippet": {"textOriginal": text[:9000]}}}}).execute()
+        return res.get("id", "")
+
+    def reply_comment(self, parent_id: str, text: str) -> str:
+        """Reply to a viewer's comment as the channel (50 quota units)."""
+        res = self._yt().comments().insert(part="snippet", body={"snippet": {
+            "parentId": parent_id, "textOriginal": text[:9000]}}).execute()
+        return res.get("id", "")
+
+    def shorts_views(self, days: int = 90) -> dict:
+        """Views of the channel's Shorts (and of everything) over the last N days, for the YPP gauge."""
+        start = (dt.date.today() - dt.timedelta(days=days)).isoformat()
+        end = dt.date.today().isoformat()
+        yta = self._yta()
+        total = yta.reports().query(ids="channel==MINE", startDate=start, endDate=end,
+                                    metrics="views").execute()
+        all_views = int(((total.get("rows") or [[0]])[0] or [0])[0])
+        shorts = None
+        try:
+            res = yta.reports().query(ids="channel==MINE", startDate=start, endDate=end,
+                                      metrics="views", dimensions="creatorContentType").execute()
+            for row in res.get("rows") or []:
+                if str(row[0]).upper() == "SHORTS":
+                    shorts = int(row[1])
+        except Exception as e:  # older accounts/regions may not support the dimension
+            log.info("Shorts-only views not available: %s", e)
+        return {"all": all_views, "shorts": all_views if shorts is None else shorts}
+
+    def search_similar(self, query: str, region: str, language: str, category_id: str = "",
+                       days: int = 30, limit: int = 10) -> list[dict]:
+        """Successful recent Shorts about a topic (101 quota units)."""
+        cat = {"videoCategoryId": str(category_id)} if category_id else {}
+        since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        yt = self._yt()
+        res = yt.search().list(part="id", q=query + " #shorts", type="video", videoDuration="short",
+                               order="viewCount", publishedAfter=since, regionCode=region,
+                               relevanceLanguage=language, maxResults=limit, **cat).execute()
+        ids = [i["id"]["videoId"] for i in res.get("items", []) if i.get("id", {}).get("videoId")]
+        if not ids:
+            return []
+        res = yt.videos().list(part="snippet,statistics", id=",".join(ids)).execute()
+        out = []
+        for item in res.get("items", []):
+            sn, st = item["snippet"], item.get("statistics", {})
+            out.append({"title": sn.get("title", ""), "views": int(st.get("viewCount", 0)),
+                        "likes": int(st.get("likeCount", 0)),
+                        "tags": ",".join((sn.get("tags") or [])[:12])})
+        out.sort(key=lambda r: r["views"], reverse=True)
+        return out
 
 
     # ------------------------------------------------------------------ upload
@@ -151,6 +208,10 @@ class YouTube:
                 "containsSyntheticMedia": bool(ycfg.get("contains_synthetic_media", True)),
             },
         }
+        if ycfg.get("publish_at") and ycfg.get("privacy_status", "public") == "public":
+            # Uploaded as private now, YouTube makes it public at the planned time (PC can be off).
+            body["status"]["privacyStatus"] = "private"
+            body["status"]["publishAt"] = ycfg["publish_at"]
         media = MediaFileUpload(str(video_path), mimetype="video/mp4",
                                 chunksize=8 * 1024 * 1024, resumable=True)
         request = self._yt().videos().insert(part="snippet,status", body=body, media_body=media)

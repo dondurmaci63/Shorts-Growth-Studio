@@ -19,7 +19,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import customtkinter as ctk
 
-from . import __version__, config, db, errors, languages, power, quota, updater
+from . import __version__, brain, config, db, errors, languages, power, quota, updater
 from .engine import Engine, forget_connection, is_connected, youtube_for
 from .i18n import UI_LANGUAGES, num, pct, t
 from .llm import LLM, PROVIDERS
@@ -305,6 +305,21 @@ class App(ctk.CTk):
             lbl = ctk.CTkLabel(hrow, text="●", font=ctk.CTkFont(size=12, weight="bold"))
             lbl.grid(row=0, column=i, padx=10, pady=6)
             self.health[key] = lbl
+        yrow = ctk.CTkFrame(tab, fg_color=CARD, corner_radius=12)
+        yrow.grid(row=5, column=0, columnspan=3, sticky="ew", padx=4, pady=(4, 0))
+        yrow.grid_columnconfigure((1, 3), weight=1)
+        self.ypp = {}
+        ctk.CTkLabel(yrow, text="💵 " + self.tr("ypp_title"), font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=self.accent).grid(row=0, column=0, rowspan=2, padx=(12, 8), pady=6)
+        for col, key in ((1, "subs"), (3, "views")):
+            lbl = ctk.CTkLabel(yrow, text="–", font=ctk.CTkFont(size=12), anchor="w")
+            lbl.grid(row=0, column=col, sticky="ew", padx=8, pady=(6, 0))
+            bar = ctk.CTkProgressBar(yrow, height=8, progress_color=self.accent)
+            bar.set(0)
+            bar.grid(row=1, column=col, sticky="ew", padx=8, pady=(0, 6))
+            self.ypp[key] = (lbl, bar)
+        self.best_hours_lbl = ctk.CTkLabel(yrow, text="", font=ctk.CTkFont(size=12), text_color=MUTED)
+        self.best_hours_lbl.grid(row=0, column=4, rowspan=2, padx=12)
 
         chart = self._card(tab, self.tr("chart_title"), row=2, column=0, columnspan=2, sticky="nsew",
                            padx=4, pady=4)
@@ -495,8 +510,8 @@ class App(ctk.CTk):
             w.insert(0, str(value))
         w.grid(row=r, column=1, sticky="ew", padx=8, pady=4)
         if hint:
-            ctk.CTkLabel(parent, text=hint, text_color=MUTED, anchor="w", wraplength=330, justify="left").grid(
-                row=r, column=2, sticky="w", padx=8)
+            ctk.CTkLabel(parent, text=hint, text_color=MUTED, anchor="w", wraplength=380, justify="left",
+                         font=ctk.CTkFont(size=11)).grid(row=r, column=2, sticky="w", padx=8, pady=5)
         store[key] = w
         return w
 
@@ -536,6 +551,12 @@ class App(ctk.CTk):
         self.yt_state = ctk.CTkLabel(yt_row, text="", anchor="w")
         self.yt_state.pack(side="left", padx=8)
         r += 1
+        best_row = ctk.CTkFrame(sf, fg_color="transparent")
+        best_row.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=(6, 0))
+        self._btn(best_row, "✨ " + self.tr("best_settings"), self._best_settings).pack(side="left")
+        ctk.CTkLabel(best_row, text=self.tr("h_best_settings"), text_color=MUTED, wraplength=520,
+                     justify="left").pack(side="left", padx=10)
+        r += 1
 
         self._section(sf, r, self.tr("sec_content")); r += 1
         f = lambda *a, **k: self._form_field(sf, self.cf, *a, **k)  # noqa: E731
@@ -549,11 +570,30 @@ class App(ctk.CTk):
         f(r, "region_code", self.tr("f_region"), ch["region_code"], kind="option", options=languages.REGIONS); r += 1
         f(r, "trend_queries", self.tr("f_trend_queries"), ", ".join(ch["trend_queries"]), hint=self.tr("h_comma")); r += 1
 
+        self._section(sf, r, "🎙 " + self.tr("sec_host")); r += 1
+        f(r, "host_name", self.tr("f_host_name"), ch.get("host_name", ""), hint=self.tr("h_host_name")); r += 1
+        f(r, "host_personality", self.tr("f_host_personality"), ch.get("host_personality", ""),
+          hint=self.tr("h_host_personality")); r += 1
+        f(r, "host_signoff", self.tr("f_host_signoff"), ch.get("host_signoff", ""), hint=self.tr("h_host_signoff")); r += 1
+        self.gender_map = {self.tr("gender_male"): "male", self.tr("gender_female"): "female"}
+        invg = {v: k for k, v in self.gender_map.items()}
+        f(r, "voice_gender", self.tr("f_voice_gender"), invg.get(ch.get("voice_gender"), invg["male"]),
+          kind="option", options=list(self.gender_map), command=lambda _v: self._refresh_voice_options()); r += 1
+        self.energy_map = {self.tr("energy_calm"): "calm", self.tr("energy_balanced"): "balanced",
+                           self.tr("energy_lively"): "lively"}
+        inve = {v: k for k, v in self.energy_map.items()}
+        f(r, "voice_energy", self.tr("f_voice_energy"), inve.get(ch.get("voice_energy"), inve["lively"]),
+          kind="option", options=list(self.energy_map), hint=self.tr("h_voice_energy")); r += 1
+        f(r, "voice_name", self.tr("f_voice"), ch.get("voice_name") or self.tr("voice_auto"), kind="option",
+          options=[self.tr("voice_auto")], hint=self.tr("h_voice")); r += 1
+        self._refresh_voice_options(keep=ch.get("voice_name") or self.tr("voice_auto"))
+        prow = ctk.CTkFrame(sf, fg_color="transparent")
+        prow.grid(row=r, column=1, sticky="w", padx=8)
+        self.preview_btn = self._btn(prow, "🔊 " + self.tr("preview_voice"), self._preview_voice)
+        self.preview_btn.pack(side="left")
+        r += 1
+
         self._section(sf, r, self.tr("sec_video")); r += 1
-        voices = languages.lang(ch["content_language"])["voices"]
-        f(r, "voice_name", self.tr("f_voice"), ch["voice_name"] or voices[0], kind="option", options=voices); r += 1
-        f(r, "voice_rate", self.tr("f_voice_rate"), ch["voice_rate"], kind="option",
-          options=["0.9", "1.0", "1.1", "1.2", "1.3"]); r += 1
         self.length_map = {self.tr("len_short"): "short", self.tr("len_medium"): "medium", self.tr("len_long"): "long"}
         inv = {v: k for k, v in self.length_map.items()}
         f(r, "video_length", self.tr("f_length"), inv.get(ch["video_length"], inv["medium"]), kind="option",
@@ -562,8 +602,17 @@ class App(ctk.CTk):
         inv2 = {v: k for k, v in self.subpos_map.items()}
         f(r, "subtitle_position", self.tr("f_subtitle_pos"), inv2.get(ch["subtitle_position"], inv2["center"]),
           kind="option", options=list(self.subpos_map)); r += 1
+        self.captions_map = {self.tr("captions_short"): "short", self.tr("captions_word"): "word"}
+        invc = {v: k for k, v in self.captions_map.items()}
+        f(r, "captions", self.tr("f_captions"), invc.get(ch.get("captions"), invc["short"]), kind="option",
+          options=list(self.captions_map), hint=self.tr("h_captions")); r += 1
         f(r, "font_size", self.tr("f_font_size"), ch["font_size"], kind="option",
-          options=["55", "65", "75", "85", "95"]); r += 1
+          options=["55", "60", "66", "70", "75", "85"]); r += 1
+        f(r, "match_visuals", self.tr("f_match_visuals"), ch.get("match_visuals", True), kind="switch",
+          hint=self.tr("h_match_visuals")); r += 1
+        f(r, "watermark", self.tr("f_watermark"), ch.get("watermark", True), kind="switch",
+          hint=self.tr("h_watermark")); r += 1
+        f(r, "outro", self.tr("f_outro"), ch.get("outro", True), kind="switch", hint=self.tr("h_outro")); r += 1
         self.music_map = {self.tr("music_none"): "none", self.tr("music_own"): "own",
                           self.tr("music_engine"): "engine"}
         inv5 = {v: k for k, v in self.music_map.items()}
@@ -577,7 +626,20 @@ class App(ctk.CTk):
 
         self._section(sf, r, self.tr("sec_publish")); r += 1
         f(r, "autopilot", self.tr("autopilot"), ch["autopilot"], kind="switch"); r += 1
-        f(r, "upload_times", self.tr("f_upload_times"), ", ".join(ch["upload_times"]), hint=self.tr("h_times")); r += 1
+        self.tz_map = {self.tr("tz_local"): ""}
+        self.tz_map.update({z: z for z in config.TIMEZONES if z})
+        invt = {v: k for k, v in self.tz_map.items()}
+        f(r, "timezone", self.tr("f_timezone"), invt.get(ch.get("timezone", ""), self.tr("tz_local")), kind="option",
+          options=list(self.tz_map), hint=self.tr("h_timezone")); r += 1
+        times_hint = self.tr("h_times")
+        if ch.get("timezone"):
+            times_hint += "\n" + self.tr("local_equiv").format(
+                times=", ".join(config.to_local(x, ch["timezone"]) for x in ch["upload_times"]))
+        f(r, "upload_times", self.tr("f_upload_times"), ", ".join(ch["upload_times"]), hint=times_hint); r += 1
+        f(r, "auto_times", self.tr("f_auto_times"), ch.get("auto_times", False), kind="switch",
+          hint=self.tr("h_auto_times")); r += 1
+        f(r, "schedule_publish", self.tr("f_schedule_publish"), ch.get("schedule_publish", True), kind="switch",
+          hint=self.tr("h_schedule_publish")); r += 1
         f(r, "daily_report_time", self.tr("f_report_time"), ch["daily_report_time"]); r += 1
         self.privacy_map = {self.tr("pv_public"): "public", self.tr("pv_unlisted"): "unlisted",
                             self.tr("pv_private"): "private"}
@@ -596,15 +658,90 @@ class App(ctk.CTk):
           hint=self.tr("h_fact_check")); r += 1
         f(r, "review_before_publish", self.tr("f_review"), ch.get("review_before_publish", False), kind="switch",
           hint=self.tr("h_review")); r += 1
+        f(r, "quality_loop", self.tr("f_quality_loop"), ch.get("quality_loop", True), kind="switch",
+          hint=self.tr("h_quality_loop")); r += 1
+        f(r, "research_similar", self.tr("f_research"), ch.get("research_similar", True), kind="switch",
+          hint=self.tr("h_research")); r += 1
+        f(r, "series", self.tr("f_series"), ch.get("series", True), kind="switch", hint=self.tr("h_series")); r += 1
+        f(r, "profanity_filter", self.tr("f_profanity"), ch.get("profanity_filter", True), kind="switch",
+          hint=self.tr("h_profanity")); r += 1
+        self._section(sf, r, "💬 " + self.tr("sec_community")); r += 1
+        f(r, "first_comment", self.tr("f_first_comment"), ch.get("first_comment", True), kind="switch",
+          hint=self.tr("h_first_comment")); r += 1
+        f(r, "auto_reply", self.tr("f_auto_reply"), ch.get("auto_reply", False), kind="switch",
+          hint=self.tr("h_auto_reply")); r += 1
+        f(r, "auto_reply_per_day", self.tr("f_reply_limit"), ch.get("auto_reply_per_day", 10), kind="option",
+          options=["5", "10", "20", "40"], hint=self.tr("h_reply_limit")); r += 1
         self._btn(sf, self.tr("save_channel"), self._save_channel, primary=True, height=40).grid(
             row=r, column=0, sticky="w", padx=8, pady=16)
 
     def _content_lang_changed(self, value):
         code = value.rsplit("(", 1)[1].rstrip(")")
-        voices = languages.lang(code)["voices"]
-        self.cf["voice_name"].configure(values=voices)
-        self.cf["voice_name"].set(voices[0])
+        self._refresh_voice_options()
         self.cf["region_code"].set(languages.lang(code)["region"])
+
+    def _form_lang(self) -> str:
+        return self.cf["content_language"].get().rsplit("(", 1)[1].rstrip(")")
+
+    def _refresh_voice_options(self, keep: str | None = None):
+        """Voices of the chosen language and gender; 'automatic' picks the best one for them."""
+        if "voice_name" not in self.cf:
+            return
+        gender = self.gender_map.get(self.cf["voice_gender"].get(), "male")
+        voices = [self.tr("voice_auto")] + languages.voices_for(self._form_lang(), gender)
+        cur = keep or self.cf["voice_name"].get()
+        self.cf["voice_name"].configure(values=voices)
+        self.cf["voice_name"].set(cur if cur in voices else voices[0])
+
+    def _form_voice_settings(self) -> dict:
+        f = self.cf
+        voice = f["voice_name"].get()
+        return {"content_language": self._form_lang(),
+                "voice_name": "" if voice == self.tr("voice_auto") else voice,
+                "voice_gender": self.gender_map.get(f["voice_gender"].get(), "male"),
+                "voice_energy": self.energy_map.get(f["voice_energy"].get(), "lively")}
+
+    def _preview_voice(self):
+        """Speak a sample line with the voice settings on the form (not saved yet)."""
+        trial = dict(self.ch, **self._form_voice_settings())
+        text = languages.SAMPLES.get(trial["content_language"], languages.SAMPLES["en"])
+        if trial.get("host_signoff") or self.cf["host_signoff"].get().strip():
+            text += " " + self.cf["host_signoff"].get().strip()
+        self.preview_btn.configure(state="disabled", text="⏳ " + self.tr("preview_making"))
+
+        def work():
+            err = None
+            try:
+                self.engine.mpt.ensure_up()
+                dest = config.USER_DIR / "voice_preview.mp3"
+                self.engine.mpt.preview_voice(trial, text, dest)
+                if sys.platform == "win32":
+                    os.startfile(str(dest))
+                else:
+                    subprocess.Popen(["xdg-open", str(dest)])
+            except Exception as e:
+                err = str(e)
+            self.after(0, lambda: self.preview_btn.configure(state="normal", text="🔊 " + self.tr("preview_voice")))
+            if err:
+                self.after(0, lambda: messagebox.showerror(self.tr("preview_voice"), err))
+        threading.Thread(target=work, daemon=True, name="voice-preview").start()
+
+    def _best_settings(self):
+        """Fill the form with recommended settings for the channel's target country."""
+        region = self.cf["region_code"].get()
+        if not messagebox.askyesno(self.tr("best_settings"), self.tr("confirm_best_settings").format(region=region)):
+            return
+        gender = self.gender_map.get(self.cf["voice_gender"].get(), "male")
+        preset = languages.best_settings(region, gender)
+        self._save_channel(quiet=True)  # keep what the user typed in the other fields
+        self.ch.update(preset)
+        config.save(self.cfg)
+        self._after_channel_change()
+        tz = preset["timezone"] or self.tr("tz_local")
+        local = ", ".join(config.to_local(x, preset["timezone"]) for x in preset["upload_times"])
+        messagebox.showinfo(self.tr("best_settings"), self.tr("best_settings_done").format(
+            region=region, tz=tz, times=", ".join(preset["upload_times"]), local=local,
+            lang=languages.lang(preset["content_language"])["name"]))
 
     def _save_channel(self, quiet=False):
         ch, f = self.ch, self.cf
@@ -619,11 +756,26 @@ class App(ctk.CTk):
             "name": f["name"].get().strip() or ch["name"],
             "niche": f["niche"].get().strip(),
             "audience": f["audience"].get().strip(),
-            "content_language": f["content_language"].get().rsplit("(", 1)[1].rstrip(")"),
             "region_code": f["region_code"].get(),
             "trend_queries": [x.strip() for x in f["trend_queries"].get().split(",") if x.strip()],
-            "voice_name": f["voice_name"].get(),
-            "voice_rate": float(f["voice_rate"].get()),
+            **self._form_voice_settings(),
+            "host_name": f["host_name"].get().strip(),
+            "host_personality": f["host_personality"].get().strip(),
+            "host_signoff": f["host_signoff"].get().strip(),
+            "captions": self.captions_map[f["captions"].get()],
+            "match_visuals": bool(f["match_visuals"].get()),
+            "watermark": bool(f["watermark"].get()),
+            "outro": bool(f["outro"].get()),
+            "timezone": self.tz_map.get(f["timezone"].get(), ""),
+            "auto_times": bool(f["auto_times"].get()),
+            "schedule_publish": bool(f["schedule_publish"].get()),
+            "quality_loop": bool(f["quality_loop"].get()),
+            "research_similar": bool(f["research_similar"].get()),
+            "series": bool(f["series"].get()),
+            "profanity_filter": bool(f["profanity_filter"].get()),
+            "first_comment": bool(f["first_comment"].get()),
+            "auto_reply": bool(f["auto_reply"].get()),
+            "auto_reply_per_day": int(f["auto_reply_per_day"].get()),
             "video_length": self.length_map[f["video_length"].get()],
             "subtitle_position": self.subpos_map[f["subtitle_position"].get()],
             "font_size": int(f["font_size"].get()),
@@ -645,6 +797,8 @@ class App(ctk.CTk):
         self._refresh_channel_menu()
         self._mark_dirty()
         if not quiet:
+            if ch.get("timezone"):  # show the new local-time equivalents
+                self._render_channel_form()
             messagebox.showinfo(self.tr("saved"), self.tr("channel_saved"))
 
     def _add_channel(self):
@@ -1388,6 +1542,29 @@ class App(ctk.CTk):
             "GROUP BY youtube_id) m ON m.youtube_id=s.youtube_id AND m.t=s.taken_at")
         return {r["youtube_id"]: r for r in rows}
 
+    def _refresh_ypp(self):
+        d, L = db.for_channel(self.ch["id"]), self.L
+        y = brain.ypp_progress(d)
+        if y:
+            self.ypp["subs"][0].configure(text=f"👥 {num(y.get('subs'), L)} / {num(1000, L)}  ·  "
+                                              + self.tr("ypp_lite").format(n=num(500, L)))
+            self.ypp["subs"][1].set(min(1.0, (y.get("subs") or 0) / 1000))
+            self.ypp["views"][0].configure(text=f"▶ {num(y.get('shorts_views'), L, short=True)} / "
+                                                f"{num(10_000_000, L, short=True)} {self.tr('ypp_views90')}")
+            self.ypp["views"][1].set(min(1.0, (y.get("shorts_views") or 0) / 10_000_000))
+        else:
+            self.ypp["subs"][0].configure(text=self.tr("ypp_waiting"))
+        tz = self.ch.get("timezone")
+        hours = brain.best_hours(d, tz=tz)
+
+        def fmt(h):
+            t = f"{h['hour']:02d}:00"
+            loc = config.to_local(t, tz) if tz else t
+            return t if loc == t else f"{t} ({loc})"
+        self.best_hours_lbl.configure(
+            text="⏰ " + self.tr("best_hours") + ": " + ", ".join(fmt(h) for h in hours[:3])
+            if hours else "")
+
     def _refresh_kpis(self):
         L, d = self.L, self.d
         info = d.kv_get("channel") or {}
@@ -1401,12 +1578,13 @@ class App(ctk.CTk):
         n = d.one("SELECT COUNT(*) AS n FROM videos WHERE status='uploaded' AND uploaded_at>=?", (start,))["n"]
         self.kpi["today"].configure(text=f"{n} / {len(self.ch['upload_times'])}")
         self.kpi["next"].configure(text=self._next_slot())
+        self._refresh_ypp()
 
     def _next_slot(self) -> str:
         ch = self.ch
         if not ch.get("autopilot", True):
             return self.tr("off")
-        now = dt.datetime.now()
+        now = config.channel_now(ch)  # slots are in the audience's time zone
         done = self.d.kv_get("slots_done", {})
         for day in (0, 1):
             dd = now.date() + dt.timedelta(days=day)
@@ -1414,7 +1592,8 @@ class App(ctk.CTk):
                 h, m = (int(v) for v in x.split(":"))
                 slot = dt.datetime.combine(dd, dt.time(h, m))
                 if slot > now and f"{dd:%Y-%m-%d} {x}" not in done:
-                    return x if day == 0 else f"{self.tr('tomorrow')} {x}"
+                    shown = x if not ch.get("timezone") else f"{x} ({config.to_local(x, ch['timezone'])})"
+                    return shown if day == 0 else f"{self.tr('tomorrow')} {shown}"
         return "–"
 
     def _daily_views(self, days: int) -> list[tuple[str, int]]:

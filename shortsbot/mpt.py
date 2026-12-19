@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -173,19 +174,25 @@ class MoneyPrinter:
             "video_script": script,
             "video_language": lng["mpt"],
             "video_aspect": "9:16",
-            "video_concat_mode": "random",
+            "video_concat_mode": "sequential" if ch.get("match_visuals", True) else "random",
+            # 1.2: one clip per sentence, in the order of the script (search terms come ordered)
+            "match_materials_to_script": bool(ch.get("match_visuals", True)),
             "video_count": 1,
             "video_source": stock_source or "pixabay",
             "video_clip_duration": int(ch.get("video_clip_duration", 3)),
-            "voice_name": ch.get("voice_name") or lng["voices"][0],
-            "voice_rate": float(ch.get("voice_rate", 1.1)),
+            "voice_name": languages.channel_voice(ch),
+            "voice_rate": languages.channel_rate(ch),
             "voice_volume": 1.0,
             "bgm_type": "",  # no music unless the channel chose a safe source (see Engine._music_for)
             "bgm_volume": float(ch.get("bgm_volume", 0.15)),
             "subtitle_enabled": True,
             "subtitle_position": ch.get("subtitle_position", "center"),
+            # short: 2-4 word captions (the script is written in short phrases) · word: one word at a time
+            "subtitle_display_mode": "word_by_word" if ch.get("captions") == "word" else "sentence",
+            "subtitle_animation": "pop_spring",
             "font_name": lng["font"],
-            "font_size": int(ch.get("font_size", 75)),
+            "font_size": (int(ch.get("font_size", 66)) if ch.get("captions") == "word"
+                          else min(int(ch.get("font_size", 66)), 70)),
             "text_fore_color": "#FFFFFF",
             "stroke_color": "#000000",
             "stroke_width": 2.0,
@@ -216,6 +223,30 @@ class MoneyPrinter:
                 raise RuntimeError(
                     f"Rendering failed at {task.get('failed_stage')}: {task.get('error')}")
         raise RuntimeError("Rendering timed out")
+
+    def preview_voice(self, ch: dict, text: str, dest: Path, max_seconds: int = 120) -> Path:
+        """Speak a sample line with the channel's voice (for the "preview voice" button)."""
+        lng = languages.lang(ch.get("content_language", "en"))
+        body = {"video_script": text, "video_language": lng["mpt"], "voice_name": languages.channel_voice(ch),
+                "voice_rate": languages.channel_rate(ch), "voice_volume": 1.0, "bgm_type": "", "bgm_volume": 0.0}
+        task_id = self._post("api/v1/audio", body)["task_id"]
+        deadline = time.time() + max_seconds
+        while time.time() < deadline:
+            time.sleep(1.5)
+            self.last_used = time.time()
+            task = self._get(f"api/v1/tasks/{task_id}")
+            if task.get("state") == -1:
+                raise RuntimeError(f"Voice preview failed: {task.get('error')}")
+            audio = task.get("audio_file")
+            if task.get("state") == 1 and audio:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if Path(audio).exists():  # the engine runs on this PC: copy the file directly
+                    shutil.copy2(audio, dest)
+                else:
+                    name = Path(str(audio).replace("\\", "/")).name
+                    self.download(f"tasks/{task_id}/{name}", dest)
+                return dest
+        raise RuntimeError("Voice preview timed out")
 
     def download(self, url: str, dest: Path) -> Path:
         full = url if url.startswith("http") else urljoin(self.base, url.lstrip("/"))

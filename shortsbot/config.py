@@ -13,6 +13,7 @@ updates and reinstalls never touch it:
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import json
 import os
 import shutil
@@ -70,6 +71,27 @@ CHANNEL_DEFAULTS: dict = {
     "review_before_publish": False,  # videos wait on the Videos tab until you approve them
     "video_clip_duration": 3,
     "delete_after_upload": False,
+    # 1.2: the channel's host and voice stay the same in every video
+    "host_name": "",             # e.g. "Max"; empty = the host never says a name
+    "host_personality": "curious, warm and energetic; talks to the viewer like a smart friend",
+    "host_signoff": "",          # optional catchphrase at the end of every video
+    "voice_gender": "male",      # male / female
+    "voice_energy": "lively",    # calm / balanced / lively
+    "captions": "short",         # short (2-4 word captions) / word (one word at a time)
+    "match_visuals": True,       # one stock clip per sentence, in script order
+    "watermark": True,           # channel logo in the corner
+    "outro": True,               # short "subscribe" card at the end
+    "quality_loop": True,        # the AI scores each plan and rewrites weak ones (max 2 rounds)
+    "research_similar": True,    # learn from similar successful Shorts before writing
+    "series": True,              # make a "Part 2" when a video clearly beats the average
+    "first_comment": True,       # post a question as the first comment after upload
+    "profanity_filter": True,    # block swear words in scripts, titles and replies
+    "auto_reply": False,         # reply to viewer comments automatically
+    "auto_reply_per_day": 10,
+    "auto_times": False,         # move upload times to the hours that work best
+    "schedule_publish": True,    # prepare videos early, YouTube publishes them at the planned time
+    "prepare_hours": 10,         # how many hours before a slot the video may be made
+    "timezone": "",              # upload times are in this zone (e.g. America/New_York); "" = this PC
     "youtube_title": "",         # filled after connecting
 }
 
@@ -151,6 +173,45 @@ def new_channel(name: str = "My channel", **values) -> dict:
     ch["id"] = uuid.uuid4().hex[:8]
     ch["name"] = name
     return ch
+
+
+TIMEZONES = ["", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles",
+             "America/Toronto", "America/Mexico_City", "America/Sao_Paulo", "Europe/London",
+             "Europe/Berlin", "Europe/Paris", "Europe/Madrid", "Europe/Rome", "Europe/Amsterdam",
+             "Europe/Warsaw", "Europe/Istanbul", "Europe/Moscow", "Asia/Dubai", "Asia/Kolkata",
+             "Asia/Jakarta", "Asia/Tokyo", "Asia/Taipei", "Asia/Shanghai",
+             "Australia/Sydney"]
+
+
+def zone(name: str | None):
+    """A tzinfo for the name, or None (= this PC's time) if empty or unknown."""
+    if not name:
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(name)
+    except Exception:  # unknown name or no time zone data on this PC
+        return None
+
+
+def channel_now(ch: dict) -> dt.datetime:
+    """Current time in the channel's audience time zone, as a naive datetime (used by the scheduler)."""
+    z = zone(ch.get("timezone"))
+    return dt.datetime.now(z).replace(tzinfo=None) if z else dt.datetime.now()
+
+
+def to_local(hhmm: str, tz_name: str | None) -> str:
+    """'09:00' in the channel's zone -> the same moment on this PC's clock."""
+    z = zone(tz_name)
+    try:
+        h, m = (int(x) for x in hhmm.split(":"))
+    except ValueError:
+        return hhmm
+    if not z:
+        return f"{h:02d}:{m:02d}"
+    now = dt.datetime.now(z)
+    moment = now.replace(hour=h, minute=m, second=0, microsecond=0)
+    return moment.astimezone().strftime("%H:%M")
 
 
 def get_channel(cfg: dict, channel_id: str | None = None) -> dict:

@@ -82,9 +82,15 @@ class DB:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.executescript(SCHEMA)
         cols = {r[1] for r in self._conn.execute("PRAGMA table_info(videos)")}
-        for col in ("format", "check_notes"):  # added in 1.1
+        # 1.1: format, check_notes · 1.2: series, part, score, first_comment, hashtags
+        for col, kind in (("format", "TEXT"), ("check_notes", "TEXT"), ("series", "TEXT"),
+                          ("part", "INTEGER"), ("score", "INTEGER"), ("first_comment", "TEXT"),
+                          ("hashtags", "TEXT"), ("publish_at", "TEXT")):
             if col not in cols:
-                self._conn.execute(f"ALTER TABLE videos ADD COLUMN {col} TEXT")
+                self._conn.execute(f"ALTER TABLE videos ADD COLUMN {col} {kind}")
+        ccols = {r[1] for r in self._conn.execute("PRAGMA table_info(comments)")}
+        if "replied" not in ccols:  # 1.2: auto replies (NULL = not handled yet, '-' = skipped)
+            self._conn.execute("ALTER TABLE comments ADD COLUMN replied TEXT")
         self._conn.commit()
 
     def execute(self, sql: str, params: tuple | list = ()) -> sqlite3.Cursor:

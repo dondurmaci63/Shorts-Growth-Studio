@@ -1,5 +1,24 @@
 # Yenilikler
 
+## 1.2.0
+- ✨ **En iyi ayarlar** butonu: Kanallar'da **Trend bölgesi**'ni (hedef ülke) seçip bas. Saat dilimi, yükleme saatleri, video dili ve ses o ülkeye göre tek tıkla doldurulur.
+- 🌎 Kanal başına **izleyici saat dilimi**: yükleme saatleri izleyicinin saatine göre (ör. ABD Doğu). Yanında bu bilgisayardaki karşılığı görünür.
+- 📅 **Önceden hazırla, YouTube zamanında yayınlasın**: video saatler önce hazırlanıp YouTube'a planlı yükleniyor, tam saatinde YouTube kendisi yayınlıyor. ABD saatlerinde bilgisayarın açık olması gerekmiyor.
+- 🎙 Kanalın sabit **sunucusu ve sesi**: ad, kişilik, kapanış sözü, kadın/erkek, enerji (sakin, dengeli, canlı) ve ses seçimi kaydediliyor. Her videoda aynı ses ve karakter. Yeni, daha canlı ve doğal sesler. **🔊 Sesi dinle** ile önceden dinleyebilirsin.
+- 🧠 Sunucu eski videoları hatırlıyor ve gerektiğinde onlara atıf yapıyor. Çok izlenen videolar için otomatik **seri (2. bölüm)**.
+- 🏷 **Marka**: kanal adı ve logosu YouTube'dan otomatik alınıyor. Köşede yuvarlak logo, sonda kısa "abone ol" kartı.
+- 🎬 **Görüntü her cümleye uysun**: her cümle için ayrı, konuya uygun görüntü aranıyor, sırayla diziliyor. Konu dışı görüntüler (kahve, yaprak gibi) eleniyor, yerine yedek görüntü geliyor.
+- 💬 **Kısa altyazı**: 4 satırlık blok yerine 2-5 kelimelik kısa satırlar, hafif animasyonla. İstersen kelime kelime mod.
+- 🏆 **Kalite puanı ve yeniden yazma**: yapay zekâ editör her metni puanlıyor (giriş, anlaşılırlık, değer, özgünlük, izlenme süresi). Puan düşükse metni bir kez daha yazıyor (en fazla 2 tur, kota dostu).
+- 🔎 **Benzer başarılı videolardan öğren**: üretimden önce kategorideki benzer başarılı Shorts'lara bakılıp plan iyileştiriliyor (günde en fazla 3 arama, önbellekli).
+- #️⃣ **SEO**: kategorideki başarılı kanallardan öğrenilen 3-5 hashtag, hangi etiketin işe yaradığının takibi, sonda izleyiciye soru.
+- 💬 **İlk yorum olarak soru** otomatik yazılıyor (YouTube API'si yorum sabitlemeye izin vermiyor, istersen Studio'dan sabitle).
+- 🤝 **Yorumlara otomatik cevap** (varsayılan kapalı): sunucunun ağzından kısa, kibar cevaplar. Küfürlü, spam ve kendi yorumların atlanıyor, günlük sınır var.
+- 📊 **Analiz**: kategori ortalamasıyla karşılaştırma, kategorinin başarı formülü, izleyici saatine göre en iyi yükleme saatleri. İstersen saatler otomatik ayarlanır.
+- 💰 **Partner Programı takibi**: panelde abone (1.000) ve 90 günlük Shorts izlenmesi (10 Mn) ilerleme çubukları. Raporlarda para kazanmaya uygunluk notları: özgün değer, reklamveren dostu içerik.
+- 🛡 **Güvenlik**: kapatılabilir küfür filtresi (9 dil), YouTube kuralları ve reklamveren uygunluğu kontrolü. Sorunlu metin yayından önce durduruluyor.
+- 📉 YouTube kotası korunuyor: aramalar önbellekli ve sınırlı, cevaplar ve yorumlar kota kontrolünden geçiyor.
+
 ## 1.1.0
 - 🛟 Gemini "503 / aşırı yoğunluk" hatası çözüldü: bot önce birkaç kez bekleyip yeniden deniyor, olmazsa otomatik olarak başka bir Gemini modeline geçiyor. O da olmazsa 20 dakika sonra işi kendisi tekrar deniyor (en fazla 3 kez). Bu geçici hatalar artık hata raporuna da düşmüyor.
 - 🔌 YouTube'a bağlı olmayan kanalda video üretmeye çalışınca anlaşılır bir uyarı çıkıyor ve Kanallar sekmesi açılıyor. Bağlı olmayan kanalda otomatik yükleme saati boşa harcanmıyor.

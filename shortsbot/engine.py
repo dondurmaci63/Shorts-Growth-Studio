@@ -11,7 +11,7 @@ import traceback
 from pathlib import Path
 from typing import Callable
 
-from . import brain, config, db, errors, languages, power, quota, updater
+from . import brain, brand, config, db, errors, languages, power, quota, safety, stock, updater
 from .i18n import pct
 from .i18n import t
 from .llm import LLM, LLMBusy
@@ -28,6 +28,13 @@ MUSIC_TYPES = (".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus")
 
 class SetupError(RuntimeError):
     """Something the user must set up (not a bug): not connected, no AI key..."""
+
+
+def _parse_utc(text: str | None) -> dt.datetime | None:
+    try:
+        return dt.datetime.strptime(text or "", "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+    except ValueError:
+        return None
 
 
 def is_temporary(e: Exception) -> bool:
@@ -166,7 +173,7 @@ class Engine:
         while not self._stop.wait(45):
             for ch in list(self.cfg["channels"]):
                 try:
-                    self._tick(ch, dt.datetime.now())
+                    self._tick(ch, config.channel_now(ch))
                 except Exception as e:
                     log.error("scheduler [%s]: %s", ch.get("name"), e)
             try:
@@ -214,17 +221,26 @@ class Engine:
                 d.kv_set(f"{job}_retry", {"n": retry["n"], "at": None})
                 self.submit(ch["id"], job)
         done = d.kv_get("slots_done", {})
-        for slot_time in ch.get("upload_times", []):
-            key = f"{today} {slot_time}"
-            h, m = (int(x) for x in slot_time.split(":"))
-            slot = now.replace(hour=h, minute=m, second=0, microsecond=0)
-            # Run each slot once; catch up if the PC was asleep (< 3 hours late).
-            if key not in done and slot <= now <= slot + dt.timedelta(hours=3):
+        tomorrow = (now + dt.timedelta(days=1)).strftime("%Y-%m-%d")
+        lead = float(ch.get("prepare_hours", 10) or 0) if ch.get("schedule_publish", True) else 0.0
+        for day in (now, now + dt.timedelta(days=1)):
+            for slot_time in ch.get("upload_times", []):
+                h, m = (int(x) for x in slot_time.split(":"))
+                slot = day.replace(hour=h, minute=m, second=0, microsecond=0)
+                key = f"{slot:%Y-%m-%d} {slot_time}"
+                if key in done:
+                    continue
+                # Early: made up to `lead` hours before, YouTube publishes it on time (PC may be off then).
+                early = bool(lead) and slot - dt.timedelta(hours=lead) <= now < slot - dt.timedelta(minutes=30)
+                # On time / catch up if the PC was asleep (< 3 hours late): published right away.
+                late = slot - dt.timedelta(minutes=30) <= now <= slot + dt.timedelta(hours=3)
+                if not (early or late):
+                    continue
                 if waiting_for_power or not connected:  # try again later (charger / YouTube login)
                     continue
                 done[key] = time.time()
-                d.kv_set("slots_done", {k: v for k, v in done.items() if k.startswith(today)})
-                self.submit(ch["id"], "produce")
+                d.kv_set("slots_done", {k: v for k, v in done.items() if k[:10] in (today, tomorrow)})
+                self.submit(ch["id"], f"produce:{self._utc(ch, slot)}" if early else "produce")
         if not connected:
             return
         sch = self.cfg["schedule"]
@@ -244,11 +260,18 @@ class Engine:
             self.submit(ch["id"], "report")
 
     @staticmethod
+    def _utc(ch: dict, naive_slot: dt.datetime) -> str:
+        """A slot in the channel's time zone -> UTC time for YouTube's publishAt."""
+        z = config.zone(ch.get("timezone"))
+        aware = naive_slot.replace(tzinfo=z) if z else naive_slot.astimezone()
+        return aware.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    @staticmethod
     def _due(d, key: str, every_seconds: float) -> bool:
         return time.time() - (d.kv_get(key, 0) or 0) >= every_seconds
 
     # -------------------------------------------------------------- jobs
-    def produce(self, ch: dict) -> None:
+    def produce(self, ch: dict, publish_at: str = "") -> None:
         L, d, yt = self.lang, db.for_channel(ch["id"]), youtube_for(ch["id"])
         llm = LLM(self.cfg)
         self._set(ch, t("st_checking", L), 2)
@@ -274,13 +297,22 @@ class Engine:
         finally:
             config.save(self.cfg)  # keeps an auto-selected AI model
         md = brain.finalize_metadata(plan)
-        notes = check["verdict"] + (": " + "; ".join(check["issues"]) if check.get("issues") else "")
+        terms, dropped = stock.check_terms(self.cfg, list(plan.get("search_terms") or []),
+                                           list(plan.get("backup_terms") or []))
+        if dropped:
+            check.setdefault("issues", []).append("off-topic footage terms replaced: " + ", ".join(dropped))
+        score = check.get("score")
+        notes = check["verdict"] + (f" ({score}/100)" if score is not None else "") + (
+            ": " + "; ".join(check["issues"]) if check.get("issues") else "")
+        first_comment = (plan.get("comment_question") or "").strip() if ch.get("first_comment", True) else ""
         vid = d.execute(
             "INSERT INTO videos(created_at,topic,angle,hook,script,title,description,tags,status,source,"
-            "format,check_notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            "format,check_notes,series,part,score,first_comment,hashtags,publish_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (time.time(), plan["topic"], plan["angle"], plan["hook"], plan["script"], md["title"],
              md["description"], ",".join(md["tags"]), "generating", plan["source"], plan.get("format"),
-             notes[:1000])).lastrowid
+             notes[:1000], plan.get("series") or "", plan.get("part") or 0, score, first_comment,
+             ",".join(md.get("hashtags", [])), publish_at)).lastrowid
         brain.remember_format(d, plan.get("format", ""))
         log.info("Plan [%s, check %s]: %s | %s | %s", plan.get("format"), check["verdict"], plan["topic"],
                  md["title"], plan.get("why"))
@@ -288,7 +320,7 @@ class Engine:
         try:
             self._set(ch, f"{t('st_rendering', L)}: {plan['topic']}", 10)
             task = self.mpt.make_video(
-                plan["topic"], plan["script"], plan["search_terms"], ch,
+                plan["topic"], plan["script"], terms, ch,
                 self.cfg["stock"]["source"], self.cfg["moneyprinter"].get("max_generation_minutes", 30),
                 music=self._music_for(ch),
                 on_progress=lambda p: self._set(ch, f"{t('st_rendering', L)}: {pct(p, L)}", 10 + int(p * 0.6)))
@@ -296,6 +328,18 @@ class Engine:
             path = self.mpt.download(task["videos"][0], config.channel_dir(ch["id"]) / "videos" / f"{stamp}.mp4")
             if not path.exists() or path.stat().st_size < 10_000:
                 raise RuntimeError("The rendered video file is empty or broken.")
+            if ch.get("watermark", True) or ch.get("outro", True):
+                self._set(ch, t("st_branding", L), 72)
+                info = d.kv_get("channel") or {}
+                if not info.get("thumbnail"):  # first video: fetch the channel name and picture once
+                    try:
+                        info = yt.channel_info()
+                        quota.spend(units=1)
+                        d.kv_set("channel", info)
+                    except Exception as e:
+                        log.info("Channel info for branding: %s", e)
+                brand.apply(self.cfg, ch, path, info.get("title") or ch.get("youtube_title", ""),
+                            info.get("thumbnail", ""))
             d.execute("UPDATE videos SET status='ready', file=? WHERE id=?", (str(path), vid))
             self.mpt.last_used = time.time()
         except Exception as e:
@@ -325,9 +369,11 @@ class Engine:
         self._upload(ch, d, yt, v["id"], Path(v["file"]), md)
 
     def _plan_checked(self, ch: dict, d, llm) -> tuple[dict, dict]:
-        """Plan, make sure it isn't a repeat, then fact-check (fixes applied, risky plans re-planned once)."""
+        """Plan, avoid repeats, research similar hits, then the editor checks and improves the plan
+        (at most 2 editor rounds to save AI quota). Risky plans are re-planned once."""
         L = self.lang
         avoid = None
+        check: dict = {"verdict": "off", "issues": [], "score": None}
         for attempt in range(2):
             plan = brain.plan_video(llm, ch, d, L, avoid=avoid)
             repeat = brain.too_similar(plan, d)
@@ -335,19 +381,66 @@ class Engine:
                 log.info("Plan too close to an old video (%s), planning again", repeat)
                 avoid = repeat
                 continue
-            if not ch.get("fact_check", True):
-                return plan, {"verdict": "off", "issues": []}
-            self._set(ch, t("st_fact_check", L), 8)
-            check = brain.fact_check(llm, ch, plan)
-            if check["verdict"] == "fixed":
-                plan["script"] = check.get("script") or plan["script"]
-                plan["title"] = check.get("title") or plan["title"]
-            if check["verdict"] == "risky" and attempt == 0 and plan.get("source") != "owner":
-                log.info("Fact check flagged the plan as risky (%s), planning again", check.get("issues"))
-                avoid = plan["topic"]
-                continue
-            return plan, check
+            improve = bool(ch.get("quality_loop", True))
+            if not (ch.get("fact_check", True) or improve):
+                check = {"verdict": "off", "issues": [], "score": None}
+            else:
+                self._set(ch, t("st_fact_check", L), 8)
+                similar = self._research(ch, d, plan) if ch.get("research_similar", True) else []
+                check = brain.review_plan(llm, ch, plan, similar, improve=improve)
+                if check["verdict"] == "fixed":
+                    self._apply_fix(plan, check)
+                    if improve and (check.get("score") or 0) < brain.PASS_SCORE:
+                        second = brain.review_plan(llm, ch, plan, similar, improve=True)  # round 2 (last)
+                        if second["verdict"] == "fixed":
+                            self._apply_fix(plan, second)
+                        if second["verdict"] in ("ok", "fixed", "risky"):
+                            second["issues"] = check.get("issues", []) + second.get("issues", [])
+                            check = second
+                if check["verdict"] == "risky" and attempt == 0 and plan.get("source") != "owner":
+                    log.info("Editor flagged the plan as risky (%s), planning again", check.get("issues"))
+                    avoid = plan["topic"]
+                    continue
+            break
+        if ch.get("profanity_filter", True):
+            found = brain.clean_plan(plan)
+            if found:
+                check.setdefault("issues", []).append("profanity removed: " + ", ".join(found))
         return plan, check
+
+    @staticmethod
+    def _apply_fix(plan: dict, check: dict) -> None:
+        plan["script"] = check.get("script") or plan["script"]
+        plan["title"] = check.get("title") or plan["title"]
+        plan["hook"] = check.get("hook") or plan.get("hook", "")
+
+    def _research(self, ch: dict, d, plan: dict) -> list[dict]:
+        """Similar successful Shorts: first from saved trend scans (free), else one cached search."""
+        similar = brain.similar_from_trends(d, plan.get("topic", ""))
+        if len(similar) >= 3:
+            return similar
+        key = "research:" + brain._norm(plan.get("topic", ""))[:50]
+        cached = d.kv_get(key)
+        if cached and time.time() - cached.get("at", 0) < 3 * 86400:
+            return similar + cached["rows"]
+        today = dt.date.today().isoformat()
+        used = d.kv_get("research_day") or {}
+        if used.get(today, 0) >= 3:  # at most 3 searches a day (101 quota units each)
+            return similar
+        if not quota.can_spend(101, self.cfg["schedule"].get("quota_limit", 10000)):
+            return similar
+        d.kv_set("research_day", {today: used.get(today, 0) + 1})
+        try:
+            lng = ch.get("content_language", "en")
+            rows = youtube_for(ch["id"]).search_similar(
+                plan.get("topic", ""), ch.get("region_code") or languages.lang(lng)["region"], lng,
+                ch.get("category_id", ""))[:6]
+            quota.spend(units=101)
+            d.kv_set(key, {"at": time.time(), "rows": rows})
+            return similar + rows
+        except Exception as e:
+            log.info("Research search skipped: %s", e)
+            return similar
 
     def _music_for(self, ch: dict) -> dict:
         """Background music that can't cause copyright claims."""
@@ -369,8 +462,13 @@ class Engine:
     def _upload(self, ch: dict, d, yt, vid: int, path: Path, md: dict) -> None:
         L = self.lang
         self._set(ch, t("st_uploading", L), 75)
+        ycfg = dict(ch)
+        row = d.one("SELECT publish_at FROM videos WHERE id=?", (vid,)) or {}
+        when = _parse_utc(row.get("publish_at"))
+        if when and when > dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=15):
+            ycfg["publish_at"] = row["publish_at"]
         try:
-            yt_id = yt.upload(path, md["title"], md["description"], md["tags"], dict(ch),
+            yt_id = yt.upload(path, md["title"], md["description"], md["tags"], ycfg,
                               on_progress=lambda p: self._set(ch, f"{t('st_uploading', L)}: {pct(p, L)}",
                                                               75 + int(p * 0.25)))
         except Exception as e:
@@ -383,7 +481,32 @@ class Engine:
         if ch.get("delete_after_upload"):
             path.unlink(missing_ok=True)
             d.execute("UPDATE videos SET file='' WHERE id=?", (vid,))
+        self._first_comment(ch, d, yt, vid, yt_id)
+        if ycfg.get("publish_at") and ch.get("privacy_status", "public") == "public":
+            local = when.astimezone().strftime("%d.%m %H:%M")
+            self._set(ch, f"{t('st_scheduled', L).format(time=local)}: {md['title']}", 100)
+            return
         self._set(ch, f"{t('st_uploaded', L)}: {md['title']}  →  youtube.com/shorts/{yt_id}", 100)
+
+    def _first_comment(self, ch: dict, d, yt, vid: int, yt_id: str) -> None:
+        """Ask viewers a question in the first comment (YouTube's API can't pin it)."""
+        row = d.one("SELECT first_comment, publish_at FROM videos WHERE id=?", (vid,)) or {}
+        text = (row.get("first_comment") or "").strip()
+        if not text or text.startswith("✓") or not ch.get("first_comment", True):
+            return
+        when = _parse_utc(row.get("publish_at"))
+        if when and when > dt.datetime.now(dt.timezone.utc):
+            return  # still private until its publish time: the stats refresh posts it later
+        if ch.get("profanity_filter", True) and not safety.is_clean(text):
+            return
+        if not quota.can_spend(50, self.cfg["schedule"].get("quota_limit", 10000)):
+            return
+        try:
+            yt.post_comment(yt_id, text)
+            quota.spend(units=50)
+            d.execute("UPDATE videos SET first_comment=? WHERE id=?", ("✓" + text, vid))
+        except Exception as e:
+            log.warning("First comment failed: %s", e)
 
     def trends(self, ch: dict) -> None:
         L, d, yt = self.lang, db.for_channel(ch["id"]), youtube_for(ch["id"])
@@ -453,8 +576,73 @@ class Engine:
                         "published_at,fetched_at) VALUES(?,?,?,?,?,?,?)",
                         (c["comment_id"], i, c["author"], c["text"], c["likes"],
                          c["published_at"], time.time()))
+        self._refresh_ypp(d, yt)
+        for v in d.query("SELECT id, youtube_id FROM videos WHERE status='uploaded' AND first_comment != '' "
+                         "AND first_comment NOT LIKE '✓%' AND uploaded_at > ?", (time.time() - 3 * 86400,)):
+            self._first_comment(ch, d, yt, v["id"], v["youtube_id"])  # scheduled videos that went public
+        if ch.get("auto_reply"):
+            try:
+                self._auto_replies(ch, d, yt)
+            except LLMBusy:
+                log.info("Auto replies postponed: the AI service is busy")
         d.kv_set("last_stats", time.time())
         self._set(ch, t("st_stats_done", L), 100)
+
+    def _refresh_ypp(self, d, yt) -> None:
+        """Partner Program progress (subscribers + Shorts views in 90 days), once a day."""
+        old = d.kv_get("ypp") or {}
+        if time.time() - old.get("at", 0) < 20 * 3600:
+            return
+        try:
+            views = yt.shorts_views(90)
+            info = d.kv_get("channel") or {}
+            d.kv_set("ypp", {"at": time.time(), "subs": info.get("subscribers"),
+                             "shorts_views": views["shorts"], "all_views": views["all"]})
+        except Exception as e:
+            log.info("YPP progress not available: %s", e)
+
+    def _auto_replies(self, ch: dict, d, yt) -> None:
+        """Answer new viewer comments as the host. Toxic ones are skipped, never answered."""
+        today = dt.date.today().isoformat()
+        done = d.kv_get("replies_day") or {}
+        sent = done.get(today, 0)
+        left = int(ch.get("auto_reply_per_day", 10) or 0) - sent
+        if left <= 0:
+            return
+        me = (ch.get("youtube_title") or "").strip().lower()
+        rows = d.query(
+            "SELECT c.comment_id, c.text, c.author, v.title FROM comments c JOIN videos v "
+            "ON v.youtube_id=c.youtube_id WHERE c.replied IS NULL AND c.fetched_at > ? "
+            "ORDER BY c.likes DESC, c.fetched_at DESC LIMIT ?", (time.time() - 7 * 86400, left * 2))
+        todo = []
+        for r in rows:
+            if (r["author"] or "").strip().lower() == me:
+                d.execute("UPDATE comments SET replied='-' WHERE comment_id=?", (r["comment_id"],))
+            elif ch.get("profanity_filter", True) and not safety.is_clean(r["text"]):
+                d.execute("UPDATE comments SET replied='-' WHERE comment_id=?", (r["comment_id"],))
+            else:
+                todo.append(r)
+        if not todo:
+            return
+        replies = brain.write_replies(LLM(self.cfg), ch, todo[:left])
+        limit = self.cfg["schedule"].get("quota_limit", 10000)
+        for r in todo[:left]:
+            text = replies.get(r["comment_id"])
+            if not text:
+                d.execute("UPDATE comments SET replied='-' WHERE comment_id=?", (r["comment_id"],))
+                continue
+            if not quota.can_spend(50, limit):
+                break
+            try:
+                yt.reply_comment(r["comment_id"], text)
+            except Exception as e:
+                log.warning("Reply failed: %s", e)
+                continue
+            quota.spend(units=50)
+            sent += 1
+            d.execute("UPDATE comments SET replied=? WHERE comment_id=?", (text, r["comment_id"]))
+        d.kv_set("replies_day", {today: sent})
+        log.info("[%s] replied to %d comments today", ch["name"], sent)
 
     def report(self, ch: dict) -> None:
         L, d = self.lang, db.for_channel(ch["id"])
@@ -462,4 +650,19 @@ class Engine:
             self.stats(ch)
         self._set(ch, t("st_report", L), 70)
         brain.daily_report(LLM(self.cfg), ch, d, d.kv_get("channel"), L)
+        self._adjust_times(ch, d)
         self._set(ch, t("st_report_done", L), 100)
+
+    def _adjust_times(self, ch: dict, d) -> None:
+        """Weekly: move upload times to the 3 hours that grew fastest (in the audience's time zone)."""
+        if not ch.get("auto_times") or time.time() - (d.kv_get("times_adjusted", 0) or 0) < 7 * 86400:
+            return
+        hours = [h for h in brain.best_hours(d, tz=ch.get("timezone")) if h["videos"] >= 2][:3]
+        if len(hours) < 3:
+            return
+        times = sorted(f"{h['hour']:02d}:00" for h in hours)
+        d.kv_set("times_adjusted", time.time())
+        if times != sorted(ch.get("upload_times", [])):
+            log.info("[%s] upload times moved to %s (best hours)", ch["name"], ", ".join(times))
+            ch["upload_times"] = times
+            config.save(self.cfg)
