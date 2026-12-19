@@ -48,13 +48,14 @@ DEFAULTS: dict = {
         "folder": "",
         "python": "python",
         "auto_start": False,
-        # Written into MoneyPrinterTurbo's config.toml (stock footage source).
+        # Written into MoneyPrinterTurbo's config.toml (stock footage sources).
         "pexels_api_key": "",
+        "pixabay_api_key": "",
     },
     "video": {
         "voice_name": "en-US-AndrewNeural-Male",
         "voice_rate": 1.1,
-        "video_source": "pexels",
+        "video_source": "pixabay",
         "video_clip_duration": 3,
         "font_name": "BeVietnamPro-Bold.ttf",
         "font_size": 75,

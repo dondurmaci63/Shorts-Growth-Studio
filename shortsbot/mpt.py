@@ -66,10 +66,11 @@ class MoneyPrinter:
             "Start it (python main.py) or set its folder in Settings."
         )
 
-    def write_pexels_key(self, key: str) -> bool:
-        """Put the Pexels key into MoneyPrinterTurbo's config.toml."""
+    def write_material_keys(self, keys: dict[str, str]) -> bool:
+        """Put stock-footage API keys (pexels/pixabay) into MoneyPrinterTurbo's config.toml."""
         folder = self.cfg.get("folder")
-        if not key or not folder:
+        keys = {k: v.strip() for k, v in keys.items() if v and v.strip()}
+        if not keys or not folder:
             return False
         cfg_path = Path(folder) / "config.toml"
         example = Path(folder) / "config.example.toml"
@@ -77,17 +78,20 @@ class MoneyPrinter:
             if not example.exists():
                 return False
             cfg_path.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
-        text = cfg_path.read_text(encoding="utf-8")
-        safe = key.strip().replace("\\", "").replace('"', "")
-        line = f'pexels_api_keys = ["{safe}"]'
-        if re.search(r"(?m)^pexels_api_keys\s*=.*$", text):
-            new = re.sub(r"(?m)^pexels_api_keys\s*=.*$", lambda _: line, text, count=1)
-        else:
-            new = text.replace("[app]", "[app]\n" + line, 1)
+        text = new = cfg_path.read_text(encoding="utf-8")
+        for provider, key in keys.items():
+            name = f"{provider}_api_keys"
+            safe = key.replace("\\", "").replace('"', "")
+            line = f'{name} = ["{safe}"]'
+            pattern = rf"(?m)^{name}\s*=.*$"
+            if re.search(pattern, new):
+                new = re.sub(pattern, lambda _: line, new, count=1)
+            else:
+                new = new.replace("[app]", "[app]\n" + line, 1)
         if new != text:
             cfg_path.write_text(new, encoding="utf-8")
-            log.info("Pexels key saved to MoneyPrinterTurbo config.toml")
-            if self._proc and self._proc.poll() is None:  # restart to load it
+            log.info("Stock video API keys saved to MoneyPrinterTurbo config.toml")
+            if self._proc and self._proc.poll() is None:  # restart to load them
                 self.stop_server()
                 self._proc.wait(timeout=20)
                 self.start_server()
@@ -116,7 +120,7 @@ class MoneyPrinter:
             "video_aspect": "9:16",
             "video_concat_mode": "random",
             "video_count": 1,
-            "video_source": vcfg.get("video_source", "pexels"),
+            "video_source": vcfg.get("video_source", "pixabay"),
             "video_clip_duration": vcfg.get("video_clip_duration", 3),
             "voice_name": vcfg.get("voice_name", "en-US-AndrewNeural-Male"),
             "voice_rate": vcfg.get("voice_rate", 1.1),

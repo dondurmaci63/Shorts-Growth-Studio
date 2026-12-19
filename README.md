@@ -30,8 +30,11 @@ Her şey tek ekranda: **Panel** sekmesinde aboneler, son 7 günün izlenmesi, iz
 
 **Tahmini maliyet** (günde 3 video, trend analizi ve günlük rapor): `claude-opus-5-5` ile ayda yaklaşık 15-20 dolar, `claude-sonnet-5-5` ile ayda 8-10 dolar, `claude-haiku-5-5` ile ayda 1 doların altında. Modeli Ayarlar'dan değiştirebilirsin.
 
-### 4. Pexels API anahtarı (ücretsiz stok video)
-[pexels.com/api](https://www.pexels.com/api/) adresinde ücretsiz hesap aç ve anahtarını kopyala.
+### 4. Pixabay API anahtarı (ücretsiz stok video)
+1. [pixabay.com](https://pixabay.com/) adresinde ücretsiz hesap aç ve giriş yap.
+2. [pixabay.com/api/docs](https://pixabay.com/api/docs/) sayfasını aç. Giriş yaptıysan sayfadaki **key** kısmında anahtarın yazar, onu kopyala.
+
+> Pexels şu an yeni API anahtarı vermiyor. Daha önceden bir Pexels anahtarın varsa onu da girebilirsin, uygulama ikisini de destekliyor.
 
 ### 5. YouTube izni (Google Cloud, ücretsiz)
 1. [console.cloud.google.com](https://console.cloud.google.com/) adresinde yeni bir proje oluştur.
@@ -47,9 +50,9 @@ Her şey tek ekranda: **Panel** sekmesinde aboneler, son 7 günün izlenmesi, iz
 
 ### 6. Uygulamayı aç ve ayarla
 Masaüstündeki simgeye tıkla, **Ayarlar** sekmesine geç:
-1. **Claude API anahtarı** ve **Pexels API anahtarı** alanlarını doldur, **Kaydet**'e bas.
+1. **Claude API anahtarı** ve **Pixabay API anahtarı** alanlarını doldur, **Kaydet**'e bas.
 2. **YouTube'a Bağlan**'a bas. Tarayıcıda kanal hesabını seç ve izin ver.
-3. **Bağlantıları test et**'e bas. Üç satırın hepsinde ✓ görmelisin.
+3. **Bağlantıları test et**'e bas. Bütün satırlarda ✓ görmelisin.
 
 ### 7. İlk test
 1. Ayarlar'da **Görünürlük** seçeneğini `private` yap ve kaydet.

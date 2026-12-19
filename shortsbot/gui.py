@@ -379,7 +379,7 @@ class App(ctk.CTk):
         field("video.voice_name", "Seslendirme", c["video"]["voice_name"], kind="option", options=VOICES)
         field("video.voice_rate", "Konuşma hızı", c["video"]["voice_rate"], hint="1.0 normal, 1.1 önerilen")
         field("video.video_source", "Görüntü kaynağı", c["video"]["video_source"], kind="option",
-              options=["pexels", "pixabay"])
+              options=["pixabay", "pexels"], hint="anahtarı olan kaynak otomatik seçilir")
         field("video.delete_after_upload", "Yükledikten sonra dosyayı sil",
               c["video"]["delete_after_upload"], kind="switch")
 
@@ -400,8 +400,10 @@ class App(ctk.CTk):
               hint=r"ör. C:\MoneyPrinterTurbo\.venv\Scripts\python.exe")
         field("moneyprinter.auto_start", "Uygulama açılınca başlat", c["moneyprinter"]["auto_start"],
               kind="switch")
-        field("moneyprinter.pexels_api_key", "Pexels API anahtarı", c["moneyprinter"]["pexels_api_key"],
-              secret=True, hint="ücretsiz: pexels.com/api")
+        field("moneyprinter.pixabay_api_key", "Pixabay API anahtarı", c["moneyprinter"]["pixabay_api_key"],
+              secret=True, hint="ücretsiz: pixabay.com/api/docs")
+        field("moneyprinter.pexels_api_key", "Pexels API anahtarı (varsa)", c["moneyprinter"]["pexels_api_key"],
+              secret=True, hint="isteğe bağlı")
 
         btns = ctk.CTkFrame(sf, fg_color="transparent")
         btns.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=16)
@@ -436,9 +438,18 @@ class App(ctk.CTk):
         old_proc = self.engine.mpt._proc
         self.engine.reload(c)
         self.engine.mpt._proc = old_proc
-        if c["moneyprinter"].get("pexels_api_key"):
-            threading.Thread(target=self.engine.mpt.write_pexels_key,
-                             args=(c["moneyprinter"]["pexels_api_key"],), daemon=True).start()
+        m = c["moneyprinter"]
+        # Use whichever stock-video source has a key (Pixabay if Pexels has none).
+        if m.get("pixabay_api_key") and not m.get("pexels_api_key"):
+            c["video"]["video_source"] = "pixabay"
+        elif m.get("pexels_api_key") and not m.get("pixabay_api_key"):
+            c["video"]["video_source"] = "pexels"
+        config.save(c)
+        threading.Thread(target=self.engine.mpt.write_material_keys,
+                         args=({"pexels": m.get("pexels_api_key", ""),
+                                "pixabay": m.get("pixabay_api_key", "")},), daemon=True).start()
+        if "video.video_source" in self.fields:
+            self.fields["video.video_source"].set(c["video"]["video_source"])
         if not quiet:
             messagebox.showinfo("Kaydedildi", "Ayarlar kaydedildi.")
         self._mark_dirty()
@@ -474,6 +485,9 @@ class App(ctk.CTk):
                 lines.append(f"✓ YouTube bağlı: {ch['title']}")
             except Exception as e:
                 lines.append(f"✗ YouTube: {e}")
+            m = self.cfg["moneyprinter"]
+            lines.append("✓ Stok video anahtarı var" if (m.get("pixabay_api_key") or m.get("pexels_api_key"))
+                         else "✗ Pixabay API anahtarı eksik")
             lines.append("✓ MoneyPrinterTurbo çalışıyor" if self.engine.mpt.is_up()
                          else "✗ MoneyPrinterTurbo çalışmıyor (adresi veya klasörü kontrol et)")
             msg = "\n".join(lines)
