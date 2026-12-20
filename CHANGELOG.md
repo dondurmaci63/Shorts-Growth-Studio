@@ -19,7 +19,7 @@
 - 🎨 **Kişiselleştirme:** ton (eğitici / eğlenceli / resmi / samimi), yapay zekâ için kendi kuralların, yasaklı kelime ve konular, marka rengi, logo, yazı tipi, giriş ve bitiş videosu. Altyazı yazı tipi, renk, kenar, boyut, konum ve kelime kelime (karaoke) vurgu.
 - 🕸 **Web panel:** kuyruk, takvim, onaylar, yorumlar, analiz ve temel ayarlar tarayıcıda, istersen aynı Wi-Fi'daki telefondan. Şifre korumalı.
 - 🐳 **Docker** ile sunucuda pencere olmadan çalıştırma. `cli.py produce --dry-run` (hiçbir şey yüklemeden deneme), `cli.py selftest`, `cli.py check`.
-- 🗂 **Her sürüm indirilebilir:** GitHub Releases'ta tüm sürümler var, Ayarlar → **Tüm sürümler**'den istediğine geçebilirsin. Gönderilen her rapor ve hata bildiriminde uygulama sürümü yazıyor.
+- 🗂 **Her sürüm indirilebilir:** README'deki **Tüm sürümler** tablosundan istediğin sürümün ZIP'ini indirebilir ya da uygulamada Ayarlar → **Tüm sürümler**'den istediğine geçebilirsin. Gönderilen her rapor ve hata bildiriminde uygulama sürümü yazıyor.
 - 🔒 **Altyapı:** aynı anda iki kopya çalışmıyor (çift yükleme olmaz), ayarlar kaydedilmeden önce kontrol ediliyor, YouTube kotası %80'de uyarıyor, Google girişi süresi dolmadan yenileniyor, yapılandırılmış kayıtlar.
 - ⚡ **Optimizasyon:** YouTube bağlantıları ve kimlik bilgileri önbellekte, istatistikler tek sorguda, geçici dosyalar ve klip önbelleği otomatik temizleniyor, yavaş işler arayüzü dondurmuyor.
 

@@ -145,9 +145,20 @@ Ayarlar → **Web panel** → aç ve kaydet → **Web paneli aç**. Kuyruk, takv
 - **Haberler:** Sadece en az 2 güvenilir kaynağın doğruladığı haberler, kendi cümlelerimizle, kaynak ve tarih açıklamada olacak şekilde hazırlanır ve her zaman senin onayını bekler.
 
 ## Güncelleme
-Her sürüm [GitHub Releases](https://github.com/dondurmaci63/Shorts-Growth-Studio/releases) sayfasından indirilebilir. Ayarlar → **Tüm sürümler**'den istediğin sürüme geçebilirsin. Yeni sürüm çıktığında uygulamanın üst kısmında yeşil bir **⬆ Güncelleme var** butonu belirir. Butona bas. Uygulama yeni sürümü indirir, kapanır, kendini günceller ve yeniden açılır. Elle kontrol etmek için Ayarlar → **Güncellemeleri kontrol et** butonunu kullan.
+Her sürüm indirilebilir (aşağıdaki **Tüm sürümler** tablosu). Uygulamada Ayarlar → **Tüm sürümler**'den istediğin sürüme geçebilirsin. Yeni sürüm çıktığında uygulamanın üst kısmında yeşil bir **⬆ Güncelleme var** butonu belirir. Butona bas. Uygulama yeni sürümü indirir, kapanır, kendini günceller ve yeniden açılır. Elle kontrol etmek için Ayarlar → **Güncellemeleri kontrol et** butonunu kullan.
 
 Güncelleme ayarlarına, anahtarlarına, YouTube girişine ve toplanan verilere dokunmaz. Bunlar uygulama klasöründen ayrı bir yerde durur ve her güncellemeden önce veritabanının yedeği alınır. Gerekirse video motoru (MoneyPrinterTurbo) da kendi ayarları korunarak güncellenir.
+
+### Tüm sürümler
+| Sürüm | Tarih | İndir |
+|---|---|---|
+| 1.4.0 (en yeni) | 2026-12-20 | [ZIP](https://github.com/dondurmaci63/Shorts-Growth-Studio/archive/refs/heads/desktop-app.zip) |
+| 1.3.0 | 2026-12-19 | [ZIP](https://github.com/dondurmaci63/Shorts-Growth-Studio/archive/bc5eb662e858097b36702a7a69eaefbcc9941bf9.zip) |
+| 1.2.0 | 2026-12-19 | [ZIP](https://github.com/dondurmaci63/Shorts-Growth-Studio/archive/a3f87e3c56fe27737fe758f95e1913aa678ac6ce.zip) |
+| 1.1.0 | 2026-12-19 | [ZIP](https://github.com/dondurmaci63/Shorts-Growth-Studio/archive/074a631629f1b58a0fc870860e0b9d82d601d0a5.zip) |
+| 1.0.0 | 2026-12-19 | [ZIP](https://github.com/dondurmaci63/Shorts-Growth-Studio/archive/36cf11d84186c98580fb64652305b4b8eaaf3cec.zip) |
+
+Her sürümün yenilikleri [CHANGELOG.md](CHANGELOG.md) dosyasında.
 
 ## Verilerin nerede?
 Hepsi `%APPDATA%\ShortsGrowthStudio` klasöründe (Ayarlar → **Veri klasörünü aç**):

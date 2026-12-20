@@ -32,23 +32,61 @@ def _headers(cfg: dict) -> dict:
 
 
 def releases(cfg: dict) -> list[dict]:
-    """Every published version (GitHub Releases), newest first: tag, name, date, notes."""
+    """Every published version, newest first: tag, name, date, notes, sha.
+
+    GitHub Releases when the repo has them, otherwise versions.json on the branch (exact commit per version).
+    """
     u = cfg["update"]
-    r = requests.get(f"{API}/repos/{u['repo']}/releases", headers=_headers(cfg), timeout=20,
-                     params={"per_page": 50})
-    r.raise_for_status()
     out = []
-    for rel in r.json():
-        if rel.get("draft"):
-            continue
-        out.append({"tag": rel["tag_name"], "name": rel.get("name") or rel["tag_name"],
-                    "date": (rel.get("published_at") or "")[:10], "notes": (rel.get("body") or "").strip(),
-                    "prerelease": bool(rel.get("prerelease")), "url": rel.get("html_url", "")})
+    try:
+        r = requests.get(f"{API}/repos/{u['repo']}/releases", headers=_headers(cfg), timeout=20,
+                         params={"per_page": 50})
+        r.raise_for_status()
+        for rel in r.json():
+            if rel.get("draft"):
+                continue
+            out.append({"tag": rel["tag_name"], "name": rel.get("name") or rel["tag_name"],
+                        "date": (rel.get("published_at") or "")[:10], "notes": (rel.get("body") or "").strip(),
+                        "prerelease": bool(rel.get("prerelease")), "url": rel.get("html_url", ""), "sha": ""})
+    except requests.RequestException as e:
+        log.info("Releases list: %s", e)
+    known = {x["tag"] for x in out}
+    for v in _versions_file(cfg):
+        tag = f"v{v['version']}"
+        if tag not in known:
+            out.append({"tag": tag, "name": tag, "date": v.get("date", ""), "notes": "", "prerelease": False,
+                        "url": f"https://github.com/{u['repo']}/archive/{v['sha']}.zip", "sha": v["sha"]})
     return out
 
 
+def _versions_file(cfg: dict) -> list[dict]:
+    u = cfg["update"]
+    try:
+        r = requests.get(f"{API}/repos/{u['repo']}/contents/versions.json", params={"ref": u["branch"]},
+                         headers={**_headers(cfg), "Accept": "application/vnd.github.raw+json"}, timeout=20)
+        r.raise_for_status()
+        rows = r.json().get("versions") or []
+        return [x for x in rows if re.fullmatch(r"[0-9a-f]{40}", x.get("sha", "")) and x.get("version")]
+    except (requests.RequestException, ValueError, AttributeError) as e:
+        log.info("versions.json: %s", e)
+        return []
+
+
+def _resolve(cfg: dict, ref: str) -> str:
+    """A version name like v1.3.0 -> its commit (when the repo has no git tag for it)."""
+    if not re.fullmatch(r"v?\d+\.\d+\.\d+", ref):
+        return ref
+    want = ref.lstrip("v")
+    for v in _versions_file(cfg):
+        if v["version"] == want:
+            return v["sha"]
+    return ref
+
+
 def releases_page(cfg: dict) -> str:
-    return f"https://github.com/{cfg['update']['repo']}/releases"
+    """README's version table (every version's ZIP)."""
+    u = cfg["update"]
+    return f"https://github.com/{u['repo']}/tree/{u['branch']}#t%C3%BCm-s%C3%BCr%C3%BCmler"
 
 
 def check(cfg: dict, tag: str = "") -> dict:
@@ -57,6 +95,7 @@ def check(cfg: dict, tag: str = "") -> dict:
     ref = tag or u.get("pinned_version") or u["branch"]
     if not re.fullmatch(r"[\w.\-/]+", ref):
         raise RuntimeError("Invalid version name.")
+    ref = _resolve(cfg, ref)
     r = requests.get(f"{API}/repos/{u['repo']}/commits/{ref}", headers=_headers(cfg), timeout=20)
     if r.status_code == 404:
         raise RuntimeError("Güncelleme sunucusuna erişilemedi. Repo gizliyse Ayarlar'a GitHub token gir.")
