@@ -99,9 +99,10 @@ def send(cfg: dict, ch: dict, d, report: dict | None = None) -> list[str]:
             if drive.connected():
                 title, body = build(ch, d, report)
                 name = f"{today}_{channel_tag(ch)}_v{__version__}"
-                link = drive.upload(cfg, name + ".md", body)
+                parts = (ch.get("name") or ch["id"], "İstatistikler")
+                link = drive.upload(cfg, name + ".md", body, parts=parts)
                 drive.upload(cfg, name + ".json", json.dumps(data(ch, d, report), ensure_ascii=False,
-                                                            default=str, indent=1), "application/json")
+                                                            default=str, indent=1), "application/json", parts=parts)
                 d.kv_set("report_drive", today)
                 out.append(link)
         except Exception as e:

@@ -109,12 +109,22 @@ Masaüstündeki simgeye tıkla:
 - **Hata raporlarını tek tıkla / otomatik göndermek için GitHub token:** github.com → sağ üstte profil → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**. Ad ver, süre seç, **Repository access**'te **Only select repositories** ile sadece bu uygulamanın deposunu seç. **Permissions** → **Issues: Read and write**. Oluşan token'ı Ayarlar → Güncellemeler → **GitHub token** alanına yapıştır ve kaydet. **Hataları otomatik gönder** açıksa yeni hatalar arka planda kendiliğinden gider. Token şifreli saklanır, kimseyle paylaşma.
 - **Pencere olmadan çalıştırma:** `.venv\Scripts\python cli.py run` (diğer komutlar: `channels`, `produce`, `produce --dry-run`, `longform`, `clips <dosya>`, `trends`, `stats`, `report`, `check`, `selftest`, `auth`). `--dry-run` hiçbir şeyi YouTube'a yüklemez, ne yapacağını `dry_run.jsonl` dosyasına yazar.
 
-## 1.4 kurulum rehberi (isteğe bağlı özellikler)
+## Kurulum rehberi (isteğe bağlı özellikler)
 
-### Raporlar Google Drive'a
+### Tüm veriler Google Drive'a (1.5)
 1. [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com)'yi YouTube için kullandığın Cloud projesinde **Enable** yap.
-2. Ayarlar → **Google Drive'a raporlar** → **Google Drive'ı bağla**. Tarayıcıda izin ver.
-3. Günlük raporlar Drive'ındaki gizli **SG Studio Reports** klasörüne, sürüm numarasıyla gider. Uygulama sadece kendi oluşturduğu dosyaları görebilir. YouTube'u yeniden bağlaman gerekmez. GitHub'a rapor göndermek artık isteğe bağlı ve varsayılan kapalı.
+2. Ayarlar → **Hesaplar & Drive** → **Google hesabı seç**. Tarayıcıda verilerin saklanacağı hesabı seç (YouTube hesabından farklı, depolaması büyük bir hesap olabilir) ve izin ver.
+3. Raporlar, analizler, istatistikler, gelen kutusu özetleri, marka dosyaları ve (istersen) videolar o hesabın Drive'ında **SG Studio Veri** klasörüne, kanal adına göre alt klasörlere gider. Uygulama sadece kendi oluşturduğu dosyaları görür. Klasörü Drive'da istediğin yere taşıyabilirsin.
+4. **Yedekten sonra diskte yer aç** açıksa, video Drive'a güvenle geçince bilgisayardan silinir (yayını bekleyen videolar silinmez).
+
+### Gelen kutusu (Gmail) (1.5)
+1. [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com)'yi aynı Cloud projesinde **Enable** yap.
+2. OAuth izin ekranında uygulama "Testing" durumundaysa kanalın e-posta hesabını **Test users**'a ekle.
+3. **Gelen kutusu** sekmesi → **Gmail bağla**. Sadece okuma izni istenir; uygulama asla mail göndermez veya silmez. Cevap taslakları Gmail'de yeni mail olarak açılır, gönderen her zaman sensin.
+4. "Google bu uygulamayı doğrulamadı" uyarısı çıkarsa: **Gelişmiş** → **devam et** (kendi uygulaman olduğu için güvenli).
+
+### Kanal markası (1.5)
+Hesap yönetimi → **Marka**: banner, profil resmi ve SEO açıklaması üretilir. **Banner'ı YouTube'a yükle** ve **Açıklamayı YouTube'a yükle** senin onayınla gönderir. Profil resmini YouTube API'si değiştirmeye izin vermediği için YouTube Studio → Özelleştirme'den elle yüklersin (buton klasörü ve sayfayı açar).
 
 ### TikTok
 1. [developers.tiktok.com](https://developers.tiktok.com/) → uygulama oluştur → **Login Kit** ve **Content Posting API** ekle, **Direct Post**'u aç.
@@ -152,7 +162,8 @@ Güncelleme ayarlarına, anahtarlarına, YouTube girişine ve toplanan verilere 
 ### Tüm sürümler
 | Sürüm | Tarih | İndir |
 |---|---|---|
-| 1.4.0 (en yeni) | 2026-12-20 | [ZIP](https://github.com/dondurmaci63/Shorts-Growth-Studio/archive/refs/heads/desktop-app.zip) |
+| 1.5.0 (en yeni) | 2026-12-20 | [ZIP](https://github.com/dondurmaci63/Shorts-Growth-Studio/archive/refs/heads/desktop-app.zip) |
+| 1.4.0 | 2026-12-20 | [ZIP](https://github.com/dondurmaci63/Shorts-Growth-Studio/archive/88b27cca0af59beff5e1365da952f532263b0ab3.zip) |
 | 1.3.0 | 2026-12-19 | [ZIP](https://github.com/dondurmaci63/Shorts-Growth-Studio/archive/bc5eb662e858097b36702a7a69eaefbcc9941bf9.zip) |
 | 1.2.0 | 2026-12-19 | [ZIP](https://github.com/dondurmaci63/Shorts-Growth-Studio/archive/a3f87e3c56fe27737fe758f95e1913aa678ac6ce.zip) |
 | 1.1.0 | 2026-12-19 | [ZIP](https://github.com/dondurmaci63/Shorts-Growth-Studio/archive/074a631629f1b58a0fc870860e0b9d82d601d0a5.zip) |

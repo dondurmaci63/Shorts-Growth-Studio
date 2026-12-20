@@ -1,5 +1,22 @@
 # Yenilikler
 
+## 1.5.0
+- 🎬 **Yepyeni arayüz:** canlı renkler, yumuşak animasyonlar, kayan sayfa geçişleri, sol menüde gruplar (Üretim / Yönetim / Fikirler / Kurulum) ve bekleyen işler için rozetler. Sayfalar sade, sadece açık olan sayfa yenileniyor, uygulama daha hızlı.
+- 📊 **Ayrı Analiz sekmesi, çok detaylı grafikler:** Genel bakış ve Ayrıntılar & A/B. Günlük izlenme, abone büyümesi, gün-saat ısı haritası, format/tür karşılaştırması, izlenme oranı dağılımı, en iyi videolar ve otomatik yorumlar. Grafiklerin üstüne gelince değerler görünüyor. 7 / 30 / 90 gün seçimi.
+- ⚡ **En iyi ayarlar artık tek tık ve anında:** bütün ayarları bir seferde dolduruyor, hepsi yine değiştirilebilir. **Geri al** ve **Neler değişti?** butonları var. Yapay zekâ ince ayarı arka planda yapılıyor, seni bekletmiyor.
+- ⚙ **Ayarlar ve Kanallar alt sekmelerde:** Genel, Yapay zekâ, Medya, Hesaplar & Drive, Bildirim & web, Motor. Açıklamalar kısaldı ve netleşti, Kaydet butonu hep altta.
+- 📁 **Tüm veriler Google Drive'da:** istediğin Google hesabını seç (ör. 400 GB'lık hesabın). Raporlar, analizler, istatistikler, gelen kutusu özetleri, marka dosyaları ve videolar "SG Studio Veri" klasörüne kanal kanal yedekleniyor. İstersen yedeklenen videolar bilgisayardan silinip yer açılıyor.
+- 📬 **Gelen kutusu:** kanalın Gmail'i okunuyor (sadece okuma). Mailler sponsorluk / iş birliği / hayran / iş / platform / spam olarak ayrılıyor, önemliler öne çıkıyor. Tekliflerde marka, ücret, istenenler ve son tarih özetleniyor, şüpheli ekler ve oltalama uyarılıyor. Cevap taslağı hazır, gönderen her zaman sensin.
+- 🧑‍💼 **Hesap yönetimi sekmesi:**
+  - ☀ **Sabah özeti:** dün ne oldu, bugün ne var, bildirim olarak da geliyor.
+  - 🚨 **Kanal sağlığı:** reddedilen / kaldırılan / engellenen videolar, telif ve uyarı mailleri.
+  - 📈 **Büyüme:** eski ve zayıf videolar için yeni başlık-etiket önerileri (onayınla), topluluk gönderisi taslakları, otomatik oynatma listeleri.
+  - ❤ **Hayranlar:** sadık izleyiciler ve tek tıkla teşekkür cevabı; spam ve hakaret yorumları YouTube'da incelemeye alınıyor (asla silinmiyor).
+  - 💰 **Sponsorlar:** kanal rakamlarına göre ne kadar isteyebileceğin ve tek sayfalık **tanıtım dosyası (PDF)**.
+  - 🎨 **Marka:** kanal banner'ı, profil resmi ve SEO uyumlu kanal açıklaması. Banner ve açıklama onayınla YouTube'a yükleniyor; profil resmini YouTube API'si izin vermediği için elle yüklüyorsun.
+  - 🔐 **Güvenlik:** tüm kanalların YouTube / Gmail / Drive bağlantıları, giriş süresi, kota ve son yükleme tek tabloda.
+- 🛠 **Düzeltmeler:** arka plandan gelen ekran güncellemeleri artık güvenli bir kuyruktan geçiyor (nadiren olan çökme giderildi).
+
 ## 1.4.0
 - 🆕 **Yeni ad ve logo: SG Studio.** Masaüstü kısayolu ve simge kendiliğinden yenilenir. Kanalların, videoların ve ayarların aynı yerde kalır, hiçbir şey kaybolmaz.
 - 🖥 **7/24 arka planda çalışma:** pencereyi kapatınca uygulama sistem tepsisine iner, otomatik pilot üretip yüklemeye devam eder. Tepsi menüsünde Aç, **Mini pencere**, Duraklat, Şimdi video üret ve Çık var. Ayarlar'dan **Windows ile başlat** (açılışta doğrudan tepside).

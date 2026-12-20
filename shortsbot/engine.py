@@ -16,6 +16,7 @@ from typing import Callable
 from . import (advisor, brain, brand, config, db, edit, errors, languages, media, originality, policy, power, quota,
                reports, safety, stock, style, updater)
 from .engine14 import Engine14
+from .engine15 import Engine15
 from .i18n import pct
 from .i18n import t
 from .llm import LLM, LLMBusy
@@ -79,7 +80,7 @@ def forget_connection(channel_id: str) -> None:
     _yt_cache.pop(channel_id, None)
 
 
-class Engine(Engine14):
+class Engine(Engine15, Engine14):
     def __init__(self, cfg: dict, dry_run: bool = False):
         self.cfg = cfg
         self.dry_run = dry_run  # 1.4: everything runs, but nothing is published (fake YouTube)
@@ -93,6 +94,7 @@ class Engine(Engine14):
         self._queued: set[tuple[str, str]] = set()
         self.mpt = MoneyPrinter(cfg)
         self._editor_cache: bool | None = None
+        self.toasts: list[str] = []  # 1.5: short notices the window shows as pop-ups
 
     @property
     def lang(self) -> str:
@@ -271,6 +273,10 @@ class Engine(Engine14):
                 self._cleanup(ch, d)
             except Exception as e:
                 log.warning("backup [%s]: %s", ch["name"], e)
+        try:
+            self._tick15(ch, d, now)  # 1.5: inbox, morning summary, account care, Drive (also without autopilot)
+        except Exception as e:  # noqa: BLE001
+            log.warning("account jobs [%s]: %s", ch["name"], e)
         if not ch.get("autopilot", True) or self.cfg["schedule"].get("paused"):
             return
         self._tick14(ch, d, now)

@@ -448,7 +448,7 @@ class Studio14:
           options=["0", "30", "60", "120", "240"]); r += 1
         f(r, "delay_instagram", self.tr("f_delay_instagram"), str(dl.get("instagram", 120)), kind="option",
           options=["0", "30", "60", "120", "240"]); r += 1
-        prow = ctk.CTkFrame(sf, fg_color="transparent")
+        prow = ctk.CTkFrame(sf.cur, fg_color="transparent")
         prow.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=4)
         ctk.CTkButton(prow, text="🎵 " + self.tr("connect_tiktok"), command=self._connect_tiktok).pack(side="left", padx=(0, 6))
         ctk.CTkButton(prow, text="📸 " + self.tr("connect_instagram"), command=self._connect_instagram).pack(side="left")
@@ -520,7 +520,7 @@ class Studio14:
                 log.info("TikTok ✓")
             except Exception as e:  # noqa: BLE001
                 log.error("TikTok: %s", e)
-            self.after(0, lambda: self.pl_state.configure(text=self._platform_state()))
+            self._ui(lambda: self.pl_state.configure(text=self._platform_state()))
         threading.Thread(target=work, daemon=True).start()
 
     def _connect_instagram(self):
@@ -543,19 +543,7 @@ class Studio14:
           hint=self.tr("h_close_to_tray")); r += 1
         f(r, "ui.autostart", self.tr("f_autostart"), autostart.enabled(), kind="switch", hint=self.tr("h_autostart")); r += 1
         f(r, "ui.start_minimized", self.tr("f_start_min"), c["ui"].get("start_minimized", True), kind="switch"); r += 1
-        self._section(sf, r, "📁 " + self.tr("sec_drive")); r += 1
-        drow = ctk.CTkFrame(sf, fg_color="transparent")
-        drow.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=4)
-        self._btn(drow, self.tr("drive_connect"), self._drive_connect, primary=True).pack(side="left")
-        ctk.CTkButton(drow, text=self.tr("disconnect"), fg_color="#444", width=110,
-                      command=self._drive_disconnect).pack(side="left", padx=6)
-        self.drive_state = ctk.CTkLabel(drow, text="✓ " + self.tr("connected") if drive.connected()
-                                        else self.tr("not_connected"))
-        self.drive_state.pack(side="left", padx=8)
-        r += 1
-        ctk.CTkLabel(sf, text=self.tr("h_drive"), text_color=MUTED, wraplength=900, justify="left", anchor="w").grid(
-            row=r, column=0, columnspan=3, sticky="w", padx=8); r += 1
-        f(r, "update.drive_reports", self.tr("f_drive_reports"), c["update"].get("drive_reports", True), kind="switch"); r += 1
+        r = self._storage_section(sf, f, r)
         self._section(sf, r, "🔔 " + self.tr("sec_notify")); r += 1
         n = c.get("notify", {})
         f(r, "notify.telegram_token", "Telegram bot token", n.get("telegram_token", ""), secret=True,
@@ -581,10 +569,10 @@ class Studio14:
         f(r, "web.port", self.tr("f_web_port"), str(w.get("port", 8765))); r += 1
         f(r, "web.lan", self.tr("f_web_lan"), w.get("lan", False), kind="switch", hint=self.tr("h_web_lan")); r += 1
         f(r, "web.web_token", self.tr("f_web_token"), w.get("web_token", ""), secret=True); r += 1
-        ctk.CTkButton(sf, text="🌐 " + self.tr("web_open"), command=self._open_web, width=180).grid(
+        ctk.CTkButton(sf.cur, text="🌐 " + self.tr("web_open"), command=self._open_web, width=180).grid(
             row=r, column=1, sticky="w", padx=8, pady=4); r += 1
         self._section(sf, r, "🗂 " + self.tr("sec_versions")); r += 1
-        vrow = ctk.CTkFrame(sf, fg_color="transparent")
+        vrow = ctk.CTkFrame(sf.cur, fg_color="transparent")
         vrow.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=4)
         self.ver_menu = ctk.CTkOptionMenu(vrow, values=[self.tr("ver_latest")], width=220)
         self.ver_menu.set(c["update"].get("pinned_version") or self.tr("ver_latest"))
@@ -594,7 +582,7 @@ class Studio14:
         ctk.CTkButton(vrow, text=self.tr("ver_page"), fg_color="#444",
                       command=lambda: webbrowser.open(updater.releases_page(self.cfg))).pack(side="left", padx=4)
         r += 1
-        ctk.CTkLabel(sf, text=self.tr("h_versions"), text_color=MUTED, wraplength=900, justify="left", anchor="w").grid(
+        ctk.CTkLabel(sf.cur, text=self.tr("h_versions"), text_color=MUTED, wraplength=900, justify="left", anchor="w").grid(
             row=r, column=0, columnspan=3, sticky="w", padx=8); r += 1
         return r
 
@@ -607,7 +595,8 @@ class Studio14:
                 autostart.set_enabled(want)
             except Exception as e:  # noqa: BLE001
                 log.warning("Start with Windows: %s", e)
-        c["update"]["drive_reports"] = bool(s["update.drive_reports"].get())
+        self._save_storage(c, s)
+        c["update"]["drive_reports"] = bool(c["storage"].get("enabled", True))
         for k in ("telegram_token", "telegram_chat", "smtp_host", "smtp_user", "smtp_password", "email_to"):
             c["notify"][k] = s[f"notify.{k}"].get().strip()
         port = s["notify.smtp_port"].get().strip()
@@ -630,22 +619,6 @@ class Studio14:
             if c["web"]["enabled"]:
                 webpanel.start(self.engine)
 
-    def _drive_connect(self):
-        def work():
-            try:
-                drive.connect()
-                drive.folder_id(self.cfg)
-                msg = "✓ " + self.tr("connected")
-            except Exception as e:  # noqa: BLE001
-                msg = str(e)[:300]
-                log.error("Drive: %s", e)
-            self.after(0, lambda: self.drive_state.configure(text=msg))
-        threading.Thread(target=work, daemon=True).start()
-
-    def _drive_disconnect(self):
-        drive.disconnect()
-        self.drive_state.configure(text=self.tr("not_connected"))
-
     def _open_web(self):
         w = self.cfg["web"]
         if not w.get("enabled"):
@@ -660,7 +633,7 @@ class Studio14:
             except Exception as e:  # noqa: BLE001
                 log.error("Releases: %s", e)
                 return
-            self.after(0, lambda: self.ver_menu.configure(values=[self.tr("ver_latest")] + tags))
+            self._ui(lambda: self.ver_menu.configure(values=[self.tr("ver_latest")] + tags))
         threading.Thread(target=work, daemon=True).start()
 
     def _install_version(self):
@@ -678,10 +651,10 @@ class Studio14:
                 info = updater.check(self.cfg, tag)
             except Exception as e:  # noqa: BLE001
                 msg = str(e)[:300]
-                self.after(0, lambda: messagebox.showerror(self.tr("sec_versions"), msg))
+                self._ui(lambda: messagebox.showerror(self.tr("sec_versions"), msg))
                 return
             self.update_info = info
-            self.after(0, self._do_update)
+            self._ui(self._do_update)
         threading.Thread(target=work, daemon=True).start()
 
     def _migrate_shortcuts(self):
@@ -748,12 +721,12 @@ class Studio14:
         import pystray
         t = self.tr
         menu = pystray.Menu(
-            pystray.MenuItem(t("tray_open"), lambda: self.after(0, self._show_window), default=True),
-            pystray.MenuItem(t("tray_mini"), lambda: self.after(0, self._toggle_mini)),
-            pystray.MenuItem(t("tray_pause"), lambda: self.after(0, self._toggle_pause_all)),
-            pystray.MenuItem(t("btn_produce").replace("🎬 ", ""), lambda: self.after(0, lambda: self._run("produce"))),
+            pystray.MenuItem(t("tray_open"), lambda: self._ui(self._show_window), default=True),
+            pystray.MenuItem(t("tray_mini"), lambda: self._ui(self._toggle_mini)),
+            pystray.MenuItem(t("tray_pause"), lambda: self._ui(self._toggle_pause_all)),
+            pystray.MenuItem(t("btn_produce").replace("🎬 ", ""), lambda: self._ui(lambda: self._run("produce"))),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem(t("tray_quit"), lambda: self.after(0, self._quit_app)))
+            pystray.MenuItem(t("tray_quit"), lambda: self._ui(self._quit_app)))
         icon = pystray.Icon("sgstudio", self._tray_image(), APP_NAME, menu)
         threading.Thread(target=icon.run, daemon=True, name="tray").start()
         return icon

@@ -183,7 +183,8 @@ class YouTube:
         return out
 
     def update_video(self, video_id: str, title: str | None = None, description: str | None = None,
-                     publish_at: str | None = None, privacy: str | None = None) -> None:
+                     publish_at: str | None = None, privacy: str | None = None,
+                     tags: list[str] | None = None) -> None:
         """Change title / description (A/B tests) or the planned publish time (50 units)."""
         yt = self._yt()
         cur = yt.videos().list(part="snippet,status", id=video_id).execute().get("items") or []
@@ -191,7 +192,7 @@ class YouTube:
             raise YouTubeError("video not found")
         item = cur[0]
         parts = []
-        if title is not None or description is not None:
+        if title is not None or description is not None or tags is not None:
             sn = {k: item["snippet"][k] for k in ("title", "description", "categoryId", "tags",
                                                    "defaultLanguage", "defaultAudioLanguage")
                   if k in item["snippet"]}
@@ -199,6 +200,14 @@ class YouTube:
                 sn["title"] = title[:100]
             if description is not None:
                 sn["description"] = description[:5000]
+            if tags is not None:
+                tg, total = [], 0
+                for x in tags:  # YouTube allows about 500 characters of tags
+                    x = str(x).strip().replace("<", "").replace(">", "")[:60]
+                    if x and total + len(x) + 1 <= 480:
+                        tg.append(x)
+                        total += len(x) + 1
+                sn["tags"] = tg
             item_body = {"id": video_id, "snippet": sn}
             parts.append("snippet")
         else:
@@ -221,6 +230,88 @@ class YouTube:
         for i in range(0, len(comment_ids), 50):
             self._yt().comments().setModerationStatus(
                 id=",".join(comment_ids[i:i + 50]), moderationStatus=status).execute()
+
+    # ------------------------------------------------------------ 1.5 account management
+    def video_health(self, video_ids: list[str]) -> dict[str, dict]:
+        """Problems YouTube shows on a video: rejected, blocked countries, age restriction (1 unit / 50)."""
+        out: dict[str, dict] = {}
+        yt = self._yt()
+        for i in range(0, len(video_ids), 50):
+            res = yt.videos().list(part="status,contentDetails", id=",".join(video_ids[i:i + 50])).execute()
+            for item in res.get("items", []):
+                st, cd = item.get("status", {}), item.get("contentDetails", {})
+                rr = cd.get("regionRestriction", {})
+                out[item["id"]] = {
+                    "privacy": st.get("privacyStatus", ""), "publish_at": st.get("publishAt", ""),
+                    "upload": st.get("uploadStatus", ""),
+                    "rejected": st.get("rejectionReason") or st.get("failureReason") or "",
+                    "blocked": rr.get("blocked") or [], "allowed": rr.get("allowed"),
+                    "age": (cd.get("contentRating") or {}).get("ytRating") == "ytAgeRestricted",
+                    "kids": st.get("madeForKids"),
+                }
+        return out
+
+    def playlists(self) -> list[dict]:
+        """The channel's own playlists (1 unit per 50)."""
+        out, token = [], None
+        while True:
+            res = self._yt().playlists().list(part="snippet,contentDetails", mine=True, maxResults=50,
+                                              pageToken=token).execute()
+            for p in res.get("items", []):
+                out.append({"id": p["id"], "title": p["snippet"]["title"],
+                            "count": p.get("contentDetails", {}).get("itemCount", 0)})
+            token = res.get("nextPageToken")
+            if not token or len(out) >= 200:
+                return out
+
+    def create_playlist(self, title: str, description: str = "", privacy: str = "public") -> str:
+        """New playlist (50 units)."""
+        res = self._yt().playlists().insert(part="snippet,status", body={
+            "snippet": {"title": title[:150], "description": description[:5000]},
+            "status": {"privacyStatus": privacy}}).execute()
+        return res["id"]
+
+    def add_to_playlist(self, playlist_id: str, video_id: str) -> None:
+        """Add a video to a playlist (50 units)."""
+        self._yt().playlistItems().insert(part="snippet", body={"snippet": {
+            "playlistId": playlist_id, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute()
+
+    def branding(self) -> dict:
+        """The channel's description, keywords and banner (1 unit)."""
+        items = self._yt().channels().list(part="brandingSettings,snippet", mine=True).execute().get("items") or []
+        if not items:
+            raise YouTubeError("This Google account has no YouTube channel.")
+        c = items[0]
+        bs = c.get("brandingSettings", {})
+        return {"id": c["id"], "title": c["snippet"]["title"],
+                "description": bs.get("channel", {}).get("description", c["snippet"].get("description", "")),
+                "keywords": bs.get("channel", {}).get("keywords", ""),
+                "banner": bs.get("image", {}).get("bannerExternalUrl", ""), "raw": bs}
+
+    def update_branding(self, description: str | None = None, keywords: str | None = None,
+                        banner_url: str | None = None) -> None:
+        """Change the channel description / keywords / banner; the other channel settings stay (50 units)."""
+        cur = self.branding()
+        channel = dict(cur["raw"].get("channel", {}))
+        if description is not None:
+            channel["description"] = description[:1000]
+        if keywords is not None:
+            channel["keywords"] = keywords[:500]
+        body = {"id": cur["id"], "brandingSettings": {"channel": channel}}
+        if banner_url:
+            body["brandingSettings"]["image"] = {"bannerExternalUrl": banner_url}
+        self._yt().channels().update(part="brandingSettings", body=body).execute()
+
+    def upload_banner(self, image: Path) -> str:
+        """Upload a banner picture (16:9, min 2048x1152, max 6 MB) and put it on the channel (100 units)."""
+        from googleapiclient.http import MediaFileUpload
+        mime = "image/png" if str(image).lower().endswith(".png") else "image/jpeg"
+        res = self._yt().channelBanners().insert(media_body=MediaFileUpload(str(image), mimetype=mime)).execute()
+        url = res.get("url", "")
+        if not url:
+            raise YouTubeError("YouTube did not accept the banner")
+        self.update_branding(banner_url=url)
+        return url
 
     def public_channels(self, refs: list[str]) -> list[dict]:
         """Public numbers of other channels (ids 'UC…' or '@handles'), 1 unit each."""

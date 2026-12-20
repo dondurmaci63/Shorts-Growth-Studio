@@ -160,14 +160,28 @@ CHANNEL_DEFAULTS: dict = {
     # 1.4: analytics
     "competitors": [],           # public channel ids / @handles to follow
     "weekly_report": True,       # weekly summary by Telegram / e-mail
+    # 1.5: account management
+    "inbox": True,               # read the channel's Gmail (after "Connect Gmail"), sort and summarise it
+    "inbox_minutes": 30,         # how often new mails are read
+    "mail_notify": True,         # tell the owner about important / risky mails
+    "morning": True,             # morning summary every day
+    "morning_time": "08:30",     # in the audience's time zone
+    "morning_notify": True,      # also by Telegram / e-mail (if set up) and as a desktop pop-up
+    "health_check": True,        # look for rejected / hidden / age-restricted / blocked videos daily
+    "auto_playlists": True,      # put new videos into topic playlists
+    "refresh_old": True,         # new title/description/tags ideas for weak old videos (weekly)
+    "refresh_auto": False,       # apply those ideas without asking
+    "community_drafts": True,    # 3 community post drafts every week
+    "business_email": "",        # contact address for the media kit
 }
 
 DEFAULTS: dict = {
     "ui": {
         "language": "tr",
         "appearance": "dark",    # dark / light / system
-        "accent": "red",
-        "theme": "classic",      # classic / midnight / graphite / ocean / forest / sunset
+        "accent": "aurora",
+        "theme": "aurora",       # aurora (1.5) / classic / midnight / graphite / ocean / forest / sunset
+        "animations": True,      # 1.5: smooth page changes, counters and charts
         "scale": 1.0,
         "close_to_tray": True,   # 1.4: the X keeps the autopilot running in the tray
         "start_minimized": True,  # when started with Windows
@@ -230,6 +244,17 @@ DEFAULTS: dict = {
     "platforms": {
         "tiktok": {"client_key": "", "client_secret": ""},
         "instagram": {"app_id": "", "app_secret": ""},
+    },
+    "storage": {
+        "enabled": True,          # 1.5: reports, analyses, statistics and videos go to Google Drive
+        "account_email": "",      # the Google account that keeps the data (can differ from the channels)
+        "root_id": "",            # the app's own "SG Studio Veri" folder
+        "folders": {},
+        "videos": True,           # also the finished videos and thumbnails
+        "stats": True,            # statistics + daily analysis files
+        "delete_local": False,    # free disk space: delete a video from this PC once it is safely in Drive
+        "every_hours": 6,
+        "ask_account": False,     # show the "which Drive account?" question once
     },
     "web": {
         "enabled": False,         # web panel in the browser (http://127.0.0.1:port)
@@ -354,8 +379,19 @@ def load() -> dict:
         cfg["update"]["repo"] = DEFAULTS["update"]["repo"]
     secrets.walk(cfg, secrets.reveal)
     _migrate_14(cfg)
+    _migrate_15(cfg)
     save(cfg)
     return cfg
+
+
+def _migrate_15(cfg: dict) -> None:
+    """1.5: the new look once, and ask which Google Drive account keeps the data."""
+    if int(cfg.get("config_version") or 0) < 15:
+        cfg["ui"]["theme"], cfg["ui"]["accent"] = "aurora", "aurora"
+        cfg["storage"]["ask_account"] = True
+        if cfg["update"].get("drive_folder_id"):
+            cfg["update"]["drive_folder_id"] = ""  # old reports folder; 1.5 uses "SG Studio Veri"
+        cfg["config_version"] = 15
 
 
 def _migrate_14(cfg: dict) -> None:

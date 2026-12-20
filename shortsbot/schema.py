@@ -26,7 +26,7 @@ ENUMS = {
 }
 RANGES = {  # key: (min, max)
     "voice_rate": (0.5, 2.0), "bgm_volume": (0.0, 1.0), "font_size": (20, 200),
-    "auto_reply_per_day": (0, 200), "prepare_hours": (0, 48), "video_clip_duration": (1, 10),
+    "auto_reply_per_day": (0, 200), "inbox_minutes": (5, 1440), "prepare_hours": (0, 48), "video_clip_duration": (1, 10),
     "caption_size": (0, 200), "approve_first": (0, 1000), "news_per_day": (0, 10),
 }
 APP_RANGES = {
@@ -64,9 +64,10 @@ def check_channel(ch: dict) -> list[str]:
                 err("upload_times", f"'{x}' is not HH:MM")
         if len(set(times)) != len(times):
             err("upload_times", "the same time is listed twice")
-    rt = ch.get("daily_report_time", "23:30")
-    if not isinstance(rt, str) or not _TIME.match(rt):
-        err("daily_report_time", f"'{rt}' is not HH:MM")
+    for key, dflt in (("daily_report_time", "23:30"), ("morning_time", "08:30")):
+        rt = ch.get(key, dflt)
+        if not isinstance(rt, str) or not _TIME.match(rt):
+            err(key, f"'{rt}' is not HH:MM")
     tz = ch.get("timezone") or ""
     if tz and config.zone(tz) is None:
         err("timezone", f"unknown time zone '{tz}'")

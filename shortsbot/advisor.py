@@ -7,14 +7,22 @@ Weekly, after the daily report, the suggestions are checked again as the channel
 """
 from __future__ import annotations
 
+import hashlib
 import logging
+import re
 import time
 
 from . import brain, languages, media, style
 
 log = logging.getLogger("shortsbot")
 
-GROUPS = ["schedule", "content", "voice", "style", "sound", "visuals", "quality", "growth"]
+GROUPS = ["schedule", "content", "voice", "style", "sound", "visuals", "quality", "growth", "account"]
+
+# niche words -> YouTube category (first match wins)
+_CATEGORY = [(r"tech|software|gadget|phone|computer|\bai\b|teknoloji|yazılım|bilim|science|space|uzay", "28"),
+             (r"gaming|game|oyun", "20"), (r"music|müzik|song", "10"), (r"sport|spor|football|futbol", "17"),
+             (r"how ?to|diy|tutorial|recipe|tarif|nasıl", "26"), (r"comedy|fun|meme|prank|eğlence|komik", "24"),
+             (r"history|tarih|fact|bilgi|education|eğitim|learn", "27")]
 
 ADVICE_SCHEMA = {
     "type": "object",
@@ -122,19 +130,81 @@ def suggest(cfg: dict, ch: dict, d=None, llm=None, ai_reason_lang: str = "Englis
     out.append(_item("growth", "series", True, "r_series"))
     out.append(_item("growth", "first_comment", True, "r_first_comment"))
 
+    # 1.5: every other setting too, so one click sets the whole channel
+    concept = f"{ch.get('niche', '')} {ch.get('description', '')} {ch.get('youtube_title') or ch.get('name', '')}".lower()
+    cat = next((c for pat, c in _CATEGORY if re.search(pat, concept)), ch.get("category_id") or "27")
+    out.append(_item("content", "category_id", cat, "r_category"))
+    out.append(_item("content", "tone", "auto", "r_tone"))
+    for key, value in (("subtitle_position", "center"), ("video_clip_duration", 3), ("font_size", 75)):
+        out.append(_item("visuals", key, value, "r_video_defaults"))
+    music = next((it["value"] for it in out if it["key"] == "music"), "none")
+    out.append(_item("sound", "bgm_volume", 0.15 if music != "none" else ch.get("bgm_volume", 0.15), "r_volume"))
+    for key, value in (("privacy_status", "public"), ("made_for_kids", False), ("contains_synthetic_media", True)):
+        out.append(_item("schedule", key, value, "r_publish_defaults"))
+    for key in ("originality", "sensitive_guard"):
+        out.append(_item("quality", key, True, "r_policy"))
+    for key in ("ab_titles", "ab_thumbnails", "comment_classify", "reply_drafts", "weekly_report"):
+        out.append(_item("growth", key, True, "r_growth_tools"))
+    out.append(_item("growth", "comment_moderation", "hold", "r_moderation"))
+    for key in ("inbox", "morning", "health_check", "auto_playlists", "refresh_old", "community_drafts",
+                "mail_notify", "morning_notify"):
+        out.append(_item("account", key, True, "r_account"))
+
     if llm is not None and llm.ready():
-        out = _with_ai(llm, ch, out, ai_reason_lang)
+        ai_refine(llm, ch, d, out, ai_reason_lang)
+        out = with_cached_ai(ch, d, out)
     return out
 
 
-def _with_ai(llm, ch: dict, out: list[dict], lang: str) -> list[dict]:
-    """One small AI call refines style, sound, voice and audience from the channel's concept."""
+def _sig(ch: dict) -> str:
+    text = "|".join(str(ch.get(k) or "") for k in ("youtube_title", "name", "niche", "description", "region_code"))
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+
+
+def ai_stale(ch: dict, d) -> bool:
+    """True when the AI picks are missing, older than a week or the channel's concept changed."""
+    if d is None:
+        return True
+    c = d.kv_get("advice_ai") or {}
+    return c.get("sig") != _sig(ch) or time.time() - c.get("at", 0) > 7 * 86400
+
+
+def with_cached_ai(ch: dict, d, out: list[dict]) -> list[dict]:
+    """Put the remembered AI picks on top of the rule-based suggestions (instant, no AI call)."""
+    c = (d.kv_get("advice_ai") or {}) if d is not None else {}
+    if not c or c.get("sig") != _sig(ch):
+        return out
+    text = c.get("text", "")
+    picks = c.get("picks") or {}
+    out = [dict(it) for it in out]
+    for item in out:
+        v = picks.get(item["key"])
+        if v:
+            item.update(value=v, reason="r_ai", params={"text": text})
+    have = {it["key"] for it in out}
+    for key, group in (("host_personality", "voice"), ("audience", "content"), ("trend_queries", "content")):
+        v = (c.get("extra") or {}).get(key)
+        if v:
+            if key in have:
+                for it in out:
+                    if it["key"] == key:
+                        it.update(value=v, reason="r_ai", params={"text": text})
+            else:
+                out.append(_item(group, key, v, "r_ai", text=text))
+    return out
+
+
+def ai_refine(llm, ch: dict, d, out: list[dict], lang: str) -> dict | None:
+    """One small AI call picks style, sound, voice and audience from the channel's concept.
+
+    The answer is remembered for a week (until the concept changes), so the Best settings button
+    never waits for the AI: it uses the remembered picks at once and refreshes them in the background.
+    """
     titles = []
     try:
-        from . import db as _db
-        d = _db.for_channel(ch["id"])
-        titles = [r["title"] for r in d.query("SELECT title FROM videos WHERE status='uploaded' "
-                                              "ORDER BY id DESC LIMIT 12")]
+        if d is not None:
+            titles = [r["title"] for r in d.query("SELECT title FROM videos WHERE status='uploaded' "
+                                                  "ORDER BY id DESC LIMIT 12")]
     except Exception:
         pass
     brief = (f"Channel name: {ch.get('youtube_title') or ch.get('name')}\nNiche: {ch.get('niche')}\n"
@@ -149,22 +219,16 @@ def _with_ai(llm, ch: dict, out: list[dict], lang: str) -> list[dict]:
                      ADVICE_SCHEMA, max_tokens=1500)
     except Exception as e:
         log.info("AI settings advice skipped: %s", e)
-        return out
-    text = (a.get("reason") or "").strip()[:160]
-    repl = {"style_pack": a.get("style_pack"), "fx_level": a.get("fx_level"), "music_genre": a.get("music_genre"),
-            "voice_gender": a.get("voice_gender"), "voice_energy": a.get("voice_energy")}
-    for item in out:
-        v = repl.get(item["key"])
-        if v:
-            item.update(value=v, reason="r_ai", params={"text": text})
-    if (a.get("host_personality") or "").strip():
-        out.append(_item("voice", "host_personality", a["host_personality"].strip()[:200], "r_ai", text=text))
-    if (a.get("audience") or "").strip():
-        out.append(_item("content", "audience", a["audience"].strip()[:120], "r_ai", text=text))
-    q = [x.strip() for x in a.get("trend_queries") or [] if x.strip()][:5]
-    if q:
-        out.append(_item("content", "trend_queries", q, "r_ai", text=text))
-    return out
+        return None
+    cache = {"sig": _sig(ch), "at": time.time(), "text": (a.get("reason") or "").strip()[:160],
+             "picks": {k: a.get(k) for k in ("style_pack", "fx_level", "music_genre", "voice_gender", "voice_energy")
+                       if a.get(k)},
+             "extra": {"host_personality": (a.get("host_personality") or "").strip()[:200],
+                       "audience": (a.get("audience") or "").strip()[:120],
+                       "trend_queries": [x.strip() for x in a.get("trend_queries") or [] if x.strip()][:5]}}
+    if d is not None:
+        d.kv_set("advice_ai", cache)
+    return cache
 
 
 def changes(ch: dict, items: list[dict]) -> list[dict]:
@@ -194,6 +258,6 @@ def recheck(cfg: dict, ch: dict, d) -> list[dict]:
     if time.time() - last.get("at", 0) < 7 * 86400:
         return []
     locked = set(ch.get("locked") or [])
-    diff = [c for c in changes(ch, suggest(cfg, ch, d)) if c["group"] not in locked]
+    diff = [c for c in changes(ch, with_cached_ai(ch, d, suggest(cfg, ch, d))) if c["group"] not in locked]
     d.kv_set("advice", {"at": time.time(), "changes": diff})
     return diff

@@ -131,6 +131,40 @@ CREATE TABLE IF NOT EXISTS faq (
     answer TEXT NOT NULL,
     uses INTEGER DEFAULT 0
 );
+-- 1.5: inbox, alerts, suggestions waiting for the owner
+CREATE TABLE IF NOT EXISTS mails (
+    id TEXT PRIMARY KEY,                      -- Gmail message id
+    thread_id TEXT,
+    received_at REAL,
+    from_addr TEXT, from_name TEXT, subject TEXT, snippet TEXT, body TEXT, attachments TEXT,
+    category TEXT,                            -- sponsor/collab/fan/business/platform/spam/other
+    priority INTEGER DEFAULT 1,               -- 1 normal, 2 important, 3 urgent
+    summary TEXT,
+    offer TEXT,                               -- JSON: brand, amount, currency, deliverables, deadline
+    risk TEXT,                                -- why it may be a scam / phishing ('' = none)
+    draft TEXT,                               -- reply draft (the owner sends it)
+    status TEXT DEFAULT 'new',                -- new/seen/done
+    analyzed INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS mails_time ON mails(received_at);
+CREATE TABLE IF NOT EXISTS alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT UNIQUE,                          -- one alert per problem
+    created_at REAL,
+    level TEXT,                               -- high/medium/info
+    kind TEXT,                                -- rejected/hidden/age/region/mail/token/quota ...
+    title TEXT, detail TEXT, link TEXT,
+    done INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS suggestions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at REAL,
+    kind TEXT NOT NULL,                       -- refresh/community/playlist
+    video_id INTEGER,
+    youtube_id TEXT,
+    data TEXT,                                -- JSON
+    status TEXT DEFAULT 'pending'             -- pending/applied/dismissed/failed
+);
 """
 
 class DB:

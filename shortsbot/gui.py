@@ -19,10 +19,11 @@ from tkinter import filedialog, messagebox, ttk
 
 import customtkinter as ctk
 
-from . import (__version__, actions, advisor, brain, config, db, edit, errors, languages, media, power, quota, schema,
-               style, updater)
+from . import (__version__, account, actions, advisor, brain, charts, config, db, edit, errors, languages, media,
+               power, quota, schema, style, updater)
 from .engine import Engine, forget_connection, is_connected, youtube_for
-from .gui14 import APP_NAME, Studio14, video_row_times
+from .gui14 import APP_NAME, video_row_times
+from .gui15 import CHANNEL_PAGES, NAV, SETTINGS_PAGES, NavView, Pager, Studio15
 from .i18n import LANGUAGE_NAMES_EN, UI_LANGUAGES, num, pct, t
 from .llm import LLM, PROVIDERS
 
@@ -32,11 +33,15 @@ ACCENTS = {
     "red": ("#E53935", "#C62828"), "blue": ("#1E88E5", "#1565C0"), "green": ("#43A047", "#2E7D32"),
     "purple": ("#8E24AA", "#6A1B9A"), "orange": ("#FB8C00", "#EF6C00"), "pink": ("#D81B60", "#AD1457"),
     "teal": ("#00897B", "#00695C"),
+    # 1.5: vivid
+    "aurora": ("#7C4DFF", "#6A3DF0"), "cyan": ("#06B6D4", "#0891B2"), "magenta": ("#E91E8C", "#C2177A"),
+    "sunrise": ("#FF6B35", "#E85A28"),
 }
 CARD = ("#FFFFFF", "#1F2329")
 CREATOR = "Konserve"
 # theme -> (light: window, panel, card), (dark: window, panel, card)
 THEMES = {
+    "aurora": (("#F3F5FC", "#E8ECF8", "#FFFFFF"), ("#0A0E1A", "#0F1426", "#151B33")),  # 1.5 default
     "classic": (("gray92", "gray86", "#FFFFFF"), ("gray14", "gray17", "#1F2329")),
     "midnight": (("#EEF2FA", "#E3E9F5", "#FFFFFF"), ("#0D1220", "#141B2D", "#1B2438")),
     "graphite": (("#F2F2F2", "#E6E6E6", "#FFFFFF"), ("#121212", "#1B1B1B", "#242424")),
@@ -70,6 +75,22 @@ def apply_theme(name: str, accent: str = "red") -> None:
     th["CTkFrame"]["fg_color"] = [light[1], dark[1]]
     th["CTkFrame"]["top_fg_color"] = [light[2], dark[2]]
     CARD = (light[2], dark[2])
+    # 1.5: inputs and text boxes in the theme's colours (no grey boxes on a coloured window)
+    field = [_mix(light[2], "#000000", 0.03), _mix(dark[1], "#000000", 0.25)]
+    for widget, key in (("CTkTextbox", "fg_color"), ("CTkEntry", "fg_color"), ("CTkComboBox", "fg_color")):
+        if widget in th and key in th[widget]:
+            th[widget][key] = field
+    for widget, key in (("CTkEntry", "border_color"), ("CTkComboBox", "border_color")):
+        if widget in th and key in th[widget]:
+            th[widget][key] = [_mix(light[2], "#000000", 0.15), _mix(dark[2], "#FFFFFF", 0.12)]
+    if "CTkSegmentedButton" in th:
+        th["CTkSegmentedButton"]["unselected_color"] = [light[1], _mix(dark[2], "#FFFFFF", 0.06)]
+        th["CTkSegmentedButton"]["unselected_hover_color"] = [_mix(light[1], a, 0.2), _mix(dark[2], a, 0.3)]
+        th["CTkSegmentedButton"]["fg_color"] = [light[1], _mix(dark[2], "#FFFFFF", 0.06)]
+
+
+def _mix(a: str, b: str, k: float) -> str:
+    return charts.mix(a, b, k) if a.startswith("#") else a
 MUTED = ("#5F6368", "#9AA0A6")
 CATEGORIES = {"27": "cat_education", "24": "cat_entertainment", "28": "cat_science", "22": "cat_people",
               "26": "cat_howto", "17": "cat_sports", "20": "cat_gaming", "10": "cat_music"}
@@ -87,7 +108,7 @@ class QueueLogHandler(logging.Handler):
 sanitize = errors.sanitize
 
 
-class App(Studio14, ctk.CTk):
+class App(Studio15, ctk.CTk):
     def __init__(self, start_hidden: bool = False):
         self.cfg = config.load()
         self.L = self.cfg["ui"]["language"]
@@ -97,7 +118,10 @@ class App(Studio14, ctk.CTk):
         ctk.set_widget_scaling(scale)
         ctk.set_window_scaling(scale)
         super().__init__()
-        self.accent, self.accent_hover = ACCENTS.get(self.cfg["ui"].get("accent"), ACCENTS["red"])
+        self.accent, self.accent_hover = ACCENTS.get(self.cfg["ui"].get("accent"), ACCENTS["aurora"])
+        self.card_color = CARD
+        light, dark = THEMES.get(self.cfg["ui"].get("theme", "aurora"), THEMES["aurora"])
+        self.hover_color = (charts.mix(light[2], self.accent, 0.12), charts.mix(dark[2], self.accent, 0.22))
         self.title(f"{APP_NAME} v{__version__}")
         self.geometry("1320x840")
         self.minsize(1150, 720)
@@ -131,6 +155,10 @@ class App(Studio14, ctk.CTk):
         self.after(300, self._poll)
         self.after(1200, self._whats_new)
         self.after(1600, self._first_run_hint)
+        self.after(2500, self._storage_prompt)
+        self._ui_q = queue.Queue()
+        self.after(60, self._ui_pump)
+        self.after(600, self._glow_tick)
         if self.cfg["update"].get("check_on_start", True):
             self.after(4000, lambda: self._check_update(silent=True))
 
@@ -213,22 +241,28 @@ class App(Studio14, ctk.CTk):
     # ============================================================== layout
     def _build(self):
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(1, weight=1)
+        self.grid_rowconfigure(2, weight=1)
         self._build_header()
-        self.tabs = ctk.CTkTabview(self, segmented_button_selected_color=self.accent,
-                                   segmented_button_selected_hover_color=self.accent_hover)
-        self.tabs.grid(row=1, column=0, sticky="nsew", padx=10, pady=(4, 10))
-        self.tab_names = {k: self.tr(k) for k in ("tab_dashboard", "tab_videos", "tab_calendar", "tab_comments",
-                                                  "tab_analytics", "tab_trends", "tab_reports", "tab_topics",
-                                                  "tab_channels", "tab_settings", "tab_logs")}
-        for name in self.tab_names.values():
-            self.tabs.add(name)
+        self.glow = tk.Canvas(self, height=4, highlightthickness=0, bg=self.chart_bg)
+        self.glow.grid(row=1, column=0, sticky="ew")
+        self.tabs = NavView(self, self)  # 1.5: sidebar instead of a row of tabs
+        self.tabs.grid(row=2, column=0, sticky="nsew", padx=10, pady=(8, 10))
+        self.tab_names = {k: self.tr(k) for k, icon in NAV if icon}
+        for k, icon in NAV:
+            if icon:
+                self.tabs.add(self.tab_names[k], icon)
+            else:
+                self.tabs.heading(self.tr(k))
+        self._stale: set[str] = set()
+        self.tabs.on_change = self._on_page
         tab = lambda k: self.tabs.tab(self.tab_names[k])  # noqa: E731
         self._build_dashboard(tab("tab_dashboard"))
         self._build_videos(tab("tab_videos"))
         self._build_calendar(tab("tab_calendar"))
         self._build_comments(tab("tab_comments"))
         self._build_analytics(tab("tab_analytics"))
+        self._build_account(tab("tab_account"))
+        self._build_inbox(tab("tab_inbox"))
         self._build_trends(tab("tab_trends"))
         self._build_reports(tab("tab_reports"))
         self._build_topics(tab("tab_topics"))
@@ -298,16 +332,17 @@ class App(Studio14, ctk.CTk):
         kpis = ctk.CTkFrame(tab, fg_color="transparent")
         kpis.grid(row=0, column=0, columnspan=3, sticky="ew")
         self.kpi = {}
-        tiles = [("subs", "👥", "kpi_subs", "#1E88E5"), ("views7", "👁", "kpi_views7", "#8E24AA"),
-                 ("total", "📊", "kpi_total", "#00897B"), ("retention", "⏱", "kpi_retention", "#FB8C00"),
-                 ("today", "📤", "kpi_today", "#43A047"), ("next", "⏰", "kpi_next", "#E53935")]
+        tiles = [("subs", "👥", "kpi_subs", "#7C4DFF"), ("views7", "👁", "kpi_views7", "#FF4D9D"),
+                 ("total", "📊", "kpi_total", "#22D3EE"), ("retention", "⏱", "kpi_retention", "#FFB020"),
+                 ("today", "📤", "kpi_today", "#34D399"), ("next", "⏰", "kpi_next", "#F97316")]
         for i, (key, icon, label, color) in enumerate(tiles):
-            kpis.grid_columnconfigure(i, weight=1)
-            c = ctk.CTkFrame(kpis, fg_color=CARD, corner_radius=14, border_width=2, border_color=color)
+            kpis.grid_columnconfigure(i, weight=1, uniform="kpi")
+            c = ctk.CTkFrame(kpis, fg_color=CARD, corner_radius=18)
             c.grid(row=0, column=i, sticky="ew", padx=4, pady=4)
+            ctk.CTkFrame(c, height=4, corner_radius=2, fg_color=color).pack(fill="x", padx=14, pady=(10, 0))
             ctk.CTkLabel(c, text=f"{icon}  {self.tr(label)}", text_color=MUTED,
-                         font=ctk.CTkFont(size=12)).pack(anchor="w", padx=14, pady=(10, 0))
-            v = ctk.CTkLabel(c, text="–", font=ctk.CTkFont(size=24, weight="bold"), text_color=color)
+                         font=ctk.CTkFont(size=12)).pack(anchor="w", padx=14, pady=(6, 0))
+            v = ctk.CTkLabel(c, text="–", font=ctk.CTkFont(size=26, weight="bold"), text_color=color)
             v.pack(anchor="w", padx=14, pady=(0, 10))
             self.kpi[key] = v
 
@@ -345,12 +380,10 @@ class App(Studio14, ctk.CTk):
         self.best_hours_lbl = ctk.CTkLabel(yrow, text="", font=ctk.CTkFont(size=12), text_color=MUTED)
         self.best_hours_lbl.grid(row=0, column=4, rowspan=2, padx=12)
 
-        chart = self._card(tab, self.tr("chart_title"), row=2, column=0, columnspan=2, sticky="nsew",
+        chart = self._card(tab, "📈 " + self.tr("chart_title"), row=2, column=0, columnspan=2, sticky="nsew",
                            padx=4, pady=4)
-        self.chart = tk.Canvas(chart, bg=self.chart_bg, highlightthickness=0, height=200)
-        self.chart.pack(fill="both", expand=True, padx=10, pady=10)
-        self.chart.bind("<Configure>", lambda e: self._draw_chart())
-        rep = self._card(tab, "🧠 " + self.tr("latest_analysis"), row=2, column=2, sticky="nsew", padx=4, pady=4)
+        self.chart = self._canvas(chart, 200)  # 1.5: animated chart with hover values
+        rep = self._card(tab, "☀ " + self.tr("mo_card"), row=2, column=2, sticky="nsew", padx=4, pady=4)
         self.dash_report = ctk.CTkTextbox(rep, wrap="word", fg_color="transparent", font=ctk.CTkFont(size=13))
         self.dash_report.pack(fill="both", expand=True, padx=8, pady=8)
         vids = self._card(tab, "🎞 " + self.tr("recent_videos"), row=3, column=0, columnspan=2, sticky="nsew",
@@ -531,27 +564,39 @@ class App(Studio14, ctk.CTk):
     # ------------------------------------------------------------- channels
     def _form_field(self, parent, store, r, key, label, value, kind="entry", options=None, hint="",
                     secret=False, command=None):
-        ctk.CTkLabel(parent, text=label, anchor="w").grid(row=r, column=0, sticky="w", padx=8, pady=4)
+        """One setting: name in bold with a short, clear explanation under it, the control on the right."""
+        if isinstance(parent, Pager):
+            parent = parent.cur
+        cell = ctk.CTkFrame(parent, fg_color="transparent")
+        cell.grid(row=r, column=0, sticky="nw", padx=(10, 6), pady=(6, 2))
+        ctk.CTkLabel(cell, text=label, anchor="w", justify="left", wraplength=340,
+                     font=ctk.CTkFont(size=13, weight="bold")).pack(anchor="w")
+        if hint:
+            ctk.CTkLabel(cell, text=hint, text_color=MUTED, anchor="w", wraplength=340, justify="left",
+                         font=ctk.CTkFont(size=11)).pack(anchor="w")
         if kind == "option":
-            w = ctk.CTkOptionMenu(parent, values=options, command=command)
+            w = ctk.CTkOptionMenu(parent, values=options, command=command, width=260, dynamic_resizing=False)
             w.set(str(value))
+            sticky = "w"
         elif kind == "switch":
             w = ctk.CTkSwitch(parent, text="", progress_color=self.accent)
             if value:
                 w.select()
+            sticky = "w"
         else:
             w = ctk.CTkEntry(parent, show="•" if secret else "")
             w.insert(0, str(value))
-        w.grid(row=r, column=1, sticky="ew", padx=8, pady=4)
-        if hint:
-            ctk.CTkLabel(parent, text=hint, text_color=MUTED, anchor="w", wraplength=380, justify="left",
-                         font=ctk.CTkFont(size=11)).grid(row=r, column=2, sticky="w", padx=8, pady=5)
+            sticky = "ew"
+        w.grid(row=r, column=1, sticky=sticky, padx=8, pady=(8, 2))
         store[key] = w
         return w
 
     def _section(self, parent, r, title):
-        ctk.CTkLabel(parent, text=title, font=ctk.CTkFont(size=16, weight="bold"),
-                     text_color=self.accent).grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=(16, 4))
+        if isinstance(parent, Pager):
+            parent.switch_for(title)
+            parent = parent.cur
+        ctk.CTkLabel(parent, text=title, font=ctk.CTkFont(size=17, weight="bold"),
+                     text_color=self.accent).grid(row=r, column=0, columnspan=2, sticky="w", padx=8, pady=(16, 2))
 
     def _build_channels(self, tab):
         tab.grid_columnconfigure(1, weight=1)
@@ -571,31 +616,31 @@ class App(Studio14, ctk.CTk):
         for w in self.channel_form_host.winfo_children():
             w.destroy()
         ch = self.ch
-        sf = ctk.CTkScrollableFrame(self.channel_form_host, fg_color="transparent")
-        sf.pack(fill="both", expand=True, padx=4, pady=4)
-        sf.grid_columnconfigure(1, weight=1)
+        sf = Pager(self, self.channel_form_host, CHANNEL_PAGES)  # 1.5: settings in short sub-tabs
+        self.channel_pager = sf
         self.cf: dict = {}
         r = 0
         self._section(sf, r, f"📺 {ch['name']}"); r += 1
-        yt_row = ctk.CTkFrame(sf, fg_color="transparent")
-        yt_row.grid(row=r, column=0, columnspan=3, sticky="w", padx=8)
+        yt_row = ctk.CTkFrame(sf.cur, fg_color="transparent")
+        yt_row.grid(row=r, column=0, columnspan=2, sticky="w", padx=8)
         self._btn(yt_row, self.tr("connect_youtube"), self._connect_youtube, primary=True).pack(side="left")
         ctk.CTkButton(yt_row, text=self.tr("disconnect"), fg_color="#444", width=110,
                       command=self._disconnect_youtube).pack(side="left", padx=6)
         self.yt_state = ctk.CTkLabel(yt_row, text="", anchor="w")
         self.yt_state.pack(side="left", padx=8)
         r += 1
-        best_row = ctk.CTkFrame(sf, fg_color="transparent")
-        best_row.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=(6, 0))
-        self.best_btn = self._btn(best_row, "✨ " + self.tr("best_settings"), self._best_settings)
-        self.best_btn.pack(side="left")
+        foot = sf.footer
+        self._btn(foot, "💾 " + self.tr("save_channel"), self._save_channel, primary=True, height=40).pack(side="left")
+        self.best_btn = ctk.CTkButton(foot, text="✨ " + self.tr("best_settings_one"), height=40, fg_color="#FF4D9D",
+                                      hover_color="#E03E89", font=ctk.CTkFont(size=13, weight="bold"),
+                                      command=self._best_settings)
+        self.best_btn.pack(side="left", padx=8)
         advice = (db.for_channel(ch["id"]).kv_get("advice") or {}).get("changes") or []
         if advice:
-            ctk.CTkLabel(best_row, text="🔔 " + self.tr("advice_new").format(n=len(advice)),
-                         text_color=self.accent).pack(side="left", padx=(8, 0))
-        ctk.CTkLabel(best_row, text=self.tr("h_best_settings"), text_color=MUTED, wraplength=520,
-                     justify="left").pack(side="left", padx=10)
-        r += 1
+            ctk.CTkLabel(foot, text="🔔 " + self.tr("advice_new").format(n=len(advice)),
+                         text_color=self.accent).pack(side="left", padx=(4, 0))
+        ctk.CTkLabel(foot, text=self.tr("h_best_fast"), text_color=MUTED, wraplength=520, justify="left",
+                     font=ctk.CTkFont(size=11)).pack(side="left", padx=10)
 
         self._section(sf, r, self.tr("sec_content")); r += 1
         f = lambda *a, **k: self._form_field(sf, self.cf, *a, **k)  # noqa: E731
@@ -627,7 +672,7 @@ class App(Studio14, ctk.CTk):
         f(r, "voice_name", self.tr("f_voice"), ch.get("voice_name") or self.tr("voice_auto"), kind="option",
           options=[self.tr("voice_auto")], hint=self.tr("h_voice")); r += 1
         self._refresh_voice_options(keep=ch.get("voice_name") or self.tr("voice_auto"))
-        prow = ctk.CTkFrame(sf, fg_color="transparent")
+        prow = ctk.CTkFrame(sf.cur, fg_color="transparent")
         prow.grid(row=r, column=1, sticky="w", padx=8)
         self.preview_btn = self._btn(prow, "🔊 " + self.tr("preview_voice"), self._preview_voice)
         self.preview_btn.pack(side="left")
@@ -668,7 +713,7 @@ class App(Studio14, ctk.CTk):
         f(r, "thumbnail", self.tr("f_thumbnail"), ch.get("thumbnail", True), kind="switch",
           hint=self.tr("h_thumbnail")); r += 1
         f(r, "video_qc", self.tr("f_video_qc"), ch.get("video_qc", True), kind="switch", hint=self.tr("h_video_qc")); r += 1
-        srow = ctk.CTkFrame(sf, fg_color="transparent")
+        srow = ctk.CTkFrame(sf.cur, fg_color="transparent")
         srow.grid(row=r, column=1, sticky="w", padx=8)
         self.style_preview_btn = self._btn(srow, "🎬 " + self.tr("preview_style"), self._preview_style)
         self.style_preview_btn.pack(side="left")
@@ -757,8 +802,7 @@ class App(Studio14, ctk.CTk):
         f(r, "auto_reply_per_day", self.tr("f_reply_limit"), ch.get("auto_reply_per_day", 10), kind="option",
           options=["5", "10", "20", "40"], hint=self.tr("h_reply_limit")); r += 1
         r = self._channel_form14(sf, f, ch, r)
-        self._btn(sf, self.tr("save_channel"), self._save_channel, primary=True, height=40).grid(
-            row=r, column=0, sticky="w", padx=8, pady=16)
+        r = self._channel_form15(sf, f, ch, r)
 
     def _content_lang_changed(self, value):
         code = value.rsplit("(", 1)[1].rstrip(")")
@@ -806,9 +850,9 @@ class App(Studio14, ctk.CTk):
                     subprocess.Popen(["xdg-open", str(dest)])
             except Exception as e:
                 err = str(e)
-            self.after(0, lambda: self.preview_btn.configure(state="normal", text="🔊 " + self.tr("preview_voice")))
+            self._ui(lambda: self.preview_btn.configure(state="normal", text="🔊 " + self.tr("preview_voice")))
             if err:
-                self.after(0, lambda: messagebox.showerror(self.tr("preview_voice"), err))
+                self._ui(lambda: messagebox.showerror(self.tr("preview_voice"), err))
         threading.Thread(target=work, daemon=True, name="voice-preview").start()
 
     # field -> label key for the Best settings window
@@ -824,6 +868,13 @@ class App(Studio14, ctk.CTk):
         "watermark": "f_watermark", "outro": "f_outro", "fact_check": "f_fact_check",
         "quality_loop": "f_quality_loop", "research_similar": "f_research", "video_qc": "f_video_qc",
         "profanity_filter": "f_profanity", "series": "f_series", "first_comment": "f_first_comment",
+        # 1.5
+        "subtitle_position": "f_subtitle_pos", "font_size": "f_font_size", "bgm_volume": "f_music_volume",
+        "video_clip_duration": "f_clip_duration", "category_id": "f_category", "privacy_status": "f_privacy",
+        "made_for_kids": "f_kids", "contains_synthetic_media": "f_synthetic", "tone": "f_tone",
+        "originality": "f_originality", "sensitive_guard": "f_sensitive", "ab_titles": "f_ab_titles",
+        "ab_thumbnails": "f_ab_thumbs", "comment_classify": "f_classify", "comment_moderation": "f_moderation",
+        "reply_drafts": "f_reply_drafts", "weekly_report": "f_weekly",
     }
 
     def _advice_value(self, key, value) -> str:
@@ -835,39 +886,21 @@ class App(Studio14, ctk.CTk):
             return {"timezone": self.tr("tz_local"), "voice_name": self.tr("voice_auto")}.get(key, "—")
         prefix = {"style_pack": "pack_", "fx_level": "fx_", "music_genre": "genre_", "sfx_source": "src_",
                   "sticker_source": "src_", "music": "music_", "voice_gender": "gender_", "voice_energy": "energy_",
-                  "video_length": "len_", "captions": "captions_"}.get(key)
+                  "video_length": "len_", "captions": "captions_", "comment_moderation": "mod_", "tone": "tone_",
+                  "privacy_status": "pv_", "subtitle_position": "pos_"}.get(key)
         if prefix:
             name = "rec_auto" if value in ("auto", "recommended") else prefix + str(value)
             label = self.tr(name)
             return label if label != name else str(value)
         if key == "content_language":
             return languages.lang(value)["name"]
+        if key == "category_id" and str(value) in CATEGORIES:
+            return f"{self.tr(CATEGORIES[str(value)])} ({value})"
         return str(value)[:80]
 
     def _best_settings(self):
-        """Smart Best settings: suggestions by country, concept and data; pick groups, lock groups."""
-        self._save_channel(quiet=True)  # keep what the user typed
-        btn_text = "✨ " + self.tr("best_settings")
-        self.best_btn.configure(state="disabled", text="⏳ " + self.tr("best_thinking"))
-        ch = self.ch
-
-        def work():
-            items, err = [], None
-            try:
-                llm = LLM(self.cfg)
-                items = advisor.suggest(self.cfg, ch, db.for_channel(ch["id"]), llm if llm.ready() else None,
-                                        ai_reason_lang=LANGUAGE_NAMES_EN.get(self.L, "English"))
-            except Exception as e:
-                err = str(e)[:300]
-
-            def done():
-                self.best_btn.configure(state="normal", text=btn_text)
-                if err:
-                    messagebox.showerror(self.tr("best_settings"), err)
-                else:
-                    self._best_settings_window(ch, items)
-            self.after(0, done)
-        threading.Thread(target=work, daemon=True).start()
+        """1.5: one click sets every setting at once (rules + remembered AI picks); AI refines in the background."""
+        self._best_settings_fast()
 
     def _best_settings_window(self, ch, items):
         diff = advisor.changes(ch, items)
@@ -992,6 +1025,7 @@ class App(Studio14, ctk.CTk):
             "contains_synthetic_media": bool(f["contains_synthetic_media"].get()),
             **self._form_style_settings(),
             **self._channel_values14(),
+            **self._channel_values15(),
         })
         problems = schema.check_channel(ch)
         if problems:
@@ -1059,7 +1093,7 @@ class App(Studio14, ctk.CTk):
                 self.style_preview_btn.configure(state="normal", text="🎬 " + self.tr("preview_style"))
                 if err:
                     messagebox.showerror(self.tr("preview_style"), err)
-            self.after(0, done)
+            self._ui(done)
         threading.Thread(target=work, daemon=True).start()
 
     def _add_channel(self):
@@ -1138,10 +1172,10 @@ class App(Studio14, ctk.CTk):
                 chan = config.get_channel(self.cfg, cid)
                 chan["youtube_title"] = info["title"]
                 config.save(self.cfg)
-                self.after(0, lambda: messagebox.showinfo("YouTube", f"{self.tr('connected')}: {info['title']}"))
+                self._ui(lambda: messagebox.showinfo("YouTube", f"{self.tr('connected')}: {info['title']}"))
             except Exception as e:
                 err = str(e)
-                self.after(0, lambda: messagebox.showerror("YouTube", err))
+                self._ui(lambda: messagebox.showerror("YouTube", err))
             self._mark_dirty()
         threading.Thread(target=work, daemon=True).start()
 
@@ -1156,9 +1190,8 @@ class App(Studio14, ctk.CTk):
 
     # ------------------------------------------------------------- settings
     def _build_settings(self, tab):
-        sf = ctk.CTkScrollableFrame(tab, fg_color="transparent")
-        sf.pack(fill="both", expand=True)
-        sf.grid_columnconfigure(1, weight=1)
+        sf = Pager(self, tab, SETTINGS_PAGES)  # 1.5: short sub-tabs
+        self.settings_pager = sf
         self.sf: dict = {}
         c = self.cfg
         f = lambda *a, **k: self._form_field(sf, self.sf, *a, **k)  # noqa: E731
@@ -1178,6 +1211,8 @@ class App(Studio14, ctk.CTk):
           options=list(self.accent_map)); r += 1
         f(r, "ui.scale", self.tr("f_scale"), f"{int(float(c['ui']['scale']) * 100)}%", kind="option",
           options=["90%", "100%", "110%", "125%", "150%"]); r += 1
+        f(r, "ui.animations", self.tr("f_animations"), c["ui"].get("animations", True), kind="switch",
+          hint=self.tr("h_animations")); r += 1
 
         self._section(sf, r, "🤖 " + self.tr("sec_ai")); r += 1
         self.provider_map = {f"{p['name']}{' — ' + self.tr('free') if p['free'] else ''}": k
@@ -1188,7 +1223,7 @@ class App(Studio14, ctk.CTk):
         f(r, "llm.api_key", self.tr("f_api_key"), "", secret=True); r += 1
         f(r, "llm.model", self.tr("f_model"), "", hint=self.tr("h_model")); r += 1
         f(r, "llm.base_url", self.tr("f_base_url"), "", hint=self.tr("h_base_url")); r += 1
-        brow = ctk.CTkFrame(sf, fg_color="transparent")
+        brow = ctk.CTkFrame(sf.cur, fg_color="transparent")
         brow.grid(row=r, column=1, sticky="w", padx=8)
         ctk.CTkButton(brow, text=self.tr("get_key"), command=self._open_key_page, width=150).pack(side="left")
         ctk.CTkButton(brow, text="📋 " + self.tr("list_models"), command=self._list_models, width=150,
@@ -1208,7 +1243,7 @@ class App(Studio14, ctk.CTk):
           hint="coverr.co/developers"); r += 1
         f(r, "stock.music_folder", self.tr("f_music_folder"), c["stock"].get("music_folder", ""),
           hint=self.tr("h_music_folder")); r += 1
-        mrow = ctk.CTkFrame(sf, fg_color="transparent")
+        mrow = ctk.CTkFrame(sf.cur, fg_color="transparent")
         mrow.grid(row=r, column=1, sticky="w", padx=8)
         ctk.CTkButton(mrow, text="📁 " + self.tr("pick_folder"), width=150, fg_color="#444",
                       command=self._pick_music_folder).pack(side="left")
@@ -1223,15 +1258,15 @@ class App(Studio14, ctk.CTk):
         for key, label, hint in (("sfx_folder", "f_sfx_folder", "h_sfx_folder"),
                                  ("gif_folder", "f_gif_folder", "h_gif_folder")):
             f(r, f"media.{key}", self.tr(label), m.get(key, ""), hint=self.tr(hint)); r += 1
-            ctk.CTkButton(sf, text="📁 " + self.tr("pick_folder"), width=150, fg_color="#444",
+            ctk.CTkButton(sf.cur, text="📁 " + self.tr("pick_folder"), width=150, fg_color="#444",
                           command=lambda k=key: self._pick_folder_into(f"media.{k}")).grid(
                 row=r, column=1, sticky="w", padx=8)
             r += 1
 
         self._section(sf, r, "🔐 " + self.tr("sec_google")); r += 1
-        ctk.CTkButton(sf, text=self.tr("pick_client_secret"), fg_color="#444",
+        ctk.CTkButton(sf.cur, text=self.tr("pick_client_secret"), fg_color="#444",
                       command=self._pick_client_secret).grid(row=r, column=0, sticky="w", padx=8, pady=4)
-        self.secret_state = ctk.CTkLabel(sf, text="", anchor="w", text_color=MUTED)
+        self.secret_state = ctk.CTkLabel(sf.cur, text="", anchor="w", text_color=MUTED)
         self.secret_state.grid(row=r, column=1, sticky="w", padx=8)
         r += 1
 
@@ -1264,11 +1299,11 @@ class App(Studio14, ctk.CTk):
 
         self._section(sf, r, "⬆ " + self.tr("sec_updates")); r += 1
         v = config.installed_version()
-        ctk.CTkLabel(sf, anchor="w", text=f"{APP_NAME}  ·  {self.tr('installed_version')}: v{__version__}"
+        ctk.CTkLabel(sf.cur, anchor="w", text=f"{APP_NAME}  ·  {self.tr('installed_version')}: v{__version__}"
                      f"  ({v.get('sha', '')[:7] or '-'})  ·  {self.tr('made_by')}: {CREATOR}").grid(
             row=r, column=0, columnspan=3, sticky="w", padx=8)
         r += 1
-        ub = ctk.CTkFrame(sf, fg_color="transparent")
+        ub = ctk.CTkFrame(sf.cur, fg_color="transparent")
         ub.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=4)
         ctk.CTkButton(ub, text=self.tr("check_updates"), command=self._check_update).pack(side="left", padx=(0, 6))
         ctk.CTkButton(ub, text=self.tr("release_notes"), command=self._show_changelog,
@@ -1276,7 +1311,7 @@ class App(Studio14, ctk.CTk):
         ctk.CTkButton(ub, text=self.tr("open_data_folder"), fg_color="#444",
                       command=lambda: self._open_folder(config.USER_DIR)).pack(side="left")
         r += 1
-        ctk.CTkLabel(sf, anchor="w", text_color=MUTED, wraplength=900, justify="left",
+        ctk.CTkLabel(sf.cur, anchor="w", text_color=MUTED, wraplength=900, justify="left",
                      text=self.tr("data_folder_note").format(path=config.USER_DIR)).grid(
             row=r, column=0, columnspan=3, sticky="w", padx=8)
         r += 1
@@ -1289,10 +1324,9 @@ class App(Studio14, ctk.CTk):
           hint=self.tr("h_send_reports")); r += 1
 
         r = self._settings14(sf, f, r)
-        btns = ctk.CTkFrame(sf, fg_color="transparent")
-        btns.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=16)
-        self._btn(btns, self.tr("save"), self._save_settings, primary=True, height=40).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(btns, text=self.tr("test_connections"), height=40, command=self._test_all).pack(side="left")
+        btns = sf.footer
+        self._btn(btns, "💾 " + self.tr("save"), self._save_settings, primary=True, height=40).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(btns, text="🔌 " + self.tr("test_connections"), height=40, command=self._test_all).pack(side="left")
 
     def _load_provider_fields(self, pid):
         spec = PROVIDERS[pid]
@@ -1334,9 +1368,9 @@ class App(Studio14, ctk.CTk):
                 models = LLM(tmp).list_models()
             except Exception as e:
                 err = str(e)
-                self.after(0, lambda: messagebox.showerror(self.tr("f_model"), err))
+                self._ui(lambda: messagebox.showerror(self.tr("f_model"), err))
                 return
-            self.after(0, lambda: self._pick_from_list(self.tr("f_model"), models, self.sf["llm.model"]))
+            self._ui(lambda: self._pick_from_list(self.tr("f_model"), models, self.sf["llm.model"]))
         threading.Thread(target=work, daemon=True).start()
 
     def _pick_from_list(self, title, items, entry):
@@ -1365,6 +1399,7 @@ class App(Studio14, ctk.CTk):
         c["ui"]["accent"] = self.accent_map[s["ui.accent"].get()]
         c["ui"]["theme"] = self.theme_map[s["ui.theme"].get()]
         c["ui"]["scale"] = int(s["ui.scale"].get().rstrip("%")) / 100
+        c["ui"]["animations"] = bool(s["ui.animations"].get())
         self._store_provider_fields(self._active_provider)
         c["llm"]["provider"] = self._active_provider
         for k in ("source", "pixabay_api_key", "pexels_api_key", "coverr_api_key", "music_folder"):
@@ -1445,7 +1480,7 @@ class App(Studio14, ctk.CTk):
                          else f"✗ {self.tr('stock_key_missing')}")
             lines.append(f"✓ {self.tr('engine_ok')}" if self.engine.mpt.is_up() else f"✗ {self.tr('engine_down')}")
             msg = "\n".join(lines)
-            self.after(0, lambda: messagebox.showinfo(self.tr("test_connections"), msg))
+            self._ui(lambda: messagebox.showinfo(self.tr("test_connections"), msg))
         threading.Thread(target=work, daemon=True).start()
 
     def _pick_client_secret(self):
@@ -1547,7 +1582,7 @@ class App(Studio14, ctk.CTk):
                 self._next_auto_report = time.time() + 3600
             finally:
                 self._reporting = False
-                self.after(0, self._refresh_bug_badge)
+                self._ui(self._refresh_bug_badge)
         threading.Thread(target=work, daemon=True, name="auto-report").start()
 
     def _env_line(self) -> str:
@@ -1602,13 +1637,13 @@ class App(Studio14, ctk.CTk):
                     link = errors.submit(repo, token, title, desc, logs, auto)
                 except Exception as e:
                     log.warning("Bug report via API failed (%s), opening the browser instead", e)
-                    self.after(0, lambda: (webbrowser.open(errors.issue_url(repo, title, desc, logs, auto)),
+                    self._ui(lambda: (webbrowser.open(errors.issue_url(repo, title, desc, logs, auto)),
                                            errors.mark_reported(sigs), self._refresh_bug_badge(),
                                            win.destroy()))
                     return
                 errors.mark_reported(sigs)
                 log.info("Bug report sent: %s", link)
-                self.after(0, lambda: (self._refresh_bug_badge(), win.destroy(),
+                self._ui(lambda: (self._refresh_bug_badge(), win.destroy(),
                                        messagebox.showinfo(self.tr("report_bug"), self.tr("bug_sent"))))
             threading.Thread(target=work, daemon=True, name="bug-report").start()
 
@@ -1634,7 +1669,7 @@ class App(Studio14, ctk.CTk):
             except Exception as e:
                 if not silent:
                     err = str(e)
-                    self.after(0, lambda: messagebox.showerror(self.tr("sec_updates"), err))
+                    self._ui(lambda: messagebox.showerror(self.tr("sec_updates"), err))
                 return
             self.update_info = info if info["available"] else None
 
@@ -1650,7 +1685,7 @@ class App(Studio14, ctk.CTk):
                     self.update_btn.grid_forget()
                     if not silent:
                         messagebox.showinfo(self.tr("sec_updates"), self.tr("up_to_date"))
-            self.after(0, show)
+            self._ui(show)
         threading.Thread(target=work, daemon=True).start()
 
     def _do_update(self):
@@ -1676,9 +1711,9 @@ class App(Studio14, ctk.CTk):
                 updater.launch_helper(self.cfg, src, info)
             except Exception as e:
                 err = str(e)
-                self.after(0, lambda: messagebox.showerror(self.tr("error"), err))
+                self._ui(lambda: messagebox.showerror(self.tr("error"), err))
                 return
-            self.after(0, self._close_for_update)
+            self._ui(self._close_for_update)
         threading.Thread(target=work, daemon=True).start()
 
     def _close_for_update(self):
@@ -1761,6 +1796,10 @@ class App(Studio14, ctk.CTk):
         self.status_lbl.configure(text=text)
         self.progress.set(self.engine.progress / 100 if busy else (1 if self.engine.progress == 100 else 0))
         self._refresh_mini()
+        try:
+            self._poll15()
+        except Exception as e:  # noqa: BLE001
+            log.debug("poll15: %s", e)
         minimized = self.state() in ("iconic", "withdrawn")
         now = time.time()
         if self._dirty and not minimized and now - getattr(self, "_last_refresh", 0) > 3:
@@ -1799,23 +1838,18 @@ class App(Studio14, ctk.CTk):
             self.health[key].configure(text=f"{dot} {text}", text_color=color)
 
     def _refresh_all(self):
-        self._refresh_health()
-        self._refresh_kpis()
-        self._refresh_videos()
-        for fn in (self._refresh_calendar, self._refresh_comments, self._refresh_analytics):
-            try:
-                fn()
-            except Exception as e:  # one broken panel must not stop the others
-                log.error("UI refresh %s: %s", fn.__name__, e)
-        self._refresh_trends()
-        self._refresh_reports()
-        self._refresh_topics()
-        self._refresh_channels_list()
-        self._draw_chart()
+        """1.5: only the page on screen is refreshed; the others when they are opened (fast on a weak PC)."""
+        key = self._current_key()
+        self._stale = set(self.tab_names) - {key}
+        self._refresh_page(key)
+
+    def _refresh_yt_state(self):
         connected = is_connected(self.ch["id"])
         title = self.ch.get("youtube_title")
         self.yt_state.configure(text=(f"✓ {self.tr('connected')}: {title}" if connected and title
                                       else ("✓ " + self.tr("connected") if connected else self.tr("not_connected"))))
+
+    def _refresh_secret_state(self):
         self.secret_state.configure(text="✓ client_secret.json" if config.find_client_secret().exists()
                                     else self.tr("need_client_secret"))
 
@@ -1862,10 +1896,11 @@ class App(Studio14, ctk.CTk):
     def _refresh_kpis(self):
         L, d = self.L, self.d
         info = d.kv_get("channel") or {}
-        self.kpi["subs"].configure(text=num(info.get("subscribers"), L, short=True))
-        self.kpi["total"].configure(text=num(info.get("views"), L, short=True))
+        short = lambda v: num(v, L, short=True)  # noqa: E731
+        self._count_up(self.kpi["subs"], info.get("subscribers"), short)
+        self._count_up(self.kpi["total"], info.get("views"), short)
         daily = self._daily_views(8)
-        self.kpi["views7"].configure(text=num(sum(v for _, v in daily[-7:]), L, short=True) if daily else "–")
+        self._count_up(self.kpi["views7"], sum(v for _, v in daily[-7:]) if daily else None, short)
         rets = [s["avg_view_pct"] for s in self._latest_stats().values() if s.get("avg_view_pct")]
         self.kpi["retention"].configure(text=pct(sum(rets) / len(rets), self.L) if rets else "–")
         start = dt.datetime.combine(dt.date.today(), dt.time()).timestamp()
@@ -1891,45 +1926,14 @@ class App(Studio14, ctk.CTk):
         return "–"
 
     def _daily_views(self, days: int) -> list[tuple[str, int]]:
-        rows = self.d.query("SELECT youtube_id, taken_at, views FROM stats WHERE taken_at>=? ORDER BY taken_at",
-                            (time.time() - (days + 1) * 86400,))
-        per_day: dict[str, dict[str, int]] = {}
-        for r in rows:
-            per_day.setdefault(dt.date.fromtimestamp(r["taken_at"]).isoformat(), {})[r["youtube_id"]] = r["views"] or 0
-        out, prev = [], {}
-        for i in range(days, -1, -1):
-            day = (dt.date.today() - dt.timedelta(days=i)).isoformat()
-            cur = dict(prev)
-            cur.update(per_day.get(day, {}))
-            gained = sum(max(cur[k] - prev.get(k, 0), 0) for k in cur)
-            if i < days:
-                out.append((day, gained))
-            prev = cur
-        return out
+        return account.daily_views(self.d, days)
 
     def _draw_chart(self):
-        c = self.chart
-        c.delete("all")
-        w, h = c.winfo_width(), c.winfo_height()
         data = self._daily_views(14)
-        if w < 50 or not data:
-            return
-        peak = max((v for _, v in data), default=0)
-        if peak == 0:
-            c.create_text(w / 2, h / 2, text=self.tr("no_chart_data"), fill=self.chart_fg, font=("Segoe UI", 11))
-            return
-        pad_l, pad_b, pad_t = 30, 24, 18
-        bw = (w - pad_l - 10) / len(data)
-        for i, (day, v) in enumerate(data):
-            x0, x1 = pad_l + i * bw + bw * 0.15, pad_l + (i + 1) * bw - bw * 0.15
-            y1 = h - pad_b
-            y0 = y1 - (h - pad_b - pad_t) * v / peak
-            c.create_rectangle(x0, y0, x1, y1, fill=self.accent, width=0)
-            c.create_text((x0 + x1) / 2, y1 + 11, text=day[8:10] + "." + day[5:7], fill=self.chart_fg,
-                          font=("Segoe UI", 8))
-            if v:
-                c.create_text((x0 + x1) / 2, y0 - 8, text=num(v, self.L, short=True), fill=self.chart_fg,
-                              font=("Segoe UI", 8))
+        L = self.L
+        self.chart.show(*charts.area([d[8:10] + "." + d[5:7] for d, _ in data],
+                                     [(self.tr("col_views"), [v for _, v in data], self.accent)],
+                                     self.chart_theme(), lambda v: num(v, L, short=True), self.tr("no_chart_data")))
 
     def _refresh_videos(self):
         stats = self._latest_stats()
@@ -1983,9 +1987,6 @@ class App(Studio14, ctk.CTk):
             (str(r["id"]), (dt.datetime.fromtimestamp(r["created_at"]).strftime("%d.%m %H:%M"),
                             kinds.get(r["kind"], r["kind"]), r["title"]))
             for r in d.query("SELECT id, created_at, kind, title FROM reports ORDER BY id DESC LIMIT 200")])
-        daily = d.one("SELECT * FROM reports WHERE kind='daily' ORDER BY id DESC LIMIT 1")
-        self.dash_report.delete("1.0", "end")
-        self.dash_report.insert("1.0", f"{daily['title']}\n\n{daily['body']}" if daily else self.tr("no_report_yet"))
 
     def _refresh_topics(self):
         src = {"comment": self.tr("src_comment"), "you": self.tr("src_you"), "sen": self.tr("src_you")}

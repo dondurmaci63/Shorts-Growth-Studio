@@ -779,6 +779,301 @@ ver_page|Releases page|Sürümler sayfası|Release-Seite|Página de versiones|Pa
 ver_confirm|Switch to {v}? Your channels, videos and settings are kept.|{v} sürümüne geçilsin mi? Kanalların, videoların ve ayarların korunur.|Zu {v} wechseln? Daten bleiben erhalten.|¿Cambiar a {v}? Se conservan tus datos.|Passer à {v} ? Tes données sont gardées.|Mudar para {v}? Seus dados são mantidos.|Passare a {v}? I tuoi dati restano.|Перейти на {v}? Данные сохранятся.|{v} に切り替えますか？データは保持されます。|切换到 {v}？你的数据会保留。
 h_versions|Every version stays downloadable. An older version stays until you pick "Latest" again (it never updates by itself).|Her sürüm indirilebilir kalır. Eski bir sürüm seçersen tekrar "En yeni"yi seçene kadar o sürümde kalırsın (kendiliğinden güncellenmez).|Jede Version bleibt herunterladbar. Eine ältere bleibt, bis du wieder „Neueste“ wählst.|Cada versión sigue disponible. Una antigua se mantiene hasta elegir "Última".|Chaque version reste téléchargeable. Une ancienne reste jusqu'à « Dernière ».|Cada versão continua disponível. Uma antiga fica até escolher "Mais recente".|Ogni versione resta scaricabile. Una vecchia resta finché scegli "Ultima".|Каждая версия остаётся доступной. Старая остаётся, пока не выберешь «Последняя».|全バージョンをダウンロード可能。古い版は「最新」を選ぶまで固定。|每个版本都可下载。旧版本会保持，直到再次选择“最新”。
 schema_problems|Settings to check|Kontrol edilmesi gereken ayarlar|Zu prüfende Einstellungen|Ajustes por revisar|Réglages à vérifier|Configurações a verificar|Impostazioni da controllare|Проверь настройки|確認が必要な設定|需检查的设置
+# ---- 1.5 (en|tr; other languages fall back to English) — later rows replace earlier ones
+tab_inbox|Inbox|Gelen kutusu
+tab_account|Account|Hesap yönetimi
+g_create|Create|Üretim
+g_manage|Manage|Yönetim
+g_ideas|Ideas|Fikirler
+g_setup|Setup|Kurulum
+theme_aurora|Aurora (vivid)|Aurora (canlı)
+color_aurora|Aurora violet|Aurora moru
+color_cyan|Cyan|Turkuaz
+color_magenta|Magenta|Fuşya
+color_sunrise|Sunrise|Gün doğumu
+f_animations|Animations|Animasyonlar
+h_animations|Smooth page changes, rolling numbers and growing charts. Off = faster on very weak PCs.|Yumuşak sayfa geçişleri, yükselen sayılar ve büyüyen grafikler. Kapalı = çok zayıf bilgisayarda daha hızlı.
+later|Later|Sonra
+open|Open|Aç
+undo|Undo|Geri al
+undone|Changes undone|Değişiklikler geri alındı
+job_mail|inbox|gelen kutusu
+job_account|account care|hesap bakımı
+job_morning|morning summary|sabah özeti
+job_sync|Drive backup|Drive yedeği
+cp_channel|📺 Channel|📺 Kanal
+cp_voice|🎙 Voice|🎙 Ses
+cp_look|🎨 Look|🎨 Görünüm
+cp_video|🎞 Video & music|🎞 Video & müzik
+cp_publish|📅 Publishing|📅 Yayın
+cp_quality|🛡 Quality|🛡 Kalite
+cp_community|💬 Community|💬 Topluluk
+cp_account|💼 Account|💼 Hesap
+sp_general|🎨 General|🎨 Genel
+sp_ai|🤖 AI|🤖 Yapay zekâ
+sp_media|🎞 Media|🎞 Medya
+sp_accounts|🔐 Accounts & Drive|🔐 Hesaplar & Drive
+sp_notify|🔔 Alerts & web|🔔 Bildirim & web
+sp_engine|⚙ Engine|⚙ Motor
+best_settings_one|Best settings (one click)|En iyi ayarlar (tek tık)
+h_best_fast|Sets every setting at once in about a second. You can still change anything and press Save.|Tüm ayarları yaklaşık 1 saniyede birlikte doldurur. İstediğini yine değiştirip Kaydet'e basabilirsin.
+best_fast_done|{n} settings set to their best values and saved.|{n} ayar en iyi değerine getirildi ve kaydedildi.
+best_ai_done|AI fine-tuning: {n} more settings adjusted to your channel.|Yapay zekâ ince ayarı: {n} ayar daha kanalına göre düzenlendi.
+best_what|What changed?|Neler değişti?
+best_lock_hint|Locked groups are never changed. Not happy with a value? Change it and press Save, or press Undo.|Kilitli gruplar hiç değişmez. Bir değeri beğenmezsen değiştirip Kaydet'e bas ya da Geri al'ı kullan.
+adv_g_account|Account management|Hesap yönetimi
+r_category|YouTube category that matches your channel's topic.|Kanalının konusuna uyan YouTube kategorisi.
+r_tone|The tone follows your style pack automatically.|Anlatım tonu stil paketine göre kendiliğinden seçilir.
+r_video_defaults|Proven values for Shorts: easy to read, lively clip changes.|Shorts için denenmiş değerler: rahat okunur, canlı görüntü geçişleri.
+r_volume|Music stays under the voice.|Müzik sesin altında kalır.
+r_publish_defaults|Public, not for kids, AI content declared: what YouTube expects.|Herkese açık, çocuklara yönelik değil, yapay içerik beyanlı: YouTube'un beklediği.
+r_policy|Protects monetisation: no repeats, careful with sensitive topics.|Para kazanmayı korur: tekrar yok, hassas konularda dikkat.
+r_growth_tools|Growth tools that cost nothing extra.|Ek maliyeti olmayan büyüme araçları.
+r_moderation|Spam and insults are hidden for review automatically (never deleted).|Spam ve hakaretler otomatik incelemeye alınır (asla silinmez).
+r_account|Account management runs by itself and keeps you informed.|Hesap yönetimi kendi kendine çalışır ve seni haberdar eder.
+sec_account15|Account management|Hesap yönetimi
+f_inbox|Read the channel's e-mails|Kanal maillerini oku
+h_inbox|After "Connect Gmail": new mails are sorted (sponsor, collab, fan, YouTube, spam) and summarised. Read-only: the app can't send or delete mail.|"Gmail bağla"dan sonra yeni mailler sıralanır (sponsor, işbirliği, hayran, YouTube, spam) ve özetlenir. Sadece okuma: uygulama mail gönderemez, silemez.
+f_inbox_minutes|Check mail every (minutes)|Maili kontrol et (dakikada bir)
+h_inbox_minutes|How often new mails are read.|Yeni maillerin ne sıklıkla okunacağı.
+f_mail_notify|Tell me about important mails|Önemli mailleri bildir
+h_mail_notify|Sponsor offers, YouTube warnings and risky mails as a pop-up (and Telegram / e-mail if set up).|Sponsor teklifleri, YouTube uyarıları ve riskli mailler bildirim olarak gelir (kuruluysa Telegram / e-posta da).
+f_morning|Morning summary|Sabah özeti
+h_morning|Yesterday's views and subscribers plus today's to-do list, every morning.|Her sabah dünkü izlenme ve aboneler, bugünün yapılacakları.
+f_morning_time|Morning summary time|Sabah özeti saati
+h_morning_time|HH:MM in the audience's time zone, e.g. 08:30.|İzleyici saat diliminde SS:DD, ör. 08:30.
+f_morning_notify|Send the summary to me|Özeti bana gönder
+h_morning_notify|As a pop-up, and by Telegram / e-mail if set up in Settings.|Bildirim olarak; Ayarlar'da kuruluysa Telegram / e-postayla da.
+f_health_check|Channel health check|Kanal sağlığı kontrolü
+h_health_check|Daily: rejected, hidden, age-restricted or blocked videos and YouTube warnings (copyright, strikes) are reported at once.|Her gün: reddedilen, gizlenen, yaş sınırlı ya da engellenen videolar ve YouTube uyarıları (telif, ihlal) hemen bildirilir.
+f_auto_playlists|Automatic playlists|Otomatik oynatma listeleri
+h_auto_playlists|New videos go into topic playlists (max 8). Viewers watch more videos in a row.|Yeni videolar konusuna göre listelere girer (en fazla 8). İzleyici art arda daha çok video izler.
+f_refresh_old|Refresh weak old videos|Zayıf eski videoları canlandır
+h_refresh_old|Weekly: new title, description and tags for old videos far below your normal. Waits for your approval.|Haftada bir: normalin çok altında kalan eski videolara yeni başlık, açıklama ve etiket. Onayını bekler.
+f_refresh_auto|Apply refreshes without asking|Yenilemeleri sormadan uygula
+h_refresh_auto|Off = you approve each one in Account → Growth.|Kapalı = her birini Hesap → Büyüme'de sen onaylarsın.
+f_community_drafts|Community post drafts|Topluluk gönderisi taslakları
+h_community_drafts|3 drafts every week (poll, question, teaser). YouTube doesn't let apps post them: copy with one click.|Her hafta 3 taslak (anket, soru, tanıtım). YouTube uygulamaların paylaşmasına izin vermiyor: tek tıkla kopyala.
+an_overview|📊 Overview|📊 Genel bakış
+an_details|🔍 Details & A/B|🔍 Ayrıntılar & A/B
+an_days|days|gün
+an_nodata|Not enough data yet. Numbers appear after your first public videos (and once the YouTube Analytics API is on).|Henüz yeterli veri yok. İlk herkese açık videolardan sonra (ve YouTube Analytics API açıkken) görünür.
+an_vs_prev|vs. previous period|önceki döneme göre
+an_avg7|7-day average|7 günlük ortalama
+ak_views|Views|İzlenme
+ak_per_video|Views per video|Video başına izlenme
+ak_retention|Avg. watched|Ort. izlenme oranı
+ak_likes|Like rate|Beğeni oranı
+ak_subs|New subscribers|Yeni abone
+ak_videos|Videos published|Yayınlanan video
+ac_views_daily|📈 Daily views|📈 Günlük izlenme
+ac_per_video|🎯 Views of your latest videos|🎯 Son videolarının izlenmesi
+ac_heatmap|⏰ Best publishing times (views/hour)|⏰ En iyi yayın saatleri (izlenme/saat)
+ac_formats|🏆 Formats that work|🏆 İşe yarayan formatlar
+ac_retention_mix|⏱ How much of each video is watched|⏱ Videoların ne kadarı izleniyor
+ac_scatter|🔬 Watch rate vs views|🔬 İzlenme oranı ve izlenme
+ac_subs_videos|👥 Videos that bring subscribers|👥 Abone kazandıran videolar
+ac_top|Top videos|En iyi videolar
+ac_insights|What the numbers say|Rakamlar ne diyor
+in_few|At least 3 public videos with numbers are needed for insights.|Yorum için sayıları olan en az 3 herkese açık video gerekiyor.
+in_trend|Views are {dir} {p} compared with the previous period.|İzlenmeler önceki döneme göre {p} {dir}.
+in_up|up|arttı
+in_down|down|azaldı
+in_format|"{name}" is your strongest format ({x}× the weakest). Make more of it.|"{name}" en güçlü formatın (en zayıfın {x} katı). Bundan daha çok yap.
+in_time|Videos published on {day} around {hour} grow fastest.|{day} günü {hour} civarında yayınlanan videolar en hızlı büyüyor.
+in_ret_good|Viewers watch {p} of a video on average: great hooks, keep going.|İzleyiciler bir videonun ortalama {p} kadarını izliyor: kancalar çok iyi, böyle devam.
+in_ret_bad|Viewers watch {p} of a video on average. Shorter videos and a stronger first 2 seconds will help.|İzleyiciler bir videonun ortalama {p} kadarını izliyor. Daha kısa video ve daha güçlü ilk 2 saniye yardımcı olur.
+in_best|Best video: "{title}" ({v} views).|En iyi video: "{title}" ({v} izlenme).
+in_refresh|{n} old videos are far below your normal: new titles are suggested in Account → Growth.|{n} eski video normalinin çok altında: Hesap → Büyüme'de yeni başlıklar öneriliyor.
+acp_today|☀ Today|☀ Bugün
+acp_growth|🚀 Growth|🚀 Büyüme
+acp_fans|⭐ Fans|⭐ Hayranlar
+acp_sponsor|💰 Sponsors|💰 Sponsorlar
+acp_brand|🎨 Branding|🎨 Marka
+acp_security|🔐 Security|🔐 Güvenlik
+acc_run_now|Run now|Şimdi çalıştır
+acc_started|Account care started: health check, playlists, suggestions and the morning summary.|Hesap bakımı başladı: sağlık kontrolü, listeler, öneriler ve sabah özeti.
+acc_health|health check|sağlık kontrolü
+acc_playlists|playlists|oynatma listeleri
+acc_refresh|refresh ideas|yenileme önerileri
+acc_community|community drafts|topluluk taslakları
+st_account|Account care: {step}|Hesap bakımı: {step}
+st_account_done|Account care done|Hesap bakımı tamam
+mo_card|Today|Bugün
+mo_title|☀ Good morning, {name} · {date}|☀ Günaydın, {name} · {date}
+mo_yesterday|Yesterday|Dün
+mo_views|Views|İzlenme
+mo_subs|New subscribers|Yeni abone
+mo_uploaded|Videos published|Yayınlanan video
+mo_best|Best this week|Bu haftanın en iyisi
+mo_today|Today|Bugün
+mo_planned|Planned uploads|Planlanan yükleme
+mo_alerts|Channel alerts|Kanal uyarısı
+mo_mails|Important mails|Önemli mail
+mo_risky|risky|riskli
+mo_review|Videos waiting for approval|Onay bekleyen video
+mo_drafts|Comment replies waiting|Onay bekleyen yorum cevabı
+mo_suggestions|Suggestions waiting|Bekleyen öneri
+mo_nothing|Nothing needs you today. The autopilot handles it.|Bugün seni bekleyen bir şey yok. Otomatik pilot hallediyor.
+al_title|Channel alerts|Kanal uyarıları
+al_done|Done|Tamam
+al_hint|Copyright claims and strikes are only told by e-mail: connect Gmail so they show up here.|Telif iddiaları ve ihlal uyarıları sadece mailla gelir: burada görünmeleri için Gmail'i bağla.
+al_gone|Video not found on YouTube: {title}|Video YouTube'da bulunamadı: {title}
+al_gone_d|It may have been deleted or removed. Check YouTube Studio.|Silinmiş ya da kaldırılmış olabilir. YouTube Studio'ya bak.
+al_rejected|Rejected: {title} ({reason})|Reddedildi: {title} ({reason})
+al_rejected_d|Open the video in YouTube Studio to see details and appeal if it's a mistake.|Ayrıntılar için videoyu YouTube Studio'da aç; hata varsa itiraz et.
+al_age|Age-restricted: {title}|Yaş sınırı kondu: {title}
+al_age_d|Fewer people can see it and it earns less. You can appeal in YouTube Studio.|Daha az kişi görebilir ve daha az kazanır. YouTube Studio'dan itiraz edebilirsin.
+al_blocked|Blocked in {n} countries: {title}|{n} ülkede engellendi: {title}
+al_hidden|No longer public: {title}|Artık herkese açık değil: {title}
+al_hidden_d|It was public before. If you didn't change it, YouTube may have restricted it.|Daha önce herkese açıktı. Sen değiştirmediysen YouTube kısıtlamış olabilir.
+al_mail|YouTube notice: {subject}|YouTube bildirimi: {subject}
+hc_copyright|copyright|telif
+hc_duplicate|duplicate|kopya
+hc_inappropriate|inappropriate content|uygunsuz içerik
+hc_legal|legal|hukuki
+hc_terms|terms of use|kullanım şartları
+hc_trademark|trademark|marka hakkı
+hc_suspended|account suspended|hesap askıda
+hc_closed|account closed|hesap kapalı
+hc_other|other reason|başka sebep
+sg_title|Suggestions waiting for you|Seni bekleyen öneriler
+sg_refresh|Refresh|Yenileme
+sg_community|Community post|Topluluk gönderisi
+sg_apply|Apply|Uygula
+sg_dismiss|Dismiss|Yok say
+sg_old|Old title|Eski başlık
+sg_new|New title|Yeni başlık
+sg_hint|Refresh: changes title, description and tags on YouTube. Community post: copied and the Community page opens.|Yenileme: YouTube'da başlık, açıklama ve etiketleri değiştirir. Topluluk gönderisi: kopyalanır ve Topluluk sayfası açılır.
+sg_confirm|Change this video's title, description and tags on YouTube?|Bu videonun başlığı, açıklaması ve etiketleri YouTube'da değiştirilsin mi?
+sg_applied|Video updated on YouTube.|Video YouTube'da güncellendi.
+pl_title|Automatic playlists|Otomatik oynatma listeleri
+pl_on|New public videos are sorted into these playlists once a day.|Yeni herkese açık videolar günde bir kez bu listelere ekleniyor.
+pl_off|Automatic playlists are off (Channels → 💼 Account).|Otomatik listeler kapalı (Kanallar → 💼 Hesap).
+pl_none|No playlists yet. They are made after the first public videos.|Henüz liste yok. İlk herkese açık videolardan sonra oluşur.
+pl_desc|Every video of this topic from {name}, in one place.|{name} kanalının bu konudaki tüm videoları tek yerde.
+fan_title|Loyal fans (last 90 days)|Sadık izleyiciler (son 90 gün)
+fan_thank|Write a thank-you reply|Teşekkür cevabı yaz
+fan_hint|People who comment on many videos. Thanking them builds a community; the reply waits in Comments for your approval.|Birçok videoya yorum yapan kişiler. Teşekkür etmek topluluk kurar; cevap Yorumlar'da onayını bekler.
+fan_thanked|{n} thank-you replies are waiting in Comments.|{n} teşekkür cevabı Yorumlar'da bekliyor.
+mod_title|Comment protection|Yorum koruması
+mod_text|Mode: {mode}\n\nHidden for review: {held}\nMarked: {flagged}\n\nSpam (links, "sub4sub", scams) and insults are caught automatically. Hidden comments are never deleted: you find them in YouTube Studio → Comments → Held for review.|Mod: {mode}\n\nİncelemeye alınan: {held}\nİşaretlenen: {flagged}\n\nSpam (link, "sub4sub", dolandırıcılık) ve hakaretler otomatik yakalanır. Gizlenen yorumlar asla silinmez: YouTube Studio → Yorumlar → İncelenmek üzere tutulanlar'da bulursun.
+sp_title|What you can ask sponsors|Sponsorlardan ne isteyebilirsin
+sp_note|Estimate from your median views (last 30 days) and typical rates in your niche. Ask for more if the brand fits well; never pay anything to "get" a sponsorship.|Son 30 günün ortanca izlenmesi ve nişindeki tipik ücretlerden tahmin. Marka çok uygunsa daha fazlasını iste; sponsorluk "almak" için asla para ödeme.
+sp_integration|Mention in a Short|Short içinde tanıtım
+sp_dedicated|Dedicated Short|Markaya özel Short
+sp_bundle3|Package of 3 Shorts|3 Short paketi
+sp_long_mention|Mention in a long video|Uzun videoda tanıtım
+sp_offers|Offers from your inbox|Gelen kutundaki teklifler
+mk_title|Media kit (PDF)|Tanıtım dosyası (PDF)
+mk_hint|A one-page PDF for brands: your numbers, audience, top videos and packages. Updated with fresh numbers every time.|Markalar için tek sayfalık PDF: rakamların, izleyicin, en iyi videoların ve paketlerin. Her seferinde güncel rakamlarla.
+mk_make|Make media kit|Tanıtım dosyası oluştur
+mk_done|Media kit ready (also saved to Drive).|Tanıtım dosyası hazır (Drive'a da kaydedildi).
+mk_contact|Business e-mail|İş e-postası
+mk_subtitle|Media kit · YouTube Shorts|Tanıtım dosyası · YouTube Shorts
+mk_avg_views|Avg. views per Short|Short başına ort. izlenme
+mk_videos|Videos|Video
+mk_audience|Audience|İzleyici
+mk_top|Top videos|En iyi videolar
+mk_packages|Packages|Paketler
+mk_note|Numbers from YouTube, updated automatically by SG Studio.|Rakamlar YouTube'dan, SG Studio tarafından otomatik güncellenir.
+br_title|Channel art|Kanal görselleri
+br_hint|Banner (2560×1440, text inside the safe area for phones and TVs) and profile picture in your channel colours, plus an SEO description. Nothing changes on YouTube until you press upload.|Kanal renklerinde banner (2560×1440, yazılar telefon ve TV'de görünen güvenli alanda) ve profil resmi, ayrıca SEO uyumlu açıklama. Yükle'ye basmadan YouTube'da hiçbir şey değişmez.
+br_empty|Press "Make" to see your new banner here|Yeni bannerını görmek için "Oluştur"a bas
+br_make|Make banner, picture and description|Banner, resim ve açıklama oluştur
+br_making|Making…|Hazırlanıyor…
+br_ready|New channel art is ready. Check it, then upload.|Yeni kanal görselleri hazır. Kontrol et, sonra yükle.
+br_upload_banner|Upload banner to YouTube|Banner'ı YouTube'a yükle
+br_upload_desc|Upload description to YouTube|Açıklamayı YouTube'a yükle
+br_profile|Profile picture (upload by hand)|Profil resmi (elle yüklenir)
+br_profile_hint|YouTube doesn't let apps change the profile picture: profile.png is in the opened folder, upload it on the YouTube Studio page.|YouTube uygulamaların profil resmini değiştirmesine izin vermiyor: profile.png açılan klasörde, YouTube Studio sayfasından yükle.
+br_desc|Channel description|Kanal açıklaması
+br_keywords|Channel keywords (comma separated)|Kanal anahtar kelimeleri (virgülle)
+br_make_first|Make the channel art first.|Önce kanal görsellerini oluştur.
+br_confirm_banner|Replace your channel banner on YouTube with the new one?|YouTube'daki kanal bannerın yenisiyle değiştirilsin mi?
+br_confirm_desc|Replace your channel description and keywords on YouTube?|YouTube'daki kanal açıklaman ve anahtar kelimelerin değiştirilsin mi?
+br_banner_done|Banner is live on YouTube.|Banner YouTube'da yayında.
+br_desc_done|Description updated on YouTube.|Açıklama YouTube'da güncellendi.
+br_schedule|{n} new Shorts every day|Her gün {n} yeni Short
+sec_panel|All channels at a glance|Tüm kanallar tek bakışta
+sec_last_upload|Last upload|Son yükleme
+sec_expired|sign-in expired|giriş süresi doldu
+sec_no_refresh|reconnect|yeniden bağlan
+sec_tips|Tip: if YouTube sign-ins end every 7 days, set your Google Cloud app to "In production" (OAuth consent screen). Keep client_secret.json private; never give your password to anyone who mails you a "sponsor" file.|İpucu: YouTube girişi 7 günde bir düşüyorsa Google Cloud uygulamanı "Üretimde" (In production) yap (OAuth izin ekranı). client_secret.json'u kimseyle paylaşma; "sponsor dosyası" gönderen kimseye şifreni verme.
+ib_f_important|⭐ Important|⭐ Önemli
+ib_f_sponsor|💰 Sponsor|💰 Sponsor
+ib_f_collab|🤝 Collab|🤝 İşbirliği
+ib_f_fan|❤ Fans|❤ Hayran
+ib_f_business|💼 Business|💼 İş
+ib_f_platform|▶ YouTube|▶ YouTube
+ib_f_all|All|Tümü
+ib_f_spam|Spam|Spam
+ib_c_sponsor|Sponsor|Sponsor
+ib_c_collab|Collab|İşbirliği
+ib_c_fan|Fan|Hayran
+ib_c_business|Business|İş
+ib_c_platform|YouTube|YouTube
+ib_c_spam|Spam|Spam
+ib_c_other|Other|Diğer
+ib_check|Check now|Şimdi kontrol et
+ib_connect|Connect Gmail|Gmail bağla
+ib_connected|Gmail connected: {email}. New mails are being read.|Gmail bağlandı: {email}. Yeni mailler okunuyor.
+ib_from|From|Gönderen
+ib_subject|Subject|Konu
+ib_amount|Offer|Teklif
+ib_draft|Reply draft (you can edit it)|Cevap taslağı (düzenleyebilirsin)
+ib_reply|Reply in Gmail|Gmail'de cevapla
+ib_risk|Possible scam|Olası dolandırıcılık
+ib_risk_confirm|This mail looks like a scam. Never open its files or log in through its links. Reply anyway?|Bu mail dolandırıcılık gibi görünüyor. Dosyalarını açma, bağlantılarından giriş yapma. Yine de cevaplansın mı?
+ib_hint|Sorted automatically. "Reply in Gmail" opens your draft in Gmail; you check it and press Send yourself.|Otomatik sıralandı. "Gmail'de cevapla" taslağını Gmail'de açar; kontrol edip Gönder'e sen basarsın.
+ib_setup|Press "Connect Gmail" and sign in with the channel's Google account. Turn on the Gmail API once in your Google Cloud project (like the YouTube API).|"Gmail bağla"ya bas ve kanalın Google hesabıyla giriş yap. Google Cloud projende Gmail API'yi bir kez aç (YouTube API gibi).
+mail_notify_title|✉ {n} important mails for {name}|✉ {name} için {n} önemli mail
+st_mail|Reading mails…|Mailler okunuyor…
+st_mail_done|Inbox: {new} new, {n} sorted|Gelen kutusu: {new} yeni, {n} sıralandı
+sec_drive|Google Drive storage|Google Drive depolama
+st_pick_account|Choose Google account|Google hesabı seç
+st_open_folder|Open folder|Klasörü aç
+st_free|free|boş
+st_connected|Drive connected: {email}. Everything will be stored in "SG Studio Veri".|Drive bağlandı: {email}. Her şey "SG Studio Veri" klasöründe saklanacak.
+h_storage|All reports, analyses, statistics, inbox summaries, brand files and videos are stored in the "SG Studio Veri" folder of the Google account you choose (it can be another account with more space). The app only sees files it made itself. Turn on the Google Drive API once in your Cloud project.|Tüm raporlar, analizler, istatistikler, gelen kutusu özetleri, marka dosyaları ve videolar seçtiğin Google hesabındaki "SG Studio Veri" klasöründe saklanır (daha çok alanı olan başka bir hesap olabilir). Uygulama sadece kendi oluşturduğu dosyaları görür. Cloud projende Google Drive API'yi bir kez aç.
+f_st_enabled|Store everything in Drive|Her şeyi Drive'da sakla
+h_st_enabled|Reports, analyses and statistics, every few hours.|Raporlar, analizler ve istatistikler, birkaç saatte bir.
+f_st_videos|Also videos and thumbnails|Videoları ve kapakları da
+h_st_videos|Finished videos are copied to Drive (a few per run).|Hazır videolar Drive'a kopyalanır (her seferde birkaç tane).
+f_st_delete|Free disk space after backup|Yedekten sonra diskte yer aç
+h_st_delete|Deletes a video from this PC once it is safely in Drive.|Video Drive'a güvenle geçince bu bilgisayardan silinir.
+f_st_every|Back up every (hours)|Yedekleme sıklığı (saat)
+st_sync_now|Back up now|Şimdi yedekle
+st_sync_started|Backup started.|Yedekleme başladı.
+st_sync|Backing up to Google Drive…|Google Drive'a yedekleniyor…
+st_sync_done|Google Drive backup done|Google Drive yedeği tamam
+sync_reports|reports|rapor
+sync_stats|statistics|istatistik
+sync_analyses|analyses|analiz
+sync_videos|videos|video
+sync_errors|error reports|hata raporu
+st_prompt_title|Where should your data live?|Verilerin nerede saklansın?
+st_prompt|New in 1.5: every report, analysis, statistic and video can be stored in Google Drive. Choose the Google account (for example the one with the most free space). You can change it any time in Settings → Accounts & Drive.|1.5'te yeni: tüm raporlar, analizler, istatistikler ve videolar Google Drive'da saklanabilir. Google hesabını seç (ör. en çok boş alanı olan). İstediğin zaman Ayarlar → Hesaplar & Drive'dan değiştirebilirsin.
+h_music|Safe choices: no music, free CC0 music online, Freesound (CC0) or your own folder with music you may use.|Güvenli seçenekler: müziksiz, ücretsiz CC0 müzik, Freesound (CC0) ya da kullanma iznin olan müziklerin klasörü.
+h_fact_check|The AI checks names, numbers and claims again and fixes small mistakes. Risky videos wait for you.|Yapay zekâ isimleri, sayıları ve iddiaları bir kez daha kontrol edip küçük hataları düzeltir. Riskli videolar seni bekler.
+h_github_token|Lets the bug button send reports in one click. Make a fine-grained token with "Issues: read and write" for this repo only.|Hata düğmesinin raporu tek tıkla göndermesini sağlar. Sadece bu repo için "Issues: read and write" izinli ince ayarlı token oluştur.
+h_auto_report|Needs the GitHub token above. New errors are sent by themselves (keys and personal data removed).|Yukarıdaki GitHub token gerekir. Yeni hatalar kendiliğinden gönderilir (anahtarlar ve kişisel bilgiler silinir).
+h_schedule_publish|Videos are made up to 10 hours early and YouTube publishes them on time, even if your PC is off.|Videolar 10 saate kadar önce hazırlanır, YouTube zamanı gelince yayınlar; bilgisayar kapalı olsa bile.
+h_quality_loop|An editor scores each script and rewrites weak ones (max 2 rounds).|Bir editör her metni puanlar, zayıf olanları yeniden yazar (en fazla 2 tur).
+h_research|Looks at similar successful Shorts before writing.|Yazmadan önce benzer başarılı Shorts'lara bakar.
+h_first_comment|After upload the channel asks viewers a question in the comments (pin it in Studio if you like).|Yüklemeden sonra kanal yorumlarda izleyicilere bir soru sorar (istersen Studio'dan sabitle).
+h_moderation|Hide = spam and insults wait in YouTube Studio for review. Comments are never deleted.|Gizle = spam ve hakaretler YouTube Studio'da incelemeyi bekler. Yorumlar asla silinmez.
+h_close_to_tray|The X keeps the autopilot running in the tray. To quit: tray icon → Quit.|X'e basınca otomatik pilot tepside çalışmaya devam eder. Tamamen kapatmak için: tepsi simgesi → Çık.
+h_threads|Fewer = cooler and quieter PC, but slower videos.|Az = daha serin ve sessiz bilgisayar, ama video daha yavaş çıkar.
+h_quota_limit|YouTube's daily API allowance (10,000 by default). Uploads are always protected first.|YouTube'un günlük API hakkı (varsayılan 10.000). Yüklemeler her zaman önce korunur.
+h_clip|How often the background picture changes (seconds).|Arka plan görüntüsünün kaç saniyede bir değiştiği.
+h_privacy|Public for growth; Private to test first.|Büyümek için Herkese açık; önce denemek için Özel.
+h_editor|The app's own editor: styled captions, zoom, stickers, sound effects and music. Off = simple captions.|Uygulamanın kendi kurgusu: stilli altyazı, zoom, çıkartma, ses efekti ve müzik. Kapalı = basit altyazı.
+h_sticker_source|Your folder: put GIF/PNG files in the folder chosen in Settings → Media.|Kendi klasörün: Ayarlar → Medya'da seçtiğin klasöre GIF/PNG koy.
+h_sfx_source|Built-in always works. Pixabay sounds: download them into your sound folder and choose "My folder".|Hazır sesler her zaman çalışır. Pixabay sesleri: indirip ses klasörüne koy, "Kendi klasörüm"ü seç.
+h_music_genre|Used to pick online music and files from your folder (put the genre in the file name, e.g. lofi_1.mp3).|Çevrim içi müzik ve klasöründen dosya seçerken kullanılır (dosya adına türü yaz, ör. lofi_1.mp3).
+h_smtp|For Gmail use an app password, not your normal password. Stored encrypted.|Gmail için normal şifreni değil uygulama şifresi kullan. Şifreli saklanır.
+h_send_reports|With a GitHub token: a numbers-only summary goes to the repo's Issues with the "report" label. The repo is public, so it is off by default.|GitHub token ile: sadece sayılardan oluşan özet repodaki Issues'a "report" etiketiyle gider. Repo herkese açık olduğu için varsayılan kapalı.
 """
 
 
