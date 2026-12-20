@@ -1,0 +1,31 @@
+# SG Studio on a server / NAS / always-on PC:   docker compose up -d
+# Then open http://127.0.0.1:8765 (the password is printed in: docker compose logs sgstudio).
+# Signing in to Google needs a browser: set everything up in the desktop app on a PC first, then copy its data
+# folder (%APPDATA%\ShortsGrowthStudio) into the "sgdata" volume. Do not run the PC app and Docker at the same
+# time for the same channels (both would upload).
+services:
+  mpt:
+    build:
+      context: https://github.com/harry0703/MoneyPrinterTurbo.git#0cf43870f54b0b67e5e1b78c9e374ec0861bb641
+      args:
+        DOCKER_BUILD_MIRROR: default
+    command: ["python3", "main.py"]
+    volumes:
+      - mpt:/MoneyPrinterTurbo        # shared with SG Studio (config.toml + local clips)
+    restart: unless-stopped
+  sgstudio:
+    build: .
+    depends_on: [mpt]
+    environment:
+      SGS_MPT_URL: http://mpt:8080
+      SGS_MPT_FOLDER: /mpt
+      TZ: Europe/Istanbul
+    volumes:
+      - sgdata:/data
+      - mpt:/mpt
+    ports:
+      - "127.0.0.1:8765:8765"          # change to "8765:8765" to reach it from your phone on the same network
+    restart: unless-stopped
+volumes:
+  sgdata:
+  mpt:

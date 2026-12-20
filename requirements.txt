@@ -5,3 +5,5 @@ google-api-python-client>=2.130
 google-auth-oauthlib>=1.2
 google-auth-httplib2>=0.2
 tzdata>=2024.1
+pystray>=0.19
+pillow>=10.0

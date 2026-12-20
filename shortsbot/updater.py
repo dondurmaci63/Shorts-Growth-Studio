@@ -24,17 +24,40 @@ API = "https://api.github.com"
 
 
 def _headers(cfg: dict) -> dict:
-    h = {"Accept": "application/vnd.github+json", "User-Agent": "ShortsGrowthStudio-updater"}
+    h = {"Accept": "application/vnd.github+json", "User-Agent": "SGStudio-updater"}
     token = (cfg.get("update", {}).get("github_token") or "").strip()
     if token:
         h["Authorization"] = f"Bearer {token}"
     return h
 
 
-def check(cfg: dict) -> dict:
-    """Return info about the newest version on GitHub."""
+def releases(cfg: dict) -> list[dict]:
+    """Every published version (GitHub Releases), newest first: tag, name, date, notes."""
     u = cfg["update"]
-    r = requests.get(f"{API}/repos/{u['repo']}/commits/{u['branch']}", headers=_headers(cfg), timeout=20)
+    r = requests.get(f"{API}/repos/{u['repo']}/releases", headers=_headers(cfg), timeout=20,
+                     params={"per_page": 50})
+    r.raise_for_status()
+    out = []
+    for rel in r.json():
+        if rel.get("draft"):
+            continue
+        out.append({"tag": rel["tag_name"], "name": rel.get("name") or rel["tag_name"],
+                    "date": (rel.get("published_at") or "")[:10], "notes": (rel.get("body") or "").strip(),
+                    "prerelease": bool(rel.get("prerelease")), "url": rel.get("html_url", "")})
+    return out
+
+
+def releases_page(cfg: dict) -> str:
+    return f"https://github.com/{cfg['update']['repo']}/releases"
+
+
+def check(cfg: dict, tag: str = "") -> dict:
+    """Info about the newest version on GitHub (or about one release tag, e.g. v1.3.0)."""
+    u = cfg["update"]
+    ref = tag or u.get("pinned_version") or u["branch"]
+    if not re.fullmatch(r"[\w.\-/]+", ref):
+        raise RuntimeError("Invalid version name.")
+    r = requests.get(f"{API}/repos/{u['repo']}/commits/{ref}", headers=_headers(cfg), timeout=20)
     if r.status_code == 404:
         raise RuntimeError("Güncelleme sunucusuna erişilemedi. Repo gizliyse Ayarlar'a GitHub token gir.")
     if r.status_code == 401:
@@ -54,6 +77,7 @@ def check(cfg: dict) -> dict:
             pass
     return {
         "version": version,
+        "tag": tag or u.get("pinned_version") or "",
         "notes": notes,
         "available": c["sha"] != current,
         "latest_sha": c["sha"],

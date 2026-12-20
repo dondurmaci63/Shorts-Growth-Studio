@@ -80,27 +80,43 @@ def _iso_seconds(d: str) -> int:
 
 
 
+def _expires_soon(creds, minutes: int = 10) -> bool:
+    exp = getattr(creds, "expiry", None)
+    return bool(exp) and exp - dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) < dt.timedelta(minutes=minutes)
+
+
 class YouTube:
     """YouTube access for one channel (its own sign-in token)."""
 
     def __init__(self, token_path):
         self.token = token_path
+        self.refresh_error = ""
 
     def _credentials(self, interactive: bool = False):
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
         from google_auth_oauthlib.flow import InstalledAppFlow
 
+        cached = self.__dict__.get("_creds")
+        if cached is not None and cached.valid and not _expires_soon(cached) and not interactive:
+            return cached  # no disk read for every API call
         creds = None
         if self.token.exists():
             creds = Credentials.from_authorized_user_file(str(self.token), SCOPES)
             if not set(SCOPES).issubset(set(creds.scopes or [])):
                 creds = None  # old token with fewer permissions: sign in again
-        if creds and creds.expired and creds.refresh_token:
+        if creds and creds.refresh_token and (creds.expired or _expires_soon(creds)):
+            # Refresh a few minutes early so a long upload never starts with a token about to die.
             try:
                 creds.refresh(Request())
                 self.token.write_text(creds.to_json(), encoding="utf-8")
-            except Exception:
+                self.refresh_error = ""
+            except Exception as e:
+                self.refresh_error = str(e)
+                if "invalid_grant" in str(e):
+                    log.warning("YouTube sign-in expired or was revoked (%s). If the Google Cloud app is in "
+                                "'Testing' mode, Google ends sign-ins after 7 days: set it to 'In production'.",
+                                self.token.parent.name)
                 creds = None
         if not creds or not creds.valid:
             if not interactive:
@@ -113,6 +129,7 @@ class YouTube:
             flow = InstalledAppFlow.from_client_secrets_file(str(secret), SCOPES)
             creds = flow.run_local_server(port=0, prompt="consent")
             self.token.write_text(creds.to_json(), encoding="utf-8")
+        self._creds = creds
         return creds
 
 
@@ -129,14 +146,125 @@ class YouTube:
         return self.channel_info()
 
 
-    def _yt(self):
-        from googleapiclient.discovery import build
-        return build("youtube", "v3", credentials=self._credentials(), cache_discovery=False)
+    def _service(self, name: str, version: str):
+        """API clients are built once per thread (building one parses a large discovery file)."""
+        import threading
+        local = self.__dict__.setdefault("_local", threading.local())
+        key = f"{name}_{version}"
+        svc = getattr(local, key, None)
+        creds = self._credentials()
+        if svc is None or getattr(local, key + "_creds", None) is not creds.token:
+            from googleapiclient.discovery import build
+            svc = build(name, version, credentials=creds, cache_discovery=False)
+            setattr(local, key, svc)
+            setattr(local, key + "_creds", creds.token)
+        return svc
 
+    def _yt(self):
+        return self._service("youtube", "v3")
 
     def _yta(self):
-        from googleapiclient.discovery import build
-        return build("youtubeAnalytics", "v2", credentials=self._credentials(), cache_discovery=False)
+        return self._service("youtubeAnalytics", "v2")
+
+    # ------------------------------------------------------------ 1.4 helpers
+    def video_status(self, video_ids: list[str]) -> dict[str, dict]:
+        """Privacy and processing state: private / scheduled / public / unlisted (+ publish time)."""
+        out: dict[str, dict] = {}
+        yt = self._yt()
+        for i in range(0, len(video_ids), 50):
+            res = yt.videos().list(part="status", id=",".join(video_ids[i:i + 50])).execute()
+            for item in res.get("items", []):
+                st = item.get("status", {})
+                priv = st.get("privacyStatus", "")
+                state = "scheduled" if priv == "private" and st.get("publishAt") else priv
+                out[item["id"]] = {"state": state, "publish_at": st.get("publishAt", ""),
+                                   "upload": st.get("uploadStatus", ""),
+                                   "rejected": st.get("rejectionReason") or st.get("failureReason") or ""}
+        return out
+
+    def update_video(self, video_id: str, title: str | None = None, description: str | None = None,
+                     publish_at: str | None = None, privacy: str | None = None) -> None:
+        """Change title / description (A/B tests) or the planned publish time (50 units)."""
+        yt = self._yt()
+        cur = yt.videos().list(part="snippet,status", id=video_id).execute().get("items") or []
+        if not cur:
+            raise YouTubeError("video not found")
+        item = cur[0]
+        parts = []
+        if title is not None or description is not None:
+            sn = {k: item["snippet"][k] for k in ("title", "description", "categoryId", "tags",
+                                                   "defaultLanguage", "defaultAudioLanguage")
+                  if k in item["snippet"]}
+            if title is not None:
+                sn["title"] = title[:100]
+            if description is not None:
+                sn["description"] = description[:5000]
+            item_body = {"id": video_id, "snippet": sn}
+            parts.append("snippet")
+        else:
+            item_body = {"id": video_id}
+        if publish_at is not None or privacy is not None:
+            st = {k: v for k, v in item["status"].items()
+                  if k in ("privacyStatus", "publishAt", "selfDeclaredMadeForKids", "containsSyntheticMedia")}
+            if privacy:
+                st["privacyStatus"] = privacy
+                if privacy != "private":
+                    st.pop("publishAt", None)
+            if publish_at:
+                st["privacyStatus"], st["publishAt"] = "private", publish_at
+            item_body["status"] = st
+            parts.append("status")
+        yt.videos().update(part=",".join(parts), body=item_body).execute()
+
+    def moderate(self, comment_ids: list[str], status: str = "heldForReview") -> None:
+        """Hide comments for review (heldForReview) or reject them (50 units per call)."""
+        for i in range(0, len(comment_ids), 50):
+            self._yt().comments().setModerationStatus(
+                id=",".join(comment_ids[i:i + 50]), moderationStatus=status).execute()
+
+    def public_channels(self, refs: list[str]) -> list[dict]:
+        """Public numbers of other channels (ids 'UC…' or '@handles'), 1 unit each."""
+        out = []
+        yt = self._yt()
+        for ref in refs:
+            ref = ref.strip()
+            if not ref:
+                continue
+            kw = {"forHandle": ref} if ref.startswith("@") else {"id": ref}
+            items = yt.channels().list(part="snippet,statistics,contentDetails", **kw).execute().get("items") or []
+            for c in items:
+                s = c.get("statistics", {})
+                out.append({"id": c["id"], "ref": ref, "title": c["snippet"]["title"],
+                            "subscribers": int(s.get("subscriberCount", 0)), "views": int(s.get("viewCount", 0)),
+                            "videos": int(s.get("videoCount", 0)),
+                            "uploads": c.get("contentDetails", {}).get("relatedPlaylists", {}).get("uploads", "")})
+        return out
+
+    def recent_uploads(self, playlist_id: str, n: int = 10) -> list[dict]:
+        """Latest public videos of a channel with their numbers (2 units)."""
+        yt = self._yt()
+        items = yt.playlistItems().list(part="contentDetails", playlistId=playlist_id,
+                                        maxResults=min(50, n)).execute().get("items") or []
+        ids = [i["contentDetails"]["videoId"] for i in items]
+        if not ids:
+            return []
+        res = yt.videos().list(part="snippet,statistics,contentDetails", id=",".join(ids)).execute()
+        out = []
+        for v in res.get("items", []):
+            s = v.get("statistics", {})
+            out.append({"youtube_id": v["id"], "title": v["snippet"]["title"],
+                        "published_at": v["snippet"].get("publishedAt", ""),
+                        "seconds": _iso_seconds(v.get("contentDetails", {}).get("duration", "")),
+                        "views": int(s.get("viewCount", 0)), "likes": int(s.get("likeCount", 0)),
+                        "comments": int(s.get("commentCount", 0))})
+        return out
+
+    def captions_upload(self, video_id: str, srt_path: Path, language: str) -> None:
+        """Upload subtitles (400 units) so long videos get searchable captions."""
+        from googleapiclient.http import MediaFileUpload
+        self._yt().captions().insert(part="snippet", body={"snippet": {
+            "videoId": video_id, "language": language, "name": "", "isDraft": False}},
+            media_body=MediaFileUpload(str(srt_path), mimetype="application/octet-stream")).execute()
 
 
     def channel_info(self) -> dict:
@@ -276,6 +404,7 @@ class YouTube:
                     "likes": int(s.get("likeCount", 0)),
                     "comments": int(s.get("commentCount", 0)),
                     "privacy": item.get("status", {}).get("privacyStatus"),
+                    "publish_at": item.get("status", {}).get("publishAt", ""),
                 }
         return out
 

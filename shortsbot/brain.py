@@ -15,7 +15,7 @@ import json
 import re
 import time
 
-from . import config, languages, safety, style
+from . import config, languages, policy, safety, style
 from .db import DB
 from .i18n import LANGUAGE_NAMES_EN, num, t
 from .llm import LLM
@@ -39,6 +39,9 @@ PLAN_SCHEMA = {
         "series": {"type": "string"},
         "part": {"type": "integer"},
         "hook_text": {"type": "string"},
+        "title_b": {"type": "string"},
+        "sensitive": {"type": "string", "enum": ["none", "health", "finance", "legal", "news"]},
+        "platform_caption": {"type": "string"},
         "emphasis": {
             "type": "array",
             "items": {
@@ -52,7 +55,7 @@ PLAN_SCHEMA = {
     },
     "required": ["topic", "angle", "hook", "script", "search_terms", "title",
                  "description", "hashtags", "tags", "why", "backup_terms", "comment_question",
-                 "series", "part", "hook_text", "emphasis"],
+                 "series", "part", "hook_text", "emphasis", "title_b", "sensitive", "platform_caption"],
     "additionalProperties": False,
 }
 
@@ -129,17 +132,37 @@ def latest_trends(d: DB, limit: int = 25) -> list[dict]:
         "WHERE scanned_at=? ORDER BY views_per_hour DESC LIMIT ?", (last["t"], limit))
 
 
-def performance_table(d: DB, days: int = 30) -> list[dict]:
+PUBLIC_SQL = "v.status='uploaded' AND COALESCE(v.yt_state,'public')='public'"
+
+
+def _ts(iso: str | None) -> float | None:
+    if not iso:
+        return None
+    try:
+        return dt.datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def performance_table(d: DB, days: int = 30, kind: str = "short") -> list[dict]:
+    """Public videos only (private and still-scheduled ones are not analysed), one query.
+
+    Hours live count from the moment the video went public (the planned time for scheduled uploads).
+    """
     since = time.time() - days * 86400
+    kinds = ("short", "teaser", "clip", "news") if kind == "short" else (kind,)
     rows = d.query(
-        "SELECT youtube_id, title, topic, angle, hook, format, uploaded_at FROM videos "
-        "WHERE status='uploaded' AND uploaded_at>=? ORDER BY uploaded_at DESC", (since,))
+        "SELECT v.youtube_id, v.title, v.topic, v.angle, v.hook, v.format, v.uploaded_at, v.yt_publish_at, "
+        "v.kind, s.views, s.likes, s.comments, s.avg_view_duration, s.avg_view_pct, s.subs_gained "
+        "FROM videos v LEFT JOIN stats s ON s.rowid = (SELECT rowid FROM stats WHERE youtube_id=v.youtube_id "
+        "ORDER BY taken_at DESC LIMIT 1) "
+        f"WHERE {PUBLIC_SQL} AND v.uploaded_at>=? AND COALESCE(v.kind,'short') IN ({','.join('?' * len(kinds))}) "
+        "ORDER BY v.uploaded_at DESC", (since, *kinds))
+    now = time.time()
     for r in rows:
-        s = d.one("SELECT * FROM stats WHERE youtube_id=? ORDER BY taken_at DESC LIMIT 1",
-                  (r["youtube_id"],)) or {}
-        r["hours_live"] = round((time.time() - (r["uploaded_at"] or time.time())) / 3600, 1)
-        for k in ("views", "likes", "comments", "avg_view_duration", "avg_view_pct", "subs_gained"):
-            r[k] = s.get(k)
+        live_at = _ts(r.pop("yt_publish_at", None)) or r["uploaded_at"] or now
+        r["live_at"] = live_at
+        r["hours_live"] = round(max(0.0, now - live_at) / 3600, 1)
         views = r.get("views") or 0
         r["views_per_hour"] = round(views / max(r["hours_live"], 1), 1)
         r["like_rate_pct"] = round(100 * (r.get("likes") or 0) / views, 2) if views else None
@@ -401,9 +424,22 @@ def best_hours(d: DB, min_videos: int = 6, tz: str | None = None) -> list[dict]:
         return []
     per: dict[int, list] = {}
     for r in rows:
-        hour = dt.datetime.fromtimestamp(r["uploaded_at"], zone).hour
+        hour = dt.datetime.fromtimestamp(r["live_at"], zone).hour
         per.setdefault(hour, []).append(r["views_per_hour"])
     ranked = [{"hour": h, "videos": len(v), "avg_vph": round(sum(v) / len(v), 1)} for h, v in per.items()]
+    return sorted(ranked, key=lambda x: -x["avg_vph"])
+
+
+def best_days(d: DB, min_videos: int = 7, tz: str | None = None) -> list[dict]:
+    """Weekdays (0 = Monday, audience time zone) ranked by how fast those videos grew."""
+    zone = config.zone(tz)
+    rows = [r for r in performance_table(d, 90) if r.get("views") is not None and r["hours_live"] >= 24]
+    if len(rows) < min_videos:
+        return []
+    per: dict[int, list] = {}
+    for r in rows:
+        per.setdefault(dt.datetime.fromtimestamp(r["live_at"], zone).weekday(), []).append(r["views_per_hour"])
+    ranked = [{"day": k, "videos": len(v), "avg_vph": round(sum(v) / len(v), 1)} for k, v in per.items()]
     return sorted(ranked, key=lambda x: -x["avg_vph"])
 
 
@@ -525,8 +561,13 @@ def _emphasis_count(ch: dict) -> str:
     return {"minimal": "2-3", "low": "3-4", "balanced": "4-6", "high": "6-8"}[style.fx_level(ch)]
 
 
-def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = None) -> dict:
+def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = None,
+               news: dict | None = None, no_persona: bool = False) -> dict:
+    """Plan one Short. news (1.4): a verified story {title, summary, sources[{name,url,date}]} to explain
+    in our own words. no_persona: sensitive topics are told neutrally, without the host character."""
     lang_name = _content_lang_name(ch)
+    no_persona = no_persona or (ch.get("sensitive_guard", True)
+                                and policy.sensitive_kind(ch.get("niche", "")) in ("health", "finance", "legal"))
     lo, hi, secs = languages.LENGTHS.get(ch.get("video_length", "medium"), languages.LENGTHS["medium"])
     strategy = d.kv_get("strategy", {})
     insights = d.kv_get("trend_insights", {})
@@ -538,7 +579,9 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         "outside the niche, even if something else is trending. You plan ONE short that maximises "
         "retention, shares and subscriber growth. Facts must be accurate and safe; never invent "
         "statistics. Never copy another creator's title or script; use trends only as inspiration. "
-        "Everything must be clean (no swearing) and advertiser-friendly.\n" + persona_text(ch)
+        "Everything must be clean (no swearing) and advertiser-friendly.\n"
+        + ("Write in a neutral, factual narrator voice: no character, no personal opinions, no claims of being"
+           " an expert, doctor or adviser." if no_persona else persona_text(ch))
     )
     brief = {
         "channel_niche": ch["niche"],
@@ -567,8 +610,13 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         brief["hit_videos_you_may_continue_as_part_2"] = series
     if avoid:
         brief["too_close_to_an_old_video_pick_something_clearly_different_from"] = avoid
-    if manual:
+    if manual and not news:
         brief["owner_requested_topic_use_this"] = manual["topic"]
+    if news:
+        brief["news_story_to_explain"] = {"title": news.get("title"), "summary": _cut(news.get("summary"), 600),
+                                          "sources": [s.get("name") for s in news.get("sources") or []]}
+    templates = ch.get("prompt_templates") or {}
+    owner_rules = "\n".join(x for x in (templates.get(fmt, "").strip(), (ch.get("custom_instructions") or "").strip()) if x)
 
     prompt = (
         "Plan the next YouTube Short.\n\n"
@@ -615,9 +663,22 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         " its exact title and part to 2 (and add 'Part 2' in the title language); otherwise series"
         " is an empty string and part is 0.\n"
         f"- why: one sentence in {LANGUAGE_NAMES_EN.get(report_lang, 'English')} explaining why"
-        " this video should grow the channel."
+        " this video should grow the channel.\n"
+        "- title_b: a second, clearly different title for an A/B test (same rules as title).\n"
+        "- sensitive: health / finance / legal / news if the video touches that area, else none.\n"
+        "- platform_caption: a short caption for TikTok/Instagram Reels (1-2 lines + 3-5 hashtags).\n"
+        + policy.banned_rule(ch)
+        + ("- NEWS: explain news_story_to_explain in your own words with your own context and takeaway; never"
+           " copy sentences from the sources, never add facts that are not in the summary, say clearly what is"
+           " confirmed. Put no links in the script.\n" if news else "")
+        + (f"- OWNER'S RULES (follow them):\n{owner_rules}\n" if owner_rules else "")
     )
     plan = llm.json(system, prompt, PLAN_SCHEMA)
+    plan["no_persona"] = no_persona
+    plan["title_b"] = re.sub(r"[<>#]", "", plan.get("title_b") or "").strip()[:90]
+    plan["sensitive"] = plan.get("sensitive") if plan.get("sensitive") in policy.SENSITIVE else ""
+    if news:
+        plan["news"] = news
     plan["format"] = fmt
     plan.setdefault("backup_terms", [])
     plan.setdefault("comment_question", "")
@@ -625,8 +686,9 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
     plan["emphasis"] = [e for e in plan.get("emphasis") or [] if isinstance(e, dict) and e.get("word")][:10]
     plan["series"] = (plan.get("series") or "").strip() if series else ""
     plan["part"] = int(plan.get("part") or 0) if plan["series"] else 0
-    plan["source"] = "owner" if manual else ("trend" if insights or latest_trends(d, 1) else "strategy")
-    if manual:
+    plan["source"] = "news" if news else "owner" if manual else (
+        "trend" if insights or latest_trends(d, 1) else "strategy")
+    if manual and not news:
         d.execute("UPDATE topics_queue SET used=1 WHERE id=?", (manual["id"],))
     return plan
 

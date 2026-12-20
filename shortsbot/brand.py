@@ -45,7 +45,10 @@ def font_for(cfg: dict, ch: dict) -> Path | None:
 
 
 def logo_path(ch: dict, thumbnail_url: str = "") -> Path | None:
-    """The channel's YouTube picture, downloaded once a week."""
+    """The channel's own logo file (brand kit) or its YouTube picture, downloaded once a week."""
+    own = Path(ch.get("brand_logo") or "")
+    if ch.get("brand_logo") and own.is_file() and own.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+        return own
     dest = config.channel_dir(ch["id"]) / "logo.jpg"
     fresh = dest.exists() and time.time() - dest.stat().st_mtime < 7 * 86400
     if thumbnail_url and not fresh:
@@ -69,7 +72,7 @@ def duration(ffmpeg: str, video: Path) -> float:
 
 
 def build_filter(dur: float, has_logo: bool, watermark: bool, outro: bool, has_font: bool,
-                 threads: int = 2, logo: str = "[1:v]") -> str:
+                 threads: int = 2, logo: str = "[1:v]", color: str = "0xFFD54F") -> str:
     """ffmpeg filter graph. All files are referenced by short relative names (no Windows ':')."""
     start = max(0.0, dur - OUTRO_SECONDS)
     chains, last = [], "[0:v]"
@@ -95,7 +98,7 @@ def build_filter(dur: float, has_logo: bool, watermark: bool, outro: bool, has_f
         chains.append(f"{last}drawtext=textfile='brand_name.txt':fontsize=66:y=h*0.53:"
                       + common.format(ext="{ext}", color="white") + "[v4]")
         chains.append("[v4]drawtext=textfile='brand_sub.txt':fontsize=54:y=h*0.59:"
-                      + common.format(ext="{ext}", color="0xFFD54F") + "[v5]")
+                      + common.format(ext="{ext}", color=color) + "[v5]")
         last = "[v5]"
     if last == "[0:v]":
         return ""
@@ -110,9 +113,11 @@ def prepare(cfg: dict, ch: dict, work: Path, channel_title: str = "", thumbnail_
     font = font_for(cfg, ch)
     tmp: list[Path] = []
     has_logo = bool(logo)
+    logo_name = "brand_logo.jpg"
     if has_logo:
-        shutil.copy2(logo, work / "brand_logo.jpg")
-        tmp.append(work / "brand_logo.jpg")
+        logo_name = "brand_logo" + (logo.suffix.lower() if logo.suffix.lower() in (".png", ".webp") else ".jpg")
+        shutil.copy2(logo, work / logo_name)
+        tmp.append(work / logo_name)
     name = channel_title or ch.get("youtube_title") or ch.get("name", "")
     has_font = bool(font) and outro
     ext = font.suffix if font else ".ttf"
@@ -122,7 +127,9 @@ def prepare(cfg: dict, ch: dict, work: Path, channel_title: str = "", thumbnail_
         sub = languages.SUBSCRIBE.get(ch.get("content_language", "en"), languages.SUBSCRIBE["en"])
         (work / "brand_sub.txt").write_text(sub, encoding="utf-8")
         tmp += [work / f"brand_font{ext}", work / "brand_name.txt", work / "brand_sub.txt"]
-    return {"has_logo": has_logo, "has_font": has_font, "ext": ext, "tmp": tmp}
+    return {"has_logo": has_logo, "has_font": has_font, "ext": ext, "tmp": tmp, "logo_name": logo_name,
+            "color": "0x" + (ch["brand_color"] if re.fullmatch(r"#[0-9a-fA-F]{6}", ch.get("brand_color") or "")
+                             else "#FFD54F").lstrip("#").upper()}
 
 
 def apply(cfg: dict, ch: dict, video: Path, channel_title: str = "", thumbnail_url: str = "") -> bool:
@@ -148,12 +155,13 @@ def apply(cfg: dict, ch: dict, video: Path, channel_title: str = "", thumbnail_u
         threads = str(max(1, min(16, int(cfg.get("moneyprinter", {}).get("threads", 2) or 2))))
         # Second try without text, in case this ffmpeg build has no font support.
         for with_text in ([True, False] if has_font else [False]):
-            graph = build_filter(dur, has_logo, watermark, outro, with_text).replace("{ext}", ext)
+            graph = build_filter(dur, has_logo, watermark, outro, with_text,
+                                 color=prep["color"]).replace("{ext}", ext)
             if not graph:
                 return False
             cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", video.name]
             if has_logo:
-                cmd += ["-loop", "1", "-i", "brand_logo.jpg"]
+                cmd += ["-loop", "1", "-i", prep["logo_name"]]
             cmd += ["-filter_complex", graph.replace("\n", ""), "-map", "[vout]", "-map", "0:a?",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
                     "-threads", threads, "-c:a", "copy", "-shortest", "-movflags", "+faststart", out.name]

@@ -114,6 +114,19 @@ def resolve(ch: dict) -> dict:
         value = (ch.get(field) or "").strip()
         if value and (key == "font" or re.fullmatch(r"#[0-9A-Fa-f]{6}", value)):
             s[key] = value
+    # 1.4: caption overrides of the channel (brand kit)
+    for key, field in (("text", "caption_color"), ("outline", "caption_outline_color")):
+        value = (ch.get(field) or "").strip()
+        if re.fullmatch(r"#[0-9A-Fa-f]{6}", value):
+            s[key] = value
+    try:
+        size = int(ch.get("caption_size") or 0)
+    except (TypeError, ValueError):
+        size = 0
+    if 30 <= size <= 200:
+        s["size"] = size
+    s["pos"] = {"top": 0.20, "center": 0.50, "bottom": 0.78}.get(ch.get("caption_pos") or "auto", s["pos"])
+    s["highlight"] = ch.get("caption_highlight") or "keyword"
     genre = ch.get("music_genre") or "auto"
     s["music"] = s["music"] if genre == "auto" else genre
     s["fx_level"] = fx_level(ch)
@@ -127,4 +140,14 @@ def tone_text(ch: dict) -> str:
     busy = {"minimal": "Keep humour very light.", "low": "A little humour is fine.",
             "balanced": "Add a light joke or playful reaction now and then.",
             "high": "Be funny and expressive, with playful reactions, but stay accurate."}[s["fx_level"]]
-    return f"Narration tone: {s['tone']}. {busy}"
+    tone = TONES.get(ch.get("tone") or "auto") or s["tone"]
+    return f"Narration tone: {tone}. {busy}"
+
+
+TONES = {  # 1.4: the owner can pick the tone; "auto" keeps the style pack's tone
+    "auto": "",
+    "educational": "clear and educational, explains step by step like a great teacher",
+    "fun": "playful and funny, energetic reactions, light jokes",
+    "formal": "calm, professional and precise, no slang",
+    "friendly": "warm and sincere, talks like a close friend",
+}

@@ -1,5 +1,28 @@
 # Yenilikler
 
+## 1.4.0
+- 🆕 **Yeni ad ve logo: SG Studio.** Masaüstü kısayolu ve simge kendiliğinden yenilenir. Kanalların, videoların ve ayarların aynı yerde kalır, hiçbir şey kaybolmaz.
+- 🖥 **7/24 arka planda çalışma:** pencereyi kapatınca uygulama sistem tepsisine iner, otomatik pilot üretip yüklemeye devam eder. Tepsi menüsünde Aç, **Mini pencere**, Duraklat, Şimdi video üret ve Çık var. Ayarlar'dan **Windows ile başlat** (açılışta doğrudan tepside).
+- 📂 **Videolar ayrıldı:** Herkese açık / Planlanmış / Gizli / Onay bekleyen. Planlanmış videoların ne zaman açılacağı hem senin saatinle hem izleyici saatiyle ve geri sayımla görünüyor. **Analiz artık sadece herkese açık videolarda yapılıyor.**
+- ✏ **Video düzenle ve yeniden üret:** metin, başlık, açıklama, ses, süre, müzik ve görüntü arama kelimeleri. Ayrıca Tekrar dene, +1 saat ertele, İptal (planlanmış video gizliye döner), öne al.
+- 📅 **Takvim ve kuyruk:** önümüzdeki 7 günün yükleme saatleri, planlanmış videolar, diğer platform paylaşımları ve bekleyen işler. Saat atla, ertele, iptal. Yarıda kalan üretim kaldığı yerden devam ediyor.
+- 🎞 **Uzun video (16:9):** haftada bir bölümlü uzun video: geçişler, bölüm kartları, YouTube bölüm zamanları (0:00 ...), kendi kapağı ve açıklama şablonu. Uzun videodan otomatik **teaser** (30-60 sn, kendi kancası, "videonun tamamı" bağlantısı) ve **klipler**.
+- ✂ **Uzun videodan klip:** istediğin bir video dosyasından en iyi anlar bulunuyor, hareketi takip eden dikey kesimle Shorts'a çevriliyor (onayını bekler).
+- 📰 **Haber Shorts'ları:** anahtar kelimeye göre haber kaynakları taranıyor. Sadece en az 2 güvenilir kaynağın doğruladığı haberler, kendi cümlelerimizle, kaynak ve tarih açıklamada. Her zaman senin onayın gerekiyor. Büyük haberler için hızlı kuyruk.
+- 🌐 **TikTok ve Instagram Reels:** platforma özel açıklama ve etiketler, ayrı gecikme saatleri, filigran kontrolü, yayın durumu takibi. Kurulum adımları README'de. TikTok, uygulaman denetlenene kadar sadece gizli paylaşıma izin veriyor.
+- 💬 **Yorum yönetimi:** yorumlar soru / övgü / eleştiri / spam / hakaret / öneri olarak ayrılıyor. Spam işaretleniyor ya da istersen YouTube'da incelemeye alınıyor (asla silinmiyor). Cevap taslakları onay kuyruğunda, **SSS kütüphanesi** benzer sorulara hazır cevap veriyor, izleyici fikirleri tek tıkla konulara gidiyor.
+- 📊 **Analiz:** kanal sağlığı puanı, format / gün / tür / fikir kaynağına göre karşılaştırma, rakip takibi (açık veriler). **A/B başlık ve kapak testi:** A ortalamanın altında kalırsa B deneniyor, iyi olan kalıyor. Not: YouTube API'si tıklama oranını (CTR) vermediği için testler saatlik izlenmeye bakıyor.
+- 📨 **Haftalık rapor** Telegram veya e-postaya, pazartesi sabahı.
+- 📁 **Günlük raporlar Google Drive'a:** Drive'ındaki gizli "SG Studio Reports" klasörüne, sürüm numarasıyla. GitHub'a rapor göndermek artık isteğe bağlı ve varsayılan kapalı.
+- 🖼 **Kapaklar yeniden deneniyor:** kanalın doğrulandığı için kapağı yüklenmemiş videolara kapaklar otomatik yükleniyor.
+- 🧭 **Özgünlük ve kurallar:** metin, görüntü ve müzik son videolarla karşılaştırılıyor, tekrar eden şablon değiştiriliyor. Sağlık, para, hukuk ve haber gibi hassas konularda sunucu karakteri kullanılmıyor ve kısa bir not ekleniyor. Yayın öncesi kontrol listesi (yapay içerik beyanı, çocuklara yönelik, bilgi kontrolü, yasaklı kelimeler, özgünlük, lisanslar, kalite). Kullanılan her stok video ve müziğin lisansı kaydediliyor. Yeni kanalın ilk 5 videosu onayını bekliyor (değiştirilebilir).
+- 🎨 **Kişiselleştirme:** ton (eğitici / eğlenceli / resmi / samimi), yapay zekâ için kendi kuralların, yasaklı kelime ve konular, marka rengi, logo, yazı tipi, giriş ve bitiş videosu. Altyazı yazı tipi, renk, kenar, boyut, konum ve kelime kelime (karaoke) vurgu.
+- 🕸 **Web panel:** kuyruk, takvim, onaylar, yorumlar, analiz ve temel ayarlar tarayıcıda, istersen aynı Wi-Fi'daki telefondan. Şifre korumalı.
+- 🐳 **Docker** ile sunucuda pencere olmadan çalıştırma. `cli.py produce --dry-run` (hiçbir şey yüklemeden deneme), `cli.py selftest`, `cli.py check`.
+- 🗂 **Her sürüm indirilebilir:** GitHub Releases'ta tüm sürümler var, Ayarlar → **Tüm sürümler**'den istediğine geçebilirsin. Gönderilen her rapor ve hata bildiriminde uygulama sürümü yazıyor.
+- 🔒 **Altyapı:** aynı anda iki kopya çalışmıyor (çift yükleme olmaz), ayarlar kaydedilmeden önce kontrol ediliyor, YouTube kotası %80'de uyarıyor, Google girişi süresi dolmadan yenileniyor, yapılandırılmış kayıtlar.
+- ⚡ **Optimizasyon:** YouTube bağlantıları ve kimlik bilgileri önbellekte, istatistikler tek sorguda, geçici dosyalar ve klip önbelleği otomatik temizleniyor, yavaş işler arayüzü dondurmuyor.
+
 ## 1.3.0
 - 🎨 **Kanal stili**: her kanala bir stil paketi (Temiz, Enerjik, Neon, Sinematik, Sade, Eğlenceli). Yazı rengi, vurgu rengi, yazı tipi, müzik türü ve anlatım tonu birlikte gelir. Kanallar → **Stil ve efektler**'den istediğin zaman değiştir, vurgu rengini kendin seç.
 - 🎚 **Efekt oranı**: Çok az / Az / Dengeli / Yoğun ya da **⭐ Önerilen**. Önerilen, kanalın konusuna göre seçilir: eğlence ve oyun kanalında daha fazla, borsa, haber ve teknoloji kanalında daha az.

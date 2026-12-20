@@ -49,3 +49,26 @@ def used() -> dict:
 def can_spend(units: int, limit: int) -> bool:
     """Keep 15% of the daily limit free for stats, comments and safety."""
     return _load()["units"] + units <= int(limit * 0.85)
+
+
+def level(limit: int) -> str:
+    """'ok', 'high' (>= 70 %) or 'full' (>= 85 %, only stats and uploads still run)."""
+    u = _load()["units"] / max(1, int(limit))
+    return "full" if u >= 0.85 else "high" if u >= 0.70 else "ok"
+
+
+def warn_once(limit: int) -> str:
+    """The level the first time it rises today ('' otherwise), so the warning shows once per level."""
+    lv = level(limit)
+    if lv == "ok":
+        return ""
+    with _lock:
+        data = _load()
+        if lv in data.get("warned", []):
+            return ""
+        data.setdefault("warned", []).append(lv)
+        try:
+            _path().write_text(json.dumps(data), encoding="utf-8")
+        except OSError:
+            pass
+    return lv

@@ -111,6 +111,55 @@ CHANNEL_DEFAULTS: dict = {
     "thumbnail": True,           # make and upload a thumbnail
     "video_qc": True,            # check the finished video before upload
     "locked": [],                # settings groups "Best settings" must not change
+    # 1.4: profile, brand kit, captions
+    "tone": "auto",              # auto (from the style) / educational / fun / formal / friendly
+    "custom_instructions": "",   # extra rules for every script of this channel
+    "prompt_templates": {},      # content format -> extra instructions for that format
+    "banned_terms": [],          # words / topics the channel never uses
+    "brand_logo": "",            # own logo file (empty = the YouTube channel picture)
+    "brand_font": "",            # own .ttf/.otf font for captions
+    "brand_color": "",           # own main colour (#RRGGBB) for the end card
+    "intro_clip": "",            # short video put before every video (optional)
+    "outro_clip": "",            # short video put after every video (optional)
+    "caption_font": "",          # caption overrides on top of the style pack ("" / 0 = pack)
+    "caption_size": 0,
+    "caption_color": "",
+    "caption_outline_color": "",
+    "caption_highlight": "keyword",  # keyword / word (karaoke) / none
+    "caption_pos": "auto",       # auto / top / center / bottom
+    # 1.4: originality and policy
+    "originality": True,         # compare script, picture and sound with older videos
+    "sensitive_guard": True,     # health / finance / legal topics: no persona, add a disclaimer, ask approval
+    "approve_first": 5,          # the first N videos of a channel wait for approval (0 = off)
+    # 1.4: A/B tests
+    "ab_titles": True,           # try a second title when the first one underperforms
+    "ab_hours": 24,
+    "ab_thumbnails": True,
+    # 1.4: long videos, teasers, clips
+    "longform": False,           # make a long (landscape) video every week
+    "longform_minutes": 6,
+    "longform_day": "sat",       # mon..sun
+    "longform_time": "14:00",
+    "teaser": True,              # cut a 30-60 s Short from every long video
+    "clips_per_long": 2,         # extra Shorts cut from the strongest moments of a long video
+    # 1.4: news
+    "news": False,               # follow news and make videos about fresh stories
+    "news_keywords": [],
+    "news_feeds": [],            # extra RSS feed links
+    "news_per_day": 1,
+    "news_hot": True,            # a very hot story jumps the queue
+    # 1.4: other platforms (the same video, own text and time per platform)
+    "platforms": [],             # e.g. ["tiktok", "instagram"]
+    "platform_delay_minutes": {"tiktok": 60, "instagram": 120},
+    "tiktok_privacy": "SELF_ONLY",   # unaudited TikTok apps may only post private videos
+    # 1.4: comments
+    "comment_classify": True,    # sort comments into question / praise / criticism / spam / abuse / idea
+    "comment_moderation": "flag",  # off / flag (mark only) / hold (hide spam and abuse for review)
+    "reply_drafts": True,        # write reply drafts that wait for approval
+    "faq": [],                   # [{"q": ..., "a": ...}] ready answers
+    # 1.4: analytics
+    "competitors": [],           # public channel ids / @handles to follow
+    "weekly_report": True,       # weekly summary by Telegram / e-mail
 }
 
 DEFAULTS: dict = {
@@ -120,6 +169,8 @@ DEFAULTS: dict = {
         "accent": "red",
         "theme": "classic",      # classic / midnight / graphite / ocean / forest / sunset
         "scale": 1.0,
+        "close_to_tray": True,   # 1.4: the X keeps the autopilot running in the tray
+        "start_minimized": True,  # when started with Windows
     },
     "llm": {
         "provider": "gemini",
@@ -162,9 +213,31 @@ DEFAULTS: dict = {
         "github_token": "",
         "check_on_start": True,
         "auto_report": True,      # with a GitHub token: send new errors automatically
-        "send_reports": True,     # with a GitHub token: send the daily stats summary (label "report")
-
+        "send_reports": False,    # with a GitHub token: also send the daily stats summary (label "report")
+        "drive_reports": True,    # daily stats go to a private folder in your Google Drive
+        "drive_folder_id": "",
+        "pinned_version": "",     # "" = newest; a tag like v1.3.0 = stay on that version
     },
+    "notify": {
+        "telegram_token": "",     # weekly report by Telegram (bot token from @BotFather)
+        "telegram_chat": "",
+        "smtp_host": "",          # or by e-mail (e.g. smtp.gmail.com with an app password)
+        "smtp_port": 587,
+        "smtp_user": "",
+        "smtp_password": "",
+        "email_to": "",
+    },
+    "platforms": {
+        "tiktok": {"client_key": "", "client_secret": ""},
+        "instagram": {"app_id": "", "app_secret": ""},
+    },
+    "web": {
+        "enabled": False,         # web panel in the browser (http://127.0.0.1:port)
+        "port": 8765,
+        "lan": False,             # also reachable from phones in the same Wi-Fi
+        "web_token": "",          # password of the web panel (made automatically)
+    },
+    "config_version": 0,
     "active_channel": "",
     "channels": [],
 }
@@ -280,8 +353,18 @@ def load() -> dict:
     if cfg["update"]["repo"].lower() in ("dondurmaci63/youtube-autovideo",):  # repository was renamed
         cfg["update"]["repo"] = DEFAULTS["update"]["repo"]
     secrets.walk(cfg, secrets.reveal)
+    _migrate_14(cfg)
     save(cfg)
     return cfg
+
+
+def _migrate_14(cfg: dict) -> None:
+    """1.4: daily stats go to Google Drive (private) instead of public GitHub Issues."""
+    if int(cfg.get("config_version") or 0) < 14:
+        cfg["update"]["send_reports"] = False
+        cfg["config_version"] = 14
+    if not cfg["web"].get("web_token"):
+        cfg["web"]["web_token"] = uuid.uuid4().hex[:12]
 
 
 def save(cfg: dict) -> None:

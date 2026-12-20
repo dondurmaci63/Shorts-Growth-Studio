@@ -67,6 +67,70 @@ CREATE TABLE IF NOT EXISTS topics_queue (
 );
 CREATE INDEX IF NOT EXISTS videos_status ON videos(status, created_at);
 CREATE INDEX IF NOT EXISTS comments_vid ON comments(youtube_id);
+-- 1.4
+CREATE TABLE IF NOT EXISTS publications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL,
+    platform TEXT NOT NULL,
+    remote_id TEXT,
+    status TEXT NOT NULL DEFAULT 'queued',   -- queued/uploading/processing/scheduled/live/rejected/failed/cancelled
+    detail TEXT,
+    due_at REAL,                              -- when it may be posted
+    meta TEXT,                                -- platform text (JSON)
+    updated_at REAL,
+    UNIQUE(video_id, platform)
+);
+CREATE INDEX IF NOT EXISTS pub_status ON publications(status, due_at);
+CREATE TABLE IF NOT EXISTS licenses (
+    video_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,                       -- stock/music/sfx/sticker/voice/font
+    source TEXT, item TEXT, url TEXT, author TEXT, license TEXT,
+    added_at REAL
+);
+CREATE INDEX IF NOT EXISTS licenses_vid ON licenses(video_id);
+CREATE TABLE IF NOT EXISTS ab_tests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL,
+    youtube_id TEXT,
+    kind TEXT NOT NULL,                       -- title/thumbnail
+    variants TEXT NOT NULL,                   -- JSON list
+    current INTEGER DEFAULT 0,
+    started_at REAL, switched_at REAL,
+    results TEXT,                             -- JSON: per variant views/hour
+    winner INTEGER,
+    done INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS ideas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    text TEXT NOT NULL,
+    source TEXT,                              -- comment/news/manual
+    votes INTEGER DEFAULT 1,
+    added_at REAL,
+    used INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS news (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    url TEXT UNIQUE,
+    title TEXT, source TEXT, domain TEXT,
+    published_at REAL, fetched_at REAL,
+    summary TEXT,
+    cluster TEXT,                             -- same story from different sources
+    trust REAL,                               -- source reliability 0..1
+    score REAL,                               -- freshness x reliability x confirmations
+    used INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS news_cluster ON news(cluster);
+CREATE TABLE IF NOT EXISTS competitors (
+    channel_id TEXT NOT NULL,
+    taken_at REAL NOT NULL,
+    data TEXT
+);
+CREATE TABLE IF NOT EXISTS faq (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    uses INTEGER DEFAULT 0
+);
 """
 
 class DB:
@@ -86,12 +150,23 @@ class DB:
         for col, kind in (("format", "TEXT"), ("check_notes", "TEXT"), ("series", "TEXT"),
                           ("part", "INTEGER"), ("score", "INTEGER"), ("first_comment", "TEXT"),
                           ("hashtags", "TEXT"), ("publish_at", "TEXT"),
-                          ("thumb", "TEXT"), ("style", "TEXT"), ("qc", "TEXT")):  # 1.3
+                          ("thumb", "TEXT"), ("style", "TEXT"), ("qc", "TEXT"),  # 1.3
+                          # 1.4
+                          ("kind", "TEXT DEFAULT 'short'"), ("parent_id", "INTEGER"), ("priority", "INTEGER DEFAULT 0"),
+                          ("yt_state", "TEXT"), ("yt_publish_at", "TEXT"), ("policy", "TEXT"),
+                          ("fingerprint", "TEXT"), ("sensitive", "TEXT"), ("sources", "TEXT"),
+                          ("thumb_set", "INTEGER DEFAULT 0"), ("chapters", "TEXT"), ("plan_json", "TEXT"),
+                          ("error_count", "INTEGER DEFAULT 0")):
             if col not in cols:
                 self._conn.execute(f"ALTER TABLE videos ADD COLUMN {col} {kind}")
         ccols = {r[1] for r in self._conn.execute("PRAGMA table_info(comments)")}
         if "replied" not in ccols:  # 1.2: auto replies (NULL = not handled yet, '-' = skipped)
             self._conn.execute("ALTER TABLE comments ADD COLUMN replied TEXT")
+        for col in ("category", "moderation", "draft", "draft_status"):  # 1.4: comment management
+            if col not in ccols:
+                self._conn.execute(f"ALTER TABLE comments ADD COLUMN {col} TEXT")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS videos_yt ON videos(youtube_id)")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS comments_draft ON comments(draft_status)")
         self._conn.commit()
 
     def execute(self, sql: str, params: tuple | list = ()) -> sqlite3.Cursor:

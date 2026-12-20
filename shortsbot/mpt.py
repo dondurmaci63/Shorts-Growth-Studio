@@ -165,16 +165,63 @@ class MoneyPrinter:
             log.warning("Could not use music file %s: %s", src.name, e)
             return None
 
+    def prune_local(self, days: int = 2) -> int:
+        """Remove our copies in the engine's local_videos folder after a few days."""
+        folder = (self.cfg.get("folder") or "").strip()
+        if not folder:
+            return 0
+        n, cutoff = 0, time.time() - days * 86400
+        for p in (Path(folder) / "storage" / "local_videos").glob("sgs_*"):
+            try:
+                if p.stat().st_mtime < cutoff:
+                    p.unlink()
+                    n += 1
+            except OSError:
+                continue
+        return n
+
+    def local_materials(self, files: list[str]) -> list[str]:
+        """Copy (hard-link when possible) clips into the engine's local_videos folder."""
+        import os
+        import shutil
+        folder = (self.cfg.get("folder") or "").strip()
+        if not files or not folder:
+            return []
+        dest = Path(folder) / "storage" / "local_videos"
+        try:
+            dest.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return []
+        out = []
+        for f in files:
+            src = Path(f)
+            target = dest / f"sgs_{src.name}"
+            try:
+                if not target.exists():
+                    try:
+                        os.link(src, target)  # no extra disk space
+                    except OSError:
+                        shutil.copy2(src, target)
+                out.append(target.name)  # the engine resolves names inside its local_videos folder
+            except OSError:
+                continue
+        return out
+
     def make_video(self, subject: str, script: str, terms: list[str], ch: dict, stock_source: str,
                    max_minutes: int = 30, on_progress: Callable[[int], None] | None = None,
-                   music: dict | None = None, plain: bool = False) -> dict:
-        """plain=True (1.3 editor): no captions and no music, the app's editor adds its own."""
+                   music: dict | None = None, plain: bool = False, materials: list[str] | None = None,
+                   aspect: str = "9:16") -> dict:
+        """plain=True (1.3 editor): no captions and no music, the app's editor adds its own.
+
+        materials (1.4): clips the app downloaded itself (exact licence record); they are handed to the
+        engine as local files. aspect "16:9" makes a landscape (long) video.
+        """
         lng = languages.lang(ch.get("content_language", "en"))
         body = {
             "video_subject": subject,
             "video_script": script,
             "video_language": lng["mpt"],
-            "video_aspect": "9:16",
+            "video_aspect": aspect,
             "video_concat_mode": "sequential" if ch.get("match_visuals", True) else "random",
             # 1.2: one clip per sentence, in the order of the script (search terms come ordered)
             "match_materials_to_script": bool(ch.get("match_visuals", True)),
@@ -208,6 +255,10 @@ class MoneyPrinter:
             body["bgm_volume"] = 0.0
         if terms:
             body["video_terms"] = terms
+        local = self.local_materials(materials or [])
+        if local:
+            body["video_source"] = "local"
+            body["video_materials"] = [{"provider": "local", "url": p, "duration": 0} for p in local]
         task_id = self._post("api/v1/videos", body)["task_id"]
         log.info("Rendering video (task %s)", task_id)
         deadline = time.time() + int(max_minutes) * 60
@@ -222,6 +273,7 @@ class MoneyPrinter:
                 if on_progress:
                     on_progress(progress)
             if task.get("state") == 1 and task.get("videos"):
+                task.setdefault("task_id", task_id)
                 return task
             if task.get("state") == -1:
                 raise RuntimeError(

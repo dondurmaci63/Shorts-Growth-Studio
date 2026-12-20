@@ -62,8 +62,44 @@ def available(cfg: dict) -> bool:
     return bool(ff) and has_filters(ff, "ass", "zoompan", "sidechaincompress", "amix")
 
 
+def font_family(path: Path) -> str:
+    """Family name from a .ttf/.otf 'name' table ('' if unreadable): libass finds fonts by family."""
+    import struct
+    try:
+        data = path.read_bytes()
+        if data[:4] == b"ttcf":
+            data_off = struct.unpack(">I", data[12:16])[0]
+        else:
+            data_off = 0
+        num = struct.unpack(">H", data[data_off + 4:data_off + 6])[0]
+        for i in range(num):
+            rec = data[data_off + 12 + i * 16: data_off + 28 + i * 16]
+            if rec[:4] != b"name":
+                continue
+            off = struct.unpack(">I", rec[8:12])[0]
+            count, str_off = struct.unpack(">HH", data[off + 2:off + 6])
+            best = ""
+            for j in range(count):
+                pid, eid, lid, nid, ln, so = struct.unpack(">HHHHHH", data[off + 6 + j * 12: off + 18 + j * 12])
+                if nid not in (1, 16):
+                    continue
+                raw = data[off + str_off + so: off + str_off + so + ln]
+                txt = raw.decode("utf-16-be", "ignore") if pid in (0, 3) else raw.decode("latin-1", "ignore")
+                if txt and (nid == 16 or not best):
+                    best = txt
+            return best
+    except (OSError, struct.error, IndexError):
+        return ""
+    return ""
+
+
 def font_choice(cfg: dict, ch: dict, st: dict) -> tuple[Path | None, str, bool]:
     """(font file, ASS family, bold) that can write the channel's language."""
+    own = Path(ch.get("caption_font") or ch.get("brand_font") or "")
+    if own.suffix.lower() in (".ttf", ".otf", ".ttc") and own.is_file():
+        fam = font_family(own)
+        if fam:
+            return own, fam, "bold" in own.stem.lower()
     folder = Path((cfg.get("moneyprinter", {}).get("folder") or "").strip() or ".") / "resource" / "fonts"
     code = ch.get("content_language", "en")
     name = st.get("font") or "BeVietnamPro-Bold.ttf"
@@ -233,15 +269,29 @@ def build_ass(cues: list[dict], st: dict, family: str, bold: bool, hook_text: st
                      f"{{\\pos({W // 2},{int(H * 0.25)})\\fscx40\\fscy40\\t(0,180,\\fscx112\\fscy112)"
                      f"\\t(180,300,\\fscx100\\fscy100)\\fad(0,220)}}{ht}")
     if captions_on:
+        mode = st.get("highlight", "keyword")
         for c in cues:
-            words = []
-            for w in re.sub(r"[,;:]+$", "", c["text"].strip()).split():
-                shown = _esc(w.upper() if upper else w)
-                if _stem(w) in keywords:
-                    shown = f"{{\\c{accent}}}{shown}{{\\c{text}}}"
-                words.append(shown)
+            raw = re.sub(r"[,;:]+$", "", c["text"].strip()).split()
             anim = ("\\fad(40,40)" if box else
                     "\\fscx70\\fscy70\\t(0,110,\\fscx106\\fscy106)\\t(110,180,\\fscx100\\fscy100)\\fad(30,30)")
+            if mode == "word" and len(raw) > 1:
+                # karaoke: the spoken word lights up in the accent colour (time split by word length)
+                total = sum(len(w) + 1 for w in raw)
+                t0, span = c["start"], max(0.05, c["end"] - c["start"])
+                for k, w in enumerate(raw):
+                    t1 = c["end"] if k == len(raw) - 1 else t0 + span * (len(w) + 1) / total
+                    words = [(f"{{\\c{accent}}}{_esc(x.upper() if upper else x)}{{\\c{text}}}" if j == k
+                              else _esc(x.upper() if upper else x)) for j, x in enumerate(raw)]
+                    lines.append(f"Dialogue: 0,{_ass_time(t0)},{_ass_time(t1)},Cap,,0,0,0,,"
+                                 f"{{\\pos({W // 2},{y}){anim if k == 0 else ''}}}{' '.join(words)}")
+                    t0 = t1
+                continue
+            words = []
+            for w in raw:
+                shown = _esc(w.upper() if upper else w)
+                if mode != "none" and _stem(w) in keywords:
+                    shown = f"{{\\c{accent}}}{shown}{{\\c{text}}}"
+                words.append(shown)
             lines.append(f"Dialogue: 0,{_ass_time(c['start'])},{_ass_time(c['end'])},Cap,,0,0,0,,"
                          f"{{\\pos({W // 2},{y}){anim}}}{' '.join(words)}")
     return "\n".join(lines) + "\n"
@@ -394,11 +444,11 @@ def render(cfg: dict, ch: dict, base: Path, narration: Path, srt_text: str, plan
             brand_tmp = prep["tmp"]
             tmp += brand_tmp
             if prep["has_logo"]:
-                inputs.append(["-loop", "1", "-i", "brand_logo.jpg"])
+                inputs.append(["-loop", "1", "-i", prep["logo_name"]])
             logo_idx = len(inputs) - 1
             brand_graph = brand.build_filter(dur, prep["has_logo"], bool(ch.get("watermark", True)),
                                              bool(ch.get("outro", True)), prep["has_font"],
-                                             logo=f"[{logo_idx}:v]").replace("{ext}", prep["ext"])
+                                             logo=f"[{logo_idx}:v]", color=prep["color"]).replace("{ext}", prep["ext"])
 
         threads = str(max(1, min(16, int(cfg.get("moneyprinter", {}).get("threads", 2) or 2))))
         graph = build_graph(n, events, dur, base_dur, fx["music"] * float(ch.get("bgm_volume", 0.15)) / 0.15,
@@ -555,3 +605,42 @@ def preview(cfg: dict, ch: dict, out: Path, narration: Path | None = None, base:
     finally:
         for f in tmp:
             f.unlink(missing_ok=True)
+
+
+# ------------------------------------------------------------------ 1.4: intro / outro clips (brand kit)
+def wrap_clips(cfg: dict, ch: dict, video: Path, landscape: bool = False) -> bool:
+    """Put the channel's own intro / outro clip around the video (in place). True if changed."""
+    intro, outro = Path(ch.get("intro_clip") or ""), Path(ch.get("outro_clip") or "")
+    parts = [p for p in (intro if ch.get("intro_clip") else None, video,
+                         outro if ch.get("outro_clip") else None) if p and p.is_file()]
+    if len(parts) < 2:
+        return False
+    ffmpeg = brand.find_ffmpeg(cfg)
+    if not ffmpeg:
+        return False
+    w, h = (1920, 1080) if landscape else (W, H)
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
+    chains, labels = [], ""
+    for i, p in enumerate(parts):
+        cmd += ["-i", str(p)]
+        has_audio = "Audio:" in run([ffmpeg, "-hide_banner", "-i", str(p)], timeout=60).stderr
+        chains.append(f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,"
+                      f"setsar=1,fps={FPS},format=yuv420p[v{i}]")
+        if has_audio:
+            chains.append(f"[{i}:a]aresample=44100,aformat=channel_layouts=stereo[a{i}]")
+        else:
+            chains.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{max(0.1, duration(ffmpeg, p)):.2f}[a{i}]")
+        labels += f"[v{i}][a{i}]"
+    chains.append(f"{labels}concat=n={len(parts)}:v=1:a=1[vout][aout]")
+    out = video.with_name(video.stem + ".wrap.mp4")
+    threads = str(max(1, min(16, int(cfg.get("moneyprinter", {}).get("threads", 2) or 2))))
+    cmd += ["-filter_complex", ";".join(chains), "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264",
+            "-preset", "veryfast", "-crf", "21", "-threads", threads, "-c:a", "aac", "-b:a", "160k",
+            "-movflags", "+faststart", str(out)]
+    p = run(cmd)
+    if p.returncode != 0 or not out.exists() or out.stat().st_size < 10_000:
+        log.info("Intro/outro skipped: %s", (p.stderr or "")[-300:])
+        out.unlink(missing_ok=True)
+        return False
+    out.replace(video)
+    return True

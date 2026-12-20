@@ -1,6 +1,10 @@
-# Shorts Growth Studio
+<p align="center"><img src="logo.png" width="96" alt="SG Studio logosu"></p>
 
-Windows masaüstü uygulaması. YouTube Shorts kanallarını otomatik büyütür:
+# SG Studio
+
+*(eski adı: Shorts Growth Studio)*
+
+Windows masaüstü uygulaması. YouTube kanallarını otomatik büyütür:
 
 - **Birden fazla kanal:** Her kanalın kendi konusu, video dili (12 dil), sesi, yükleme saatleri ve verileri var. Üstteki menüden tek tıkla geçersin. Teknoloji kanalına başka konuda video üretmez.
 - **Trend takibi:** Kanalın konusunda ve bölgesinde son 72 saatte en hızlı büyüyen Shorts'ları bulur, yapay zekâ yükselen temaları ve başlık kalıplarını çıkarır.
@@ -12,6 +16,7 @@ Windows masaüstü uygulaması. YouTube Shorts kanallarını otomatik büyütür
 - **10 dilde arayüz**, koyu/açık mod, 6 renk teması, vurgu rengi ve boyut seçimi. Panelde sistem durumu satırı ve tek tuşla "tümünü duraklat".
 - **Güvenli ve tutumlu:** Anahtarlar şifreli saklanır. Video motoru sadece gerektiğinde çalışır, pildeyken üretim bekler, eski videolar temizlenir, YouTube kotası takip edilir.
 - **Hata bildir:** Hatalar otomatik toplanır, tek tıkla geliştiriciye gider.
+- **1.4 ile:** uzun videolar (bölümlü) + teaser + klipler, doğrulanmış haber Shorts'ları, TikTok ve Instagram Reels, yorum yönetimi (sınıflandırma, cevap taslakları, SSS), kanal sağlığı ve A/B testleri, takvim ve kuyruk, web panel, Docker, sistem tepsisinde 7/24 çalışma.
 
 ---
 
@@ -67,7 +72,10 @@ Masaüstündeki simgeye tıkla:
 | Sekme | Ne var |
 |---|---|
 | Panel | Tüm özet, grafik ve tek tuşla işlemler |
-| Videolar | Üretilen tüm videolar ve istatistikleri. Çift tıklayınca YouTube'da açılır, tek tıklayınca senaryo, format ve bilgi kontrolü görünür. Onay bekleyen videolar için İzle / Onayla ve yayınla / Reddet. |
+| Videolar | Herkese açık / Planlanmış (açılış saati ve geri sayım) / Gizli / Onay bekleyen olarak ayrılmış videolar. Düzenle (metin, ses, süre, müzik, görüntü kelimeleri) ve yeniden üret, tekrar dene, +1 saat ertele, iptal. Üretilen tüm videolar ve istatistikleri. Çift tıklayınca YouTube'da açılır, tek tıklayınca senaryo, format ve bilgi kontrolü görünür. Onay bekleyen videolar için İzle / Onayla ve yayınla / Reddet. |
+| Takvim | Önümüzdeki 7 günün yükleme saatleri, planlanmış videolar, diğer platform paylaşımları ve iş kuyruğu. Saat atla, ertele, öne al, iptal, şimdi uzun video yap, uzun videodan klip çıkar. |
+| Yorumlar | Sınıflandırılmış yorumlar, cevap taslakları (onayla/düzenle), işaretlenen spam, SSS ve izleyici fikirleri |
+| Analiz | Kanal sağlığı puanı, karşılaştırmalar, A/B testleri, rakipler, diğer platformların durumu |
 | Trendler | En hızlı büyüyen Shorts listesi ve yapay zekanın trend yorumu |
 | Raporlar | Günlük raporlar, trend analizleri ve hata kayıtları |
 | Konular | Kendi konu fikirlerin ve izleyicilerden gelen istekler |
@@ -79,7 +87,7 @@ Masaüstündeki simgeye tıkla:
 - **Tamamen ücretsiz mi?** Evet: Gemini, Pixabay, YouTube API'si, seslendirme (Microsoft Edge sesleri) ve video motoru ücretsiz.
 - **Bilgisayarım zayıf, sorun olur mu?** Hayır. Senaryo, ses ve görüntüler bulutta hazırlanıyor. Bilgisayarın sadece kısa videoyu birleştiriyor. Bu da birkaç dakika sürer.
 - **Bilgisayarı yorar mı / elektrik harcar mı?** Video motoru sadece video üretirken çalışır ve boşta kendini kapatır. Ayarlar → Enerji ve performans kısmından çekirdek sayısını, pilde üretimi ve eski videoların silinmesini ayarlayabilirsin.
-- **Uygulama kapalıyken yükleme yapar mı?** Videoyu üretmek için uygulamanın açık olması gerekir. Ama **Önceden hazırla, YouTube zamanında yayınlasın** açıkken (varsayılan) video yayın saatinden en fazla 10 saat önce hazırlanıp YouTube'a planlı yüklenir. Yayını tam saatinde YouTube kendisi yapar, o sırada bilgisayar kapalı olabilir. Kurulum uygulamayı Windows başlangıcına ekler. İstemezsen `shell:startup` klasöründeki kısayolu sil.
+- **Uygulama kapalıyken yükleme yapar mı?** 1.4'ten beri pencereyi **X** ile kapatınca uygulama kapanmaz, saatin yanındaki **sistem tepsisine** iner ve otomatik pilot 7/24 çalışmaya devam eder. Tamamen kapatmak için tepsi simgesine sağ tıkla → **Çık**. **Mini pencere** ile küçük bir durum penceresi açabilirsin. Ayarlar → **Arka plan ve sistem tepsisi** kısmından **Windows ile başlat**'ı açıp kapatabilirsin (açılışta doğrudan tepside başlar). Bilgisayar tamamen kapalıysa üretim olmaz, ama YouTube'a planlı yüklenmiş videolar yine saatinde yayınlanır.
 - **Yabancı izleyici (ör. ABD) için saatleri nasıl ayarlarım?** Kanallar → **Trend bölgesi**'ni hedef ülke yap (ör. US) → **✨ En iyi ayarlar**'a bas. Saat dilimi (ör. America/New_York), yükleme saatleri, video dili ve ses kendiliğinden ayarlanır. Saatler izleyicinin saatine göredir, yanında senin bilgisayarındaki karşılığı görünür. Elle değiştirmek için **İzleyici saat dilimi** alanını kullan.
 - **Ses cansız geliyor:** Kanallar → **Sunucu ve ses** → Enerji'yi **canlı** yap, kadın/erkek seç, **🔊 Sesi dinle** ile dene. Seçtiğin ses kanalın tüm videolarında aynı kalır.
 - **Logo ve kapanış kartı:** Kanalın YouTube logosu ve adı otomatik alınır. İstemezsen Kanallar → Video kısmında **Köşede kanal logosu** ve **Kapanış kartı**'nı kapat.
@@ -99,10 +107,45 @@ Masaüstündeki simgeye tıkla:
 - **"Gemini 503 / high demand" hatası:** Google'ın sunucuları anlık yoğun demek. Uygulama kendisi bekleyip tekrar dener, gerekirse başka modele geçer ve 20 dakika sonra işi yeniden dener. Senin bir şey yapman gerekmez.
 - **Hata olursa ne yapayım?** Üstteki **🐞 Hata bildir** butonuna bas. Ayarlar'da GitHub token varsa rapor tek tıkla gider; yoksa raporun dolu olduğu bir GitHub sayfası açılır, **Create**'e basman yeterli. Anahtarların ve şifrelerin rapora girmez.
 - **Hata raporlarını tek tıkla / otomatik göndermek için GitHub token:** github.com → sağ üstte profil → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**. Ad ver, süre seç, **Repository access**'te **Only select repositories** ile sadece bu uygulamanın deposunu seç. **Permissions** → **Issues: Read and write**. Oluşan token'ı Ayarlar → Güncellemeler → **GitHub token** alanına yapıştır ve kaydet. **Hataları otomatik gönder** açıksa yeni hatalar arka planda kendiliğinden gider. Token şifreli saklanır, kimseyle paylaşma.
-- **Pencere olmadan çalıştırma:** `.venv\Scripts\python cli.py run` (diğer komutlar: `channels`, `produce`, `trends`, `stats`, `report`, `auth`).
+- **Pencere olmadan çalıştırma:** `.venv\Scripts\python cli.py run` (diğer komutlar: `channels`, `produce`, `produce --dry-run`, `longform`, `clips <dosya>`, `trends`, `stats`, `report`, `check`, `selftest`, `auth`). `--dry-run` hiçbir şeyi YouTube'a yüklemez, ne yapacağını `dry_run.jsonl` dosyasına yazar.
+
+## 1.4 kurulum rehberi (isteğe bağlı özellikler)
+
+### Raporlar Google Drive'a
+1. [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com)'yi YouTube için kullandığın Cloud projesinde **Enable** yap.
+2. Ayarlar → **Google Drive'a raporlar** → **Google Drive'ı bağla**. Tarayıcıda izin ver.
+3. Günlük raporlar Drive'ındaki gizli **SG Studio Reports** klasörüne, sürüm numarasıyla gider. Uygulama sadece kendi oluşturduğu dosyaları görebilir. YouTube'u yeniden bağlaman gerekmez. GitHub'a rapor göndermek artık isteğe bağlı ve varsayılan kapalı.
+
+### TikTok
+1. [developers.tiktok.com](https://developers.tiktok.com/) → uygulama oluştur → **Login Kit** ve **Content Posting API** ekle, **Direct Post**'u aç.
+2. Redirect URI: `http://127.0.0.1:8899/callback/`. Client key ve secret'ı Ayarlar → **Diğer platform anahtarları**'na yapıştır.
+3. Kanallar → **Diğer platformlar** → TikTok'u aç → **TikTok'u bağla**.
+4. TikTok uygulamanı denetlemeden (audit) önce paylaşımlar sadece **gizli (SELF_ONLY)** olabilir. Herkese açık paylaşım için TikTok'tan denetim iste.
+
+### Instagram Reels
+1. Instagram hesabını **profesyonel** (işletme veya içerik üreticisi) yap.
+2. [developers.facebook.com](https://developers.facebook.com/) → uygulama oluştur → **Instagram API (Instagram girişi ile)** → `instagram_business_content_publish` izni. Başkalarının hesabı için Meta uygulama incelemesi gerekir, kendi hesabın için gerekmez.
+3. Oluşturduğun erişim token'ını Kanallar → **Instagram'ı bağla**'ya yapıştır. App id/secret girersen token 60 günlük olur ve kendiliğinden yenilenir.
+
+Videolar YouTube'dan belirlediğin süre sonra (varsayılan TikTok 60, Instagram 120 dk) diğer platformlara gider. Başka platformun filigranını taşıyan videolar gönderilmez. Uzun videolar sadece YouTube'a gider.
+
+### Haftalık rapor (Telegram veya e-posta)
+- **Telegram:** @BotFather → `/newbot` → token'ı Ayarlar → **Bildirimler**'e yapıştır. Botuna bir mesaj at, `https://api.telegram.org/bot<token>/getUpdates` adresinden **chat id**'yi al.
+- **E-posta:** Gmail için Google hesabı → Güvenlik → **Uygulama şifreleri**'nden bir şifre al. SMTP: `smtp.gmail.com`, port `587`.
+
+### Web panel
+Ayarlar → **Web panel** → aç ve kaydet → **Web paneli aç**. Kuyruk, takvim, onaylar, yorumlar ve analiz tarayıcıda. Telefondan girmek için **Aynı Wi-Fi'daki telefonlara izin ver**'i aç ve telefonda `http://<bilgisayarın IP'si>:8765` adresini aç. Panel şifresini kimseyle paylaşma.
+
+### Docker (sunucu / NAS)
+`docker compose up -d` uygulamayı pencere olmadan (otomatik pilot + web panel) ve video motorunu ayrı bir kapsayıcıda çalıştırır. Panel şifresi `docker compose logs sgstudio` çıktısında yazar. Google girişi tarayıcı istediği için kurulumu önce bilgisayardaki uygulamada yap, sonra `%APPDATA%\ShortsGrowthStudio` klasörünü `sgdata` birimine kopyala. Aynı kanalları aynı anda hem bilgisayarda hem Docker'da çalıştırma.
+
+### Önemli notlar
+- **CTR (tıklama oranı):** YouTube API'si kapak gösterimi ve tıklama oranını vermiyor. A/B testleri bu yüzden saatlik izlenmeyi karşılaştırır. CTR'yi YouTube Studio'da görebilirsin.
+- **Analiz sadece herkese açık videolarda:** Gizli ve planlanmış videolar ayrı listelenir, istatistiklere ve stratejiye karışmaz. Planlanmış videoların açılış saati (hem senin saatinle hem izleyici saatiyle) ve geri sayımı Videolar ve Takvim sekmelerinde görünür.
+- **Haberler:** Sadece en az 2 güvenilir kaynağın doğruladığı haberler, kendi cümlelerimizle, kaynak ve tarih açıklamada olacak şekilde hazırlanır ve her zaman senin onayını bekler.
 
 ## Güncelleme
-Yeni sürüm çıktığında uygulamanın üst kısmında yeşil bir **⬆ Güncelleme var** butonu belirir. Butona bas. Uygulama yeni sürümü indirir, kapanır, kendini günceller ve yeniden açılır. Elle kontrol etmek için Ayarlar → **Güncellemeleri kontrol et** butonunu kullan.
+Her sürüm [GitHub Releases](https://github.com/dondurmaci63/Shorts-Growth-Studio/releases) sayfasından indirilebilir. Ayarlar → **Tüm sürümler**'den istediğin sürüme geçebilirsin. Yeni sürüm çıktığında uygulamanın üst kısmında yeşil bir **⬆ Güncelleme var** butonu belirir. Butona bas. Uygulama yeni sürümü indirir, kapanır, kendini günceller ve yeniden açılır. Elle kontrol etmek için Ayarlar → **Güncellemeleri kontrol et** butonunu kullan.
 
 Güncelleme ayarlarına, anahtarlarına, YouTube girişine ve toplanan verilere dokunmaz. Bunlar uygulama klasöründen ayrı bir yerde durur ve her güncellemeden önce veritabanının yedeği alınır. Gerekirse video motoru (MoneyPrinterTurbo) da kendi ayarları korunarak güncellenir.
 

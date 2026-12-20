@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
 import queue
 import shutil
@@ -12,7 +13,9 @@ import traceback
 from pathlib import Path
 from typing import Callable
 
-from . import advisor, brain, brand, config, db, edit, errors, languages, media, power, quota, reports, safety, stock, style, updater
+from . import (advisor, brain, brand, config, db, edit, errors, languages, media, originality, policy, power, quota,
+               reports, safety, stock, style, updater)
+from .engine14 import Engine14
 from .i18n import pct
 from .i18n import t
 from .llm import LLM, LLMBusy
@@ -21,7 +24,11 @@ from .youtube import AnalyticsDisabled, YouTube, YouTubeError
 
 log = logging.getLogger("shortsbot")
 
-JOBS = ("produce", "trends", "analyze", "stats", "report", "approve")
+JOBS = ("produce", "trends", "analyze", "stats", "report", "approve",
+        "longform", "news", "clips", "publish", "rerender", "thumbs", "weekly")
+# Lower number = runs first (hot news and approvals jump the queue, stats wait).
+PRIORITY = {"approve": 1, "news": 2, "produce": 4, "publish": 3, "rerender": 4, "longform": 5, "clips": 6,
+            "thumbs": 6, "trends": 7, "analyze": 7, "stats": 8, "report": 8, "weekly": 9}
 
 
 MUSIC_TYPES = (".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus")
@@ -43,8 +50,15 @@ def is_temporary(e: Exception) -> bool:
     return isinstance(e, (LLMBusy, requests.ConnectionError, requests.Timeout))
 
 
+_yt_cache: dict[str, YouTube] = {}
+
+
 def youtube_for(channel_id: str) -> YouTube:
-    return YouTube(config.channel_dir(channel_id) / "token.json")
+    """One YouTube object per channel (keeps its sign-in and API clients in memory)."""
+    yt = _yt_cache.get(channel_id)
+    if yt is None:
+        yt = _yt_cache[channel_id] = YouTube(config.channel_dir(channel_id) / "token.json")
+    return yt
 
 
 _connected_cache: dict[str, tuple[float, bool]] = {}
@@ -62,12 +76,15 @@ def is_connected(channel_id: str, max_age: float = 600) -> bool:
 
 def forget_connection(channel_id: str) -> None:
     _connected_cache.pop(channel_id, None)
+    _yt_cache.pop(channel_id, None)
 
 
-class Engine:
-    def __init__(self, cfg: dict):
+class Engine(Engine14):
+    def __init__(self, cfg: dict, dry_run: bool = False):
         self.cfg = cfg
-        self.jobs: queue.Queue = queue.Queue()
+        self.dry_run = dry_run  # 1.4: everything runs, but nothing is published (fake YouTube)
+        self.jobs: queue.PriorityQueue = queue.PriorityQueue()
+        self._seq = 0
         self.busy: tuple[str, str] | None = None
         self.status = ""
         self.progress = 0
@@ -103,25 +120,57 @@ class Engine:
         log.info(self.status)
         self._notify()
 
-    def submit(self, channel_id: str, name: str) -> bool:
+    def submit(self, channel_id: str, name: str, priority: int | None = None) -> bool:
         key = (channel_id, name)
         if key in self._queued:
             return False
         self._queued.add(key)
-        self.jobs.put(key)
+        self._seq += 1
+        prio = PRIORITY.get(name.partition(":")[0], 5) if priority is None else priority
+        self.jobs.put((prio, self._seq, key))
         self._notify()
         return True
 
+    def queued(self) -> list[tuple[str, str]]:
+        """Waiting jobs in run order (for the queue view)."""
+        with self.jobs.mutex:
+            return [item[2] for item in sorted(self.jobs.queue)]
+
+    def cancel_job(self, channel_id: str, name: str) -> bool:
+        """Remove a waiting job (a running one finishes)."""
+        with self.jobs.mutex:
+            before = len(self.jobs.queue)
+            self.jobs.queue = [x for x in self.jobs.queue if x[2] != (channel_id, name)]
+            import heapq
+            heapq.heapify(self.jobs.queue)
+            removed = len(self.jobs.queue) < before
+        self._queued.discard((channel_id, name))
+        self._notify()
+        return removed
+
     def start(self) -> None:
+        try:
+            self.migrate14()
+        except Exception:  # noqa: BLE001 - never block the start
+            log.exception("v1.4 migration")
         threading.Thread(target=self._worker, daemon=True, name="worker").start()
         threading.Thread(target=self._scheduler, daemon=True, name="scheduler").start()
         m = self.cfg["moneyprinter"]
         # Always-on mode only when idle stop is off; otherwise the engine starts when a video is made.
         if m.get("auto_start") and not int(m.get("idle_stop_minutes", 10) or 0):
             threading.Thread(target=self.mpt.start_server, daemon=True).start()
+        if self.cfg.get("web", {}).get("enabled"):
+            from . import webpanel
+            try:
+                webpanel.start(self)
+            except OSError as e:
+                log.warning("Web panel could not start: %s", e)
 
     def stop(self) -> None:
         self._stop.set()
+        if self.cfg.get("web", {}).get("enabled"):
+            from . import webpanel
+            webpanel.stop()
         self.mpt.stop_server()
 
     def _channel(self, channel_id: str) -> dict | None:
@@ -130,7 +179,7 @@ class Engine:
     def _worker(self) -> None:
         while not self._stop.is_set():
             try:
-                cid, name = self.jobs.get(timeout=1)
+                _prio, _n, (cid, name) = self.jobs.get(timeout=1)
             except queue.Empty:
                 continue
             self._queued.discard((cid, name))
@@ -203,6 +252,14 @@ class Engine:
                     continue
                 d.execute("UPDATE videos SET file='' WHERE id=?", (r["id"],))
         d.execute("DELETE FROM stats WHERE taken_at < ?", (time.time() - 120 * 86400,))
+        # 1.4: temporary copies and caches stay small on a weak PC
+        try:
+            self.mpt.prune_local(2)
+            stock.prune_clips(1500)
+            d.execute("DELETE FROM news WHERE fetched_at < ?", (time.time() - 14 * 86400,))
+            d.execute("DELETE FROM competitors WHERE taken_at < ?", (time.time() - 90 * 86400,))
+        except Exception as e:  # noqa: BLE001
+            log.info("cleanup: %s", e)
 
     def _tick(self, ch: dict, now: dt.datetime) -> None:
         d = db.for_channel(ch["id"])
@@ -216,6 +273,7 @@ class Engine:
                 log.warning("backup [%s]: %s", ch["name"], e)
         if not ch.get("autopilot", True) or self.cfg["schedule"].get("paused"):
             return
+        self._tick14(ch, d, now)
         waiting_for_power = self.cfg["schedule"].get("pause_on_battery", True) and power.on_battery()
         connected = is_connected(ch["id"])
         for job in ("produce", "trends", "analyze"):
@@ -226,13 +284,16 @@ class Engine:
         done = d.kv_get("slots_done", {})
         tomorrow = (now + dt.timedelta(days=1)).strftime("%Y-%m-%d")
         lead = float(ch.get("prepare_hours", 10) or 0) if ch.get("schedule_publish", True) else 0.0
+        skipped = set(d.kv_get("slots_skipped") or [])
+        delays = d.kv_get("slots_delay") or {}
         for day in (now, now + dt.timedelta(days=1)):
             for slot_time in ch.get("upload_times", []):
                 h, m = (int(x) for x in slot_time.split(":"))
                 slot = day.replace(hour=h, minute=m, second=0, microsecond=0)
                 key = f"{slot:%Y-%m-%d} {slot_time}"
-                if key in done:
+                if key in done or key in skipped:  # made already / the owner cancelled this slot (1.4)
                     continue
+                slot += dt.timedelta(minutes=int(delays.get(key) or 0))  # 1.4: the owner delayed this slot
                 # Early: made up to `lead` hours before, YouTube publishes it on time (PC may be off then).
                 early = bool(lead) and slot - dt.timedelta(hours=lead) <= now < slot - dt.timedelta(minutes=30)
                 # On time / catch up if the PC was asleep (< 3 hours late): published right away.
@@ -274,17 +335,18 @@ class Engine:
         return time.time() - (d.kv_get(key, 0) or 0) >= every_seconds
 
     # -------------------------------------------------------------- jobs
-    def produce(self, ch: dict, publish_at: str = "") -> None:
-        L, d, yt = self.lang, db.for_channel(ch["id"]), youtube_for(ch["id"])
+    def produce(self, ch: dict, publish_at: str = "", news_story: dict | None = None) -> None:
+        L, d, yt = self.lang, db.for_channel(ch["id"]), self._yt(ch)
         llm = LLM(self.cfg)
         self._set(ch, t("st_checking", L), 2)
-        try:
-            yt._credentials()  # fail early if this channel is not connected
-        except YouTubeError as e:
-            raise SetupError(t("err_not_connected", L)) from e
+        if not self.dry_run:
+            try:
+                yt._credentials()  # fail early if this channel is not connected
+            except YouTubeError as e:
+                raise SetupError(t("err_not_connected", L)) from e
         # A video that rendered but failed to upload is uploaded first (no wasted render).
         pending = d.one("SELECT * FROM videos WHERE status='ready' AND youtube_id IS NULL AND file != '' "
-                        "AND created_at > ? ORDER BY id LIMIT 1", (time.time() - 3 * 86400,))
+                        "AND created_at > ? ORDER BY priority DESC, id LIMIT 1", (time.time() - 3 * 86400,))
         if pending and Path(pending["file"]).exists():
             md = {"title": pending["title"], "description": pending["description"],
                   "tags": [x for x in (pending["tags"] or "").split(",") if x]}
@@ -293,41 +355,65 @@ class Engine:
         if not llm.ready():
             raise SetupError(t("err_no_ai", L))
         self.mpt.ensure_up()
-
-        self._set(ch, t("st_planning", L), 5)
-        try:
-            plan, check = self._plan_checked(ch, d, llm)
-        finally:
-            config.save(self.cfg)  # keeps an auto-selected AI model
-        md = brain.finalize_metadata(plan)
-        terms, dropped = stock.check_terms(self.cfg, list(plan.get("search_terms") or []),
-                                           list(plan.get("backup_terms") or []))
-        if dropped:
-            check.setdefault("issues", []).append("off-topic footage terms replaced: " + ", ".join(dropped))
-        score = check.get("score")
-        notes = check["verdict"] + (f" ({score}/100)" if score is not None else "") + (
-            ": " + "; ".join(check["issues"]) if check.get("issues") else "")
-        first_comment = (plan.get("comment_question") or "").strip() if ch.get("first_comment", True) else ""
-        vid = d.execute(
-            "INSERT INTO videos(created_at,topic,angle,hook,script,title,description,tags,status,source,"
-            "format,check_notes,series,part,score,first_comment,hashtags,publish_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (time.time(), plan["topic"], plan["angle"], plan["hook"], plan["script"], md["title"],
-             md["description"], ",".join(md["tags"]), "generating", plan["source"], plan.get("format"),
-             notes[:1000], plan.get("series") or "", plan.get("part") or 0, score, first_comment,
-             ",".join(md.get("hashtags", [])), publish_at)).lastrowid
-        brain.remember_format(d, plan.get("format", ""))
-        log.info("Plan [%s, check %s]: %s | %s | %s", plan.get("format"), check["verdict"], plan["topic"],
-                 md["title"], plan.get("why"))
+        # 1.4: a job that was cut off (crash, power loss) continues with its saved plan: no new AI calls.
+        resumed = d.one("SELECT * FROM videos WHERE status='interrupted' AND plan_json IS NOT NULL "
+                        "AND created_at > ? ORDER BY priority DESC, id LIMIT 1", (time.time() - 2 * 86400,))
+        if resumed:
+            plan = json.loads(resumed["plan_json"])
+            check = plan.pop("_check", {"verdict": "off", "issues": [], "score": None})
+            vid = resumed["id"]
+            md = {"title": resumed["title"], "description": resumed["description"],
+                  "tags": [x for x in (resumed["tags"] or "").split(",") if x],
+                  "hashtags": [x for x in (resumed["hashtags"] or "").split(",") if x]}
+            terms = plan.get("_terms") or plan.get("search_terms") or []
+            d.execute("UPDATE videos SET status='generating', error=NULL, error_count=error_count+1 WHERE id=?", (vid,))
+            log.info("Resuming an interrupted video: %s", resumed["title"])
+        else:
+            if news_story is None and ch.get("news"):
+                news_story = self._news_for_slot(ch, d)
+            self._set(ch, t("st_planning", L), 5)
+            try:
+                plan, check = self._plan_checked(ch, d, llm, news_story)
+            finally:
+                config.save(self.cfg)  # keeps an auto-selected AI model
+            md = brain.finalize_metadata(plan)
+            self._policy_text(ch, plan, md, check)
+            terms, dropped = stock.check_terms(self.cfg, list(plan.get("search_terms") or []),
+                                               list(plan.get("backup_terms") or []))
+            if dropped:
+                check.setdefault("issues", []).append("off-topic footage terms replaced: " + ", ".join(dropped))
+            score = check.get("score")
+            notes = check["verdict"] + (f" ({score}/100)" if score is not None else "") + (
+                ": " + "; ".join(check["issues"]) if check.get("issues") else "")
+            first_comment = (plan.get("comment_question") or "").strip() if ch.get("first_comment", True) else ""
+            plan["_terms"] = terms
+            vid = d.execute(
+                "INSERT INTO videos(created_at,topic,angle,hook,script,title,description,tags,status,source,"
+                "format,check_notes,series,part,score,first_comment,hashtags,publish_at,kind,sensitive,sources,"
+                "plan_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (time.time(), plan["topic"], plan["angle"], plan["hook"], plan["script"], md["title"],
+                 md["description"], ",".join(md["tags"]), "generating", plan["source"], plan.get("format"),
+                 notes[:1000], plan.get("series") or "", plan.get("part") or 0, score, first_comment,
+                 ",".join(md.get("hashtags", [])), publish_at, "news" if news_story else "short",
+                 plan.get("sensitive") or "", json.dumps((news_story or {}).get("sources") or [], ensure_ascii=False),
+                 json.dumps(dict(plan, _check=check), ensure_ascii=False, default=str))).lastrowid
+            if news_story:
+                from . import news as newsmod
+                newsmod.mark_used(d, news_story["cluster"])
+            brain.remember_format(d, plan.get("format", ""))
+            log.info("Plan [%s, check %s]: %s | %s | %s", plan.get("format"), check["verdict"], plan["topic"],
+                     md["title"], plan.get("why"))
 
         try:
             path, qc_issues = self._render(ch, d, yt, vid, plan, terms, md)
             d.execute("UPDATE videos SET status='ready', file=? WHERE id=?", (str(path), vid))
             self.mpt.last_used = time.time()
         except Exception as e:
-            d.execute("UPDATE videos SET status='failed', error=? WHERE id=?", (str(e)[:500], vid))
+            # A temporary problem keeps the plan for a resume; a real failure is shown on the Videos tab.
+            status = "interrupted" if is_temporary(e) else "failed"
+            d.execute("UPDATE videos SET status=?, error=? WHERE id=?", (status, str(e)[:500], vid))
             raise
-        if ch.get("review_before_publish") or check["verdict"] == "risky" or qc_issues:
+        if self._needs_review(ch, d, vid, plan, md, check, qc_issues):
             d.execute("UPDATE videos SET status='review' WHERE id=?", (vid,))
             self._set(ch, f"👀 {t('st_waiting_review', L)}: {md['title']}", 100)
             return
@@ -358,15 +444,18 @@ class Engine:
         st = style.resolve(ch)
         style_note = f"{st['pack']}/{st['fx_level']}"
         edited = None
+        clips = self._clips_for(ch, d, vid, terms)  # 1.4: own download, exact licence record
+        music = None
         if use_editor:
             task = self.mpt.make_video(plan["topic"], plan["script"], terms, ch, self.cfg["stock"]["source"],
                                        self.cfg["moneyprinter"].get("max_generation_minutes", 30),
-                                       on_progress=progress, plain=True)
+                                       on_progress=progress, plain=True, materials=clips)
             base = self.mpt.download(task["videos"][0], vdir / f"{stamp}.base.mp4")
             try:
                 self._set(ch, t("st_editing", L), 68)
                 narration, srt = self.mpt.narration(ch, plan["script"], vdir / f"{stamp}.parts")
-                music = media.music(self.cfg, ch, st["music"]) if ch.get("music", "none") != "none" else None
+                music = (media.music(self.cfg, ch, st["music"], avoid=originality.recent_music(d))
+                         if ch.get("music", "none") != "none" else None)
                 edited = edit.render(self.cfg, ch, base, narration, srt, plan, path, title,
                                      info.get("thumbnail", ""), music=music)
                 if not edited["ok"]:
@@ -387,6 +476,8 @@ class Engine:
                                        or plan["title"], vdir / f"{stamp}.jpg", at=1.2)
                 if thumb:
                     d.execute("UPDATE videos SET thumb=? WHERE id=?", (str(thumb), vid))
+                    if ch.get("ab_thumbnails", True) and plan.get("title_b"):  # 1.4: variant B for the A/B test
+                        edit.thumbnail(self.cfg, ch, base, plan["title_b"][:40], vdir / f"{stamp}_b.jpg", at=3.0)
             shutil.rmtree(vdir / f"{stamp}.parts", ignore_errors=True)
             if edited:
                 base.unlink(missing_ok=True)
@@ -395,15 +486,19 @@ class Engine:
                 path.unlink(missing_ok=True)
                 (vdir / f"{stamp}.base.mp4").unlink(missing_ok=True)
                 style_note += " · engine captions"
+            music = None
             task = self.mpt.make_video(plan["topic"], plan["script"], terms, ch, self.cfg["stock"]["source"],
                                        self.cfg["moneyprinter"].get("max_generation_minutes", 30),
-                                       music=self._music_for(ch), on_progress=progress)
+                                       music=self._music_for(ch), on_progress=progress, materials=clips)
             path = self.mpt.download(task["videos"][0], path)
             if not path.exists() or path.stat().st_size < 10_000:
                 raise RuntimeError("The rendered video file is empty or broken.")
             if ch.get("watermark", True) or ch.get("outro", True):
                 self._set(ch, t("st_branding", L), 72)
                 brand.apply(self.cfg, ch, path, title, info.get("thumbnail", ""))
+        if edit.wrap_clips(self.cfg, ch, path):  # 1.4 brand kit: own intro / outro clip
+            style_note += " · intro/outro"
+        self._after_render(ch, d, vid, path, music, clips)
         issues = []
         if ch.get("video_qc", True):
             self._set(ch, t("st_qc", L), 73)
@@ -428,6 +523,7 @@ class Engine:
         try:
             yt.set_thumbnail(yt_id, thumb)
             quota.spend(units=50)
+            d.execute("UPDATE videos SET thumb_set=1 WHERE id=?", (vid,))
             log.info("Thumbnail uploaded")
         except Exception as e:
             text = str(e)
@@ -446,33 +542,49 @@ class Engine:
 
     def approve(self, ch: dict, video_id: str) -> None:
         """Upload a video the owner approved on the Videos tab."""
-        d, yt = db.for_channel(ch["id"]), youtube_for(ch["id"])
+        d, yt = db.for_channel(ch["id"]), self._yt(ch)
         v = d.one("SELECT * FROM videos WHERE id=? AND status='review'", (int(video_id),))
         if not v:
             return
         if not v["file"] or not Path(v["file"]).exists():
             d.execute("UPDATE videos SET status='failed', error=? WHERE id=?", ("video file missing", v["id"]))
             raise RuntimeError("The video file is missing, it can't be uploaded.")
-        try:
-            yt._credentials()
-        except YouTubeError as e:
-            raise SetupError(t("err_not_connected", self.lang)) from e
+        if not self.dry_run:
+            try:
+                yt._credentials()
+            except YouTubeError as e:
+                raise SetupError(t("err_not_connected", self.lang)) from e
         md = {"title": v["title"], "description": v["description"],
               "tags": [x for x in (v["tags"] or "").split(",") if x]}
         self._upload(ch, d, yt, v["id"], Path(v["file"]), md)
 
-    def _plan_checked(self, ch: dict, d, llm) -> tuple[dict, dict]:
+    def _plan_checked(self, ch: dict, d, llm, news_story: dict | None = None) -> tuple[dict, dict]:
         """Plan, avoid repeats, research similar hits, then the editor checks and improves the plan
         (at most 2 editor rounds to save AI quota). Risky plans are re-planned once."""
         L = self.lang
         avoid = None
+        no_persona = False
         check: dict = {"verdict": "off", "issues": [], "score": None}
         for attempt in range(2):
-            plan = brain.plan_video(llm, ch, d, L, avoid=avoid)
+            plan = brain.plan_video(llm, ch, d, L, avoid=avoid, news=news_story, no_persona=no_persona)
             repeat = brain.too_similar(plan, d)
             if repeat and attempt == 0 and plan.get("source") != "owner":
                 log.info("Plan too close to an old video (%s), planning again", repeat)
                 avoid = repeat
+                continue
+            # 1.4: originality (script overlap / same template) and policy, one re-plan at most
+            orig = originality.check_script(d, plan.get("script", "")) if ch.get("originality", True) else {"ok": True}
+            plan["_originality"] = orig
+            banned = policy.banned_found(ch, plan.get("script", ""), plan.get("title", ""), plan.get("topic", ""))
+            sensitive_persona = (ch.get("sensitive_guard", True) and plan.get("sensitive") in ("health", "finance", "legal")
+                                 and not plan.get("no_persona"))
+            if attempt == 0 and plan.get("source") != "owner" and (not orig["ok"] or banned or sensitive_persona):
+                log.info("Re-planning: %s", "; ".join(x for x in (
+                    orig.get("note", ""), "banned: " + ", ".join(banned) if banned else "",
+                    "sensitive topic without persona" if sensitive_persona else "") if x))
+                avoid = originality.variation_hint(orig, plan.get("title", "")) if not orig["ok"] else (
+                    f"do not use: {', '.join(banned)}" if banned else None)
+                no_persona = no_persona or sensitive_persona
                 continue
             improve = bool(ch.get("quality_loop", True))
             if not (ch.get("fact_check", True) or improve):
@@ -525,7 +637,7 @@ class Engine:
         d.kv_set("research_day", {today: used.get(today, 0) + 1})
         try:
             lng = ch.get("content_language", "en")
-            rows = youtube_for(ch["id"]).search_similar(
+            rows = self._yt(ch).search_similar(
                 plan.get("topic", ""), ch.get("region_code") or languages.lang(lng)["region"], lng,
                 ch.get("category_id", ""))[:6]
             quota.spend(units=101)
@@ -569,13 +681,17 @@ class Engine:
             d.execute("UPDATE videos SET error=? WHERE id=?", (str(e)[:500], vid))
             raise
         quota.spend(uploads=1)
-        d.execute("UPDATE videos SET status='uploaded', youtube_id=?, uploaded_at=?, error=NULL WHERE id=?",
-                  (yt_id, time.time(), vid))
-        if ch.get("delete_after_upload"):
-            path.unlink(missing_ok=True)
-            d.execute("UPDATE videos SET file='' WHERE id=?", (vid,))
+        scheduled = bool(ycfg.get("publish_at")) and ch.get("privacy_status", "public") == "public"
+        d.execute("UPDATE videos SET status='uploaded', youtube_id=?, uploaded_at=?, error=NULL, yt_state=?, "
+                  "yt_publish_at=? WHERE id=?",
+                  (yt_id, time.time(), "scheduled" if scheduled else ch.get("privacy_status", "public"),
+                   ycfg.get("publish_at") or None, vid))
         self._thumbnail(ch, d, yt, vid, yt_id)
         self._first_comment(ch, d, yt, vid, yt_id)
+        self._after_upload(ch, d, vid, yt_id, path, md, ycfg.get("publish_at") or "")
+        if ch.get("delete_after_upload") and not self._pending_posts(d, vid):
+            path.unlink(missing_ok=True)
+            d.execute("UPDATE videos SET file='' WHERE id=?", (vid,))
         if ycfg.get("publish_at") and ch.get("privacy_status", "public") == "public":
             local = when.astimezone().strftime("%d.%m %H:%M")
             self._set(ch, f"{t('st_scheduled', L).format(time=local)}: {md['title']}", 100)
@@ -603,7 +719,7 @@ class Engine:
             log.warning("First comment failed: %s", e)
 
     def trends(self, ch: dict) -> None:
-        L, d, yt = self.lang, db.for_channel(ch["id"]), youtube_for(ch["id"])
+        L, d, yt = self.lang, db.for_channel(ch["id"]), self._yt(ch)
         self._set(ch, t("st_trends", L), 10)
         lng = ch.get("content_language", "en")
         queries = ch.get("trend_queries") or [ch["niche"]]
@@ -631,7 +747,7 @@ class Engine:
         self._set(ch, t("st_trends_done", L), 100)
 
     def stats(self, ch: dict) -> None:
-        L, d, yt = self.lang, db.for_channel(ch["id"]), youtube_for(ch["id"])
+        L, d, yt = self.lang, db.for_channel(ch["id"]), self._yt(ch)
         self._set(ch, t("st_stats", L), 10)
         try:
             info = yt.channel_info()
@@ -651,6 +767,11 @@ class Engine:
         quota.spend(units=2 + (len(ids) + 49) // 50)
         if ids:
             stats = yt.video_stats(ids)
+            # 1.4: remember private / scheduled / public so only public videos are analysed
+            d.executemany("UPDATE videos SET yt_state=?, yt_publish_at=COALESCE(?, yt_publish_at, NULLIF(publish_at,'')) "
+                          "WHERE youtube_id=?", [
+                ("scheduled" if s.get("privacy") == "private" and s.get("publish_at") else s.get("privacy") or "",
+                 s.get("publish_at") or None, i) for i, s in stats.items()])
             extra = {}
             if self._analytics_ok(d):
                 try:
@@ -681,11 +802,12 @@ class Engine:
         for v in d.query("SELECT id, youtube_id FROM videos WHERE status='uploaded' AND first_comment != '' "
                          "AND first_comment NOT LIKE '✓%' AND uploaded_at > ?", (time.time() - 3 * 86400,)):
             self._first_comment(ch, d, yt, v["id"], v["youtube_id"])  # scheduled videos that went public
-        if ch.get("auto_reply"):
+        if ch.get("auto_reply") and not ch.get("comment_classify", True):
             try:
                 self._auto_replies(ch, d, yt)
             except LLMBusy:
                 log.info("Auto replies postponed: the AI service is busy")
+        self._after_stats(ch, d, yt)
         d.kv_set("last_stats", time.time())
         self._set(ch, t("st_stats_done", L), 100)
 
@@ -773,9 +895,8 @@ class Engine:
         rep = brain.daily_report(LLM(self.cfg), ch, d, d.kv_get("channel"), L)
         self._adjust_times(ch, d)
         try:
-            link = reports.submit(self.cfg, ch, d, rep)
-            if link:
-                log.info("Daily summary sent to GitHub: %s", link)
+            for link in reports.send(self.cfg, ch, d, rep):
+                log.info("Daily summary sent: %s", link)
         except Exception as e:  # a report upload must never break the daily report
             log.info("Report upload skipped: %s", e)
         try:

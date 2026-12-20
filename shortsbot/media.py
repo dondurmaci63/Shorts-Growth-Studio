@@ -129,11 +129,11 @@ def builtin_sfx(ffmpeg: str, kind: str) -> Path | None:
     return None
 
 
-def _freesound(api_key: str, query: str, max_dur: float, dest_stem: str, folder: str) -> Path | None:
+def _freesound(api_key: str, query: str, max_dur: float, dest_stem: str, folder: str, keep: int = 3) -> Path | None:
     if not api_key:
         return None
     cached = sorted(media_dir(folder).glob(f"{dest_stem}_fs*.mp3"))
-    if len(cached) >= 3:
+    if len(cached) >= keep:
         return random.choice(cached)
     try:
         r = requests.get(f"{FREESOUND}/search/", headers=UA, timeout=20, params={
@@ -159,10 +159,10 @@ def _freesound(api_key: str, query: str, max_dur: float, dest_stem: str, folder:
 
 
 def _openverse_audio(query: str, category: str, length: str, dest_stem: str, folder: str,
-                     allow_by: bool = False) -> Path | None:
+                     allow_by: bool = False, keep: int = 3) -> Path | None:
     cached = sorted(media_dir(folder).glob(f"{dest_stem}_ov*"))
     cached = [p for p in cached if p.suffix.lower() in AUDIO_TYPES]
-    if len(cached) >= 3:
+    if len(cached) >= keep:
         return random.choice(cached)
     licences = "cc0,pdm" + (",by" if allow_by else "")
     try:
@@ -223,8 +223,18 @@ def engine_songs(cfg: dict) -> list[Path]:
     return sorted(f for f in p.glob("*") if f.suffix.lower() in AUDIO_TYPES) if p and p.is_dir() else []
 
 
-def music(cfg: dict, ch: dict, genre: str) -> Path | None:
-    """Background music for one video, or None (no music)."""
+def music(cfg: dict, ch: dict, genre: str, avoid: set[str] | None = None) -> Path | None:
+    """Background music for one video, or None. 1.4: a track used in the last videos is avoided."""
+    avoid = avoid or set()
+    got = None
+    for _ in range(4):
+        got = _music_once(cfg, ch, genre)
+        if not got or got.name not in avoid:
+            return got
+    return got
+
+
+def _music_once(cfg: dict, ch: dict, genre: str) -> Path | None:
     mode = ch.get("music", "none")
     m = cfg.get("media", {})
     query = _GENRE_QUERIES.get(genre, _GENRE_QUERIES["auto"])
@@ -237,10 +247,10 @@ def music(cfg: dict, ch: dict, genre: str) -> Path | None:
         songs = engine_songs(cfg)
         return random.choice(songs) if songs else None
     if mode == "freesound":
-        return _freesound(m.get("freesound_api_key", ""), query + " music loop", 120, f"music_{genre}", "music")
+        return _freesound(m.get("freesound_api_key", ""), query + " music loop", 120, f"music_{genre}", "music", keep=8)
     if mode == "openverse":
         return _openverse_audio(query, "music", "short,medium", f"music_{genre}", "music",
-                                allow_by=bool(ch.get("music_allow_attribution", True)))
+                                allow_by=bool(ch.get("music_allow_attribution", True)), keep=8)
     return None
 
 

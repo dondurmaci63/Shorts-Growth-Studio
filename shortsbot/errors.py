@@ -180,7 +180,7 @@ def issue_url(repo: str, title: str, description: str, log_tail: str = "",
     labels = "bug,auto-report" if include else "bug"
     while True:
         url = (f"https://github.com/{repo}/issues/new?"
-               + urllib.parse.urlencode({"title": sanitize(title)[:120], "body": body, "labels": labels}))
+               + urllib.parse.urlencode({"title": f"[v{__version__}] " + sanitize(title)[:110], "body": body, "labels": labels}))
         if len(url) <= 7800 or len(body) < 500:
             return url
         body = body[: int(len(body) * 0.8)] + "\n…"
@@ -212,12 +212,12 @@ def submit(repo: str, token: str, title: str, description: str, log_tail: str = 
                 for issue in r.json():
                     if "pull_request" not in issue and any(x in (issue.get("body") or "") for x in sigs):
                         c = requests.post(f"{api}/issues/{issue['number']}/comments", headers=h,
-                                          json={"body": f"**{sanitize(title)[:120]}** (again)\n\n{body}"},
+                                          json={"body": f"**[v{__version__}] {sanitize(title)[:120]}** (again)\n\n{body}"},
                                           timeout=20)
                         if c.status_code in (200, 201):
                             return issue["html_url"]
                         break
-        payload = {"title": sanitize(title)[:120], "body": body,
+        payload = {"title": f"[v{__version__}] " + sanitize(title)[:110], "body": body,
                    "labels": ["bug", "auto-report"] if include else ["bug"]}
         r = requests.post(f"{api}/issues", headers=h, json=payload, timeout=20)
         if r.status_code == 422:          # labels not allowed for this token: send without them

@@ -1,13 +1,13 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Shorts Growth Studio - Kurulum
+title SG Studio - Kurulum
 set "LOG=%~dp0kurulum_log.txt"
 set "UV=%~dp0tools\uv.exe"
 set "UV_LINK_MODE=copy"
 set "UV_PYTHON_PREFERENCE=only-managed"
 echo ==============================================
-echo   Shorts Growth Studio - Kurulum
+echo   SG Studio - Kurulum
 echo ==============================================
 echo Bilgisayarindaki Python'a dokunulmaz. Uygulama kendi Python 3.12'sini kurar.
 echo Kurulum yarida kalirsa bu dosyayi tekrar calistir: kaldigi yerden devam eder.
@@ -88,7 +88,7 @@ if errorlevel 1 (
 
 echo.
 echo ==============================================
-echo   Kurulum tamam! Masaustundeki "Shorts Growth Studio" simgesine tikla.
+echo   Kurulum tamam! Masaustundeki "SG Studio" simgesine tikla.
 echo ==============================================
 echo Kurulum basarili %date% %time% >> "%LOG%"
 pause

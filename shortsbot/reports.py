@@ -70,16 +70,55 @@ def build(ch: dict, d, report: dict | None = None) -> tuple[str, str]:
     if not rows:
         lines.append("| - | no uploads in the last 14 days | | | | | | | | | |")
     body = errors.sanitize("\n".join(lines))[:60000]
-    return f"[Report] {today} · {tag}", body
+    return f"[Report] {today} · v{__version__} · {tag}", body
+
+
+def data(ch: dict, d, report: dict | None = None) -> dict:
+    """The same summary as machine-readable JSON (for analysis)."""
+    st = style.resolve(ch)
+    rows = brain.performance_table(d, 14)
+    return {"date": dt.date.today().isoformat(), "app_version": __version__, "channel": channel_tag(ch),
+            "settings": {k: ch.get(k) for k in (
+                "niche", "content_language", "region_code", "category_id", "timezone", "upload_times",
+                "video_length", "captions", "voice_gender", "voice_energy", "music", "sfx_source",
+                "sticker_source", "loop_end", "tone", "ab_titles", "longform", "news", "platforms")},
+            "style": {"pack": st["pack"], "fx_level": st["fx_level"]},
+            "ai_report": {k: (report or {}).get(k) for k in ("headline", "summary")} if report else None,
+            "ypp": brain.ypp_progress(d), "videos": rows[:60]}
+
+
+def send(cfg: dict, ch: dict, d, report: dict | None = None) -> list[str]:
+    """Today's summary to Google Drive (private) and, if switched on, GitHub. Once per day per target."""
+    import json
+    out = []
+    u = cfg.get("update", {})
+    today = dt.date.today().isoformat()
+    if u.get("drive_reports", True) and d.kv_get("report_drive") != today:
+        try:
+            from . import drive
+            if drive.connected():
+                title, body = build(ch, d, report)
+                name = f"{today}_{channel_tag(ch)}_v{__version__}"
+                link = drive.upload(cfg, name + ".md", body)
+                drive.upload(cfg, name + ".json", json.dumps(data(ch, d, report), ensure_ascii=False,
+                                                            default=str, indent=1), "application/json")
+                d.kv_set("report_drive", today)
+                out.append(link)
+        except Exception as e:
+            log.info("Drive report failed: %s", errors.sanitize(str(e))[:200])
+    link = submit(cfg, ch, d, report)
+    if link:
+        out.append(link)
+    return out
 
 
 def submit(cfg: dict, ch: dict, d, report: dict | None = None) -> str:
-    """Send today's summary once (a second call the same day does nothing). Returns the link or ''."""
+    """GitHub copy (public repo!): only when 'send_reports' is on. Returns the link or ''."""
     import requests
 
     u = cfg.get("update", {})
     token = (u.get("github_token") or "").strip()
-    if not token or not u.get("send_reports", True):
+    if not token or not u.get("send_reports", False):
         return ""
     today = dt.date.today().isoformat()
     if d.kv_get("report_sent") == today:
