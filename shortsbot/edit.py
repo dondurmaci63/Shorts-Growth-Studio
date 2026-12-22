@@ -310,8 +310,11 @@ def _zoom_expr(punches: list[float], shakes: list[float]) -> tuple[str, str]:
     return "1+" + "+".join(z), x
 
 
+LOOP_SECONDS = 0.35
+
+
 def build_graph(n_inputs: dict, events: dict, dur: float, base_dur: float, music_vol: float,
-                brand_graph: str = "") -> str:
+                brand_graph: str = "", loop: bool = False, drawn: bool = False) -> str:
     """n_inputs: indexes of base, narration, music, logo, stickers[], sounds[]."""
     chains = []
     v = "[0:v]"
@@ -326,6 +329,12 @@ def build_graph(n_inputs: dict, events: dict, dur: float, base_dur: float, music
         chains.append(f"{pre},zoompan=z='{z}':x='iw/2-(iw/zoom/2)+{x}':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS}"
                       f",trim=duration={dur:.2f}[vz]")
     v = "[vz]"
+    if loop and not drawn:  # footage: the first picture fades in at the very end (drawings do this themselves)
+        at = max(0.0, dur - LOOP_SECONDS)
+        chains.append(f"[vz]split[va][vb];[vb]trim=end_frame=1,loop=loop={int(LOOP_SECONDS * FPS) + 2}:size=1,"
+                      f"setpts=N/{FPS}/TB+{at:.3f}/TB,format=yuva420p,fade=t=in:st={at:.3f}:d={LOOP_SECONDS - 1 / FPS:.3f}:alpha=1[vl];"
+                      f"[va][vl]overlay=eof_action=pass:enable='gte(t,{at:.3f})'[vq]")
+        v = "[vq]"
     for i, (idx, s) in enumerate(zip(n_inputs["stickers"], events["stickers"])):
         t = s["t"]
         left = i % 2 == 1
@@ -351,8 +360,9 @@ def build_graph(n_inputs: dict, events: dict, dur: float, base_dur: float, music
     if n_inputs.get("music") is not None:
         chains.append("[nar]asplit=2[n1][n2]")
         mi = n_inputs["music"]
+        fade_in, fade_out = (0.15, 0.15) if loop else (0.6, 1.2)  # a long fade would make the restart audible
         chains.append(f"[{mi}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={dur:.2f},"
-                      f"volume={music_vol:.3f},afade=t=in:d=0.6,afade=t=out:st={max(0.0, dur - 1.2):.2f}:d=1.2[mus]")
+                      f"volume={music_vol:.3f},afade=t=in:d={fade_in},afade=t=out:st={max(0.0, dur - fade_out):.2f}:d={fade_out}[mus]")
         chains.append("[mus][n2]sidechaincompress=threshold=0.04:ratio=6:attack=15:release=350[duck]")
         mix.append("[duck]")
     else:
@@ -369,6 +379,13 @@ def build_graph(n_inputs: dict, events: dict, dur: float, base_dur: float, music
     else:
         chains.append(f"[n1]{LOUDNESS}[aout]")
     return ";".join(chains)
+
+
+def length(voice: float, cues: list[dict], loop: bool) -> float:
+    """How long the video is. A looping one ends right after the last word: the silence that voices leave at
+    the end would give the restart away."""
+    last = cues[-1]["end"] if cues else 0.0
+    return min(voice, last + 0.2) if loop and 0 <= voice - last < 2.5 else voice + 0.3
 
 
 def duration(ffmpeg: str, path: Path) -> float:
@@ -393,8 +410,11 @@ def render(cfg: dict, ch: dict, base: Path, narration: Path, srt_text: str, plan
         nar_dur = duration(ffmpeg, narration)
         if base_dur < 3 or nar_dur < 3:
             return {"ok": False, "error": f"bad input length (video {base_dur:.1f}s, voice {nar_dur:.1f}s)"}
-        dur = max(base_dur, nar_dur + 0.25)
-        cues = chunk_cues(parse_srt(srt_text), 5 if ch.get("captions") != "word" else 1)
+        spoken, loop = parse_srt(srt_text), bool(ch.get("loop_end", True))
+        dur = length(nar_dur, spoken, loop)
+        if drawn:
+            dur = min(dur, base_dur)
+        cues = chunk_cues(spoken, 5 if ch.get("captions") != "word" else 1)
         if not cues:
             return {"ok": False, "error": "no subtitle timings"}
         first_end = cues[0]["end"]
@@ -461,12 +481,12 @@ def render(cfg: dict, ch: dict, base: Path, narration: Path, srt_text: str, plan
                 inputs.append(["-loop", "1", "-i", prep["logo_name"]])
             logo_idx = len(inputs) - 1
             brand_graph = brand.build_filter(dur, prep["has_logo"], bool(ch.get("watermark", True)),
-                                             bool(ch.get("outro", True)), prep["has_font"],
+                                             bool(ch.get("outro", True)) and not loop, prep["has_font"],
                                              logo=f"[{logo_idx}:v]", color=prep["color"]).replace("{ext}", prep["ext"])
 
         threads = str(max(1, min(16, int(cfg.get("moneyprinter", {}).get("threads", 2) or 2))))
         graph = build_graph(n, events, dur, base_dur, fx["music"] * float(ch.get("bgm_volume", 0.15)) / 0.15,
-                            brand_graph)
+                            brand_graph, loop, bool(drawn))
         (work / "edit_graph.txt").write_text(graph, encoding="utf-8")  # kept for bug reports, tiny
         tmp_out = work / (out.stem + ".edit.mp4")
         tmp.append(tmp_out)

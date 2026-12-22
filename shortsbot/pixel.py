@@ -1726,11 +1726,33 @@ def _zoom(img: Image.Image, z: float, cx: int = W // 2, cy: int = 214) -> Image.
     return img.resize((W, H), Image.NEAREST, box=(x, y, x + w, y + h))
 
 
-def frames(scenes: list[dict], starts: list[float], dur: float, seed: int = 0):
+LOOP_FRAMES = 10  # the last third of a second turns into the first picture, so the restart is not visible
+
+
+def close_loop(img, opening, scenes: list[dict], q: float, join):
+    """The end of the video meets its beginning: a soft blend when the last scene shows the same thing as the
+    first one, otherwise the normal change of scene."""
+    a, b = scenes[0], scenes[-1]
+    same = a["view"] == b["view"] and a.get("object", a.get("device")) == b.get("object", b.get("device"))
+    return Image.blend(img, opening, ease(q)) if same else join(img, opening, q)
+
+
+def _push(a, b, q):
+    shift = int(W * (1 - ease(q)))
+    if not shift:
+        return b
+    page = Image.new("RGB", (W, H), INK)
+    page.paste(a, (shift - W, 0))
+    page.paste(b, (shift, 0))
+    return page
+
+
+def frames(scenes: list[dict], starts: list[float], dur: float, seed: int = 0, loop: bool = True):
     """Yield every frame as raw RGB bytes. One scene is kept in memory at a time."""
     cur, sc, prev_last = -1, None, None
     ends = starts[1:] + [dur]
-    for f in range(int(dur * FPS)):
+    total, opening = int(dur * FPS), None
+    for f in range(total):
         now = f / FPS
         i = max(j for j, s in enumerate(starts) if s <= now + 1e-6)
         if i != cur:
@@ -1747,12 +1769,7 @@ def frames(scenes: list[dict], starts: list[float], dur: float, seed: int = 0):
             if inside and scenes[i - 1]["view"] == "outside":
                 img = _zoom(prev_last, 1 + 7 * (q / .55) ** 2) if q < .55 else _zoom(img, 1.6 - .6 * (q - .55) / .45)
             else:
-                shift = int(W * (1 - ease(q)))
-                if shift:
-                    page = Image.new("RGB", (W, H), INK)
-                    page.paste(prev_last, (shift - W, 0))
-                    page.paste(img, (shift, 0))
-                    img = page
+                img = _push(prev_last, img, q)
         else:
             _overlay(img, sc, t)
         if scenes[i]["event"] in ("drop", "crack") and .15 < t < .9 and not inside:
@@ -1762,12 +1779,17 @@ def frames(scenes: list[dict], starts: list[float], dur: float, seed: int = 0):
                 moved = Image.new("RGB", (W, H), INK)
                 moved.paste(img, (a * (1 if f % 2 else -1), a // 2 * (1 if f % 4 < 2 else -1)))
                 img = moved
+        if opening is None:
+            opening = img.copy()
+        closing = f - (total - LOOP_FRAMES) + 1 if loop else 0
+        if closing > 0:
+            img = close_loop(img, opening, scenes, closing / LOOP_FRAMES, _push)
         yield img.tobytes()
 
 
 def render(ffmpeg: str, scenes: list[dict], starts: list[float], dur: float, out: Path, threads: int = 2,
-           seed: int = 0, on_progress=None) -> Path:
-    return encode(ffmpeg, frames(scenes, starts, dur, seed), W, H, f"scale={W * SCALE}:{H * SCALE}:flags=neighbor", dur,
+           seed: int = 0, on_progress=None, loop: bool = True) -> Path:
+    return encode(ffmpeg, frames(scenes, starts, dur, seed, loop), W, H, f"scale={W * SCALE}:{H * SCALE}:flags=neighbor", dur,
                   out, threads, on_progress)
 
 

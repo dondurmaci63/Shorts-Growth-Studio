@@ -1,8 +1,8 @@
-"""2.0 motion graphics: vector, paper cut-out and 3D scenes drawn on the PC, no footage and no graphics card.
+"""2.0 motion graphics: vector and paper cut-out scenes drawn on the PC, no footage and no graphics card.
 
 There is ONE library of objects (ITEMS), described with simple shapes. Each look paints the same shapes in
-its own way: vector = flat and clean, paper = textured cut-outs with shadows in stop motion, 3d = the shapes
-become solid blocks seen by a moving camera. Frames are 720x1280 and ffmpeg enlarges them, so an old PC
+its own way: vector = flat and clean, paper = textured cut-outs with shadows in stop motion.
+Frames are 720x1280 and ffmpeg enlarges them, so an old PC
 needs about as long as the video lasts.
 
 A scene = {"view", "object", "object2", "event", "label", "label2", "time", "value"}.
@@ -19,13 +19,13 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
-from .pixel import FPS, ease, encode, mix
+from .pixel import FPS, LOOP_FRAMES, close_loop, ease, encode, mix
 
 log = logging.getLogger("shortsbot")
 
 W, H = 720, 1280
 CX, CY = 360, 560
-LOOKS = ("vector", "paper", "3d")
+LOOKS = ("vector", "paper")
 VIEWS = ("hero", "inside", "flow", "compare", "number", "chart", "many", "cycle")
 
 # ------------------------------------------------------------------ colours
@@ -47,7 +47,7 @@ class Shapes:
     """Collects the shapes of one object. Coordinates are about -100..100, y goes down.
 
     Every shape is a polygon (points, colour, z, depth); each new shape lies on top of the ones before it,
-    which is what gives the object its relief in 3D."""
+    which is what gives paper its thickness."""
 
     def __init__(self):
         self.out: list[tuple] = []
@@ -982,7 +982,7 @@ def _shapes(name: str, tick: int) -> tuple:
 
 # ------------------------------------------------------------------ painters
 class Painter:
-    """Draws shapes on a frame in one of the three looks."""
+    """Draws shapes on a frame in one of the two looks."""
 
     def __init__(self, look: str, seed: int = 0, font: str | None = None):
         self.look, self.seed, self.font = look, seed, font
@@ -994,7 +994,7 @@ class Painter:
         return self
 
     # -- objects
-    def item(self, name, x, y, size, t=0.0, rot=0.0, yaw=None, tint=None, shadow=True):
+    def item(self, name, x, y, size, t=0.0, rot=0.0, tint=None, shadow=True):
         """size = height in pixels of the 200-unit box; rot in radians; tint = (colour, 0..1)."""
         k = size / 200
         if k <= .02:
@@ -1003,10 +1003,7 @@ class Painter:
         if tint:
             shapes = [(a, b, mix(c, tint[0], tint[1]), z, d, e) for a, b, c, z, d, e in shapes]
         co, si = math.cos(rot), math.sin(rot)
-        if self.look == "3d":
-            self._solid(shapes, x, y, k, co, si, .5 * math.sin(t * .9 + self.seed) if yaw is None else yaw, shadow, size)
-        else:
-            self._flat(shapes, x, y, k, co, si, shadow, name, t)
+        self._flat(shapes, x, y, k, co, si, shadow, name, t)
 
     def _flat(self, shapes, x, y, k, co, si, shadow, name, t):
         d, paper = self.d, self.look == "paper"
@@ -1037,52 +1034,6 @@ class Painter:
                           y + (by + math.sin(a / 14 * math.tau) * br * .8 - br * .13) * k) for a in range(14)]
                     d.polygon(q, fill=mix(col, WHITE, .16))
 
-    def _solid(self, shapes, x, y, k, co, si, yaw, shadow, size):
-        d = self.d
-        cy, sy, cp, sp = math.cos(yaw), math.sin(yaw), math.cos(-.2), math.sin(-.2)
-        f = 760.0
-
-        def pr(px, py, pz):
-            px, py = px * co - py * si, px * si + py * co
-            pz -= 14
-            xx, zz = px * cy + pz * sy, -px * sy + pz * cy
-            yy, zz = py * cp - zz * sp, py * sp + zz * cp
-            q = f / (f - zz) * k
-            return x + xx * q, y + yy * q
-
-        if shadow:
-            sx, sh = size * .42, size * .085
-            for m, a in ((1.25, 26), (1.0, 40), (.75, 46)):
-                d.ellipse((x - sx * m, y + size * .56 - sh * m, x + sx * m, y + size * .56 + sh * m), fill=(0, 0, 0, a))
-        front = .9 + .16 * math.cos(yaw - .5)
-        for kind, pts, col, z, dep, ex in shapes:
-            a = [pr(px, py, z) for px, py in pts]
-            b = [pr(px, py, z + dep) for px, py in pts]
-            n = len(pts)
-            for i in range(n):
-                j = (i + 1) % n
-                q = (a[i], a[j], b[j], b[i])
-                area = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0])
-                if area <= 0:  # this side points away from the camera
-                    continue
-                ex_, ey_ = pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]
-                m = math.hypot(ex_, ey_) or 1
-                lit = (ey_ / m * -.35 + -ex_ / m * -.75)  # light from the upper left
-                d.polygon(q, fill=mix(col, INK, .42 - .24 * lit) if lit < .5 else mix(col, WHITE, .22))
-            face = mix(col, WHITE, front - 1) if front > 1 else mix(col, INK, 1 - front)
-            d.polygon(b, fill=face)
-            if ex:
-                bx, by, br = ex
-                px0, py0 = pr(bx, by, z + dep)
-                rr = br * k
-                for i in range(12):
-                    q = i / 12
-                    r = rr * (1 - q)
-                    ox, oy = px0 - rr * .34 * q, py0 - rr * .38 * q
-                    d.ellipse((ox - r, oy - r, ox + r, oy + r), fill=mix(mix(col, INK, .38), mix(col, WHITE, .55), q ** .8))
-            elif dep >= 8 and n <= 24:  # light catches the upper edge
-                d.line(b, fill=mix(face, WHITE, .3), width=2)
-
     # -- text
     def text(self, x, y, s, size, col=WHITE, anchor="mm", stroke=0, shade=None):
         font = _font(self.font, int(size))
@@ -1106,10 +1057,9 @@ class Painter:
             self.d.polygon(pts, fill=bg or CREAM)
             self.text(x, y - size * .05, s, size, col or INK)
         else:
-            dark = self.look == "3d"
             self.d.rounded_rectangle((x - w + 4, y - h + 8, x + w + 4, y + h + 8), h, fill=(0, 0, 0, 60))
-            self.d.rounded_rectangle((x - w, y - h, x + w, y + h), h, fill=bg or ((22, 24, 44) if dark else WHITE))
-            self.text(x, y - size * .05, s, size, col or (WHITE if dark else INK))
+            self.d.rounded_rectangle((x - w, y - h, x + w, y + h), h, fill=bg or WHITE)
+            self.text(x, y - size * .05, s, size, col or INK)
         return h
 
 
@@ -1155,19 +1105,6 @@ def backdrop(look: str, pal, seed: int) -> Image.Image:
                 d.ellipse((x + q * r - r + 5, y - r * .6 + 8, x + q * r + r + 5, y + r * .6 + 8), fill=(20, 10, 30, 40))
             for q in range(3):
                 d.ellipse((x + q * r - r, y - r * .6, x + q * r + r, y + r * .6), fill=WHITE)
-    elif look == "3d":
-        for y in range(0, H, 4):
-            q = y / H
-            c = mix(mix(b, WHITE, .12), a, min(1, q * 1.5)) if q < .66 else mix(mix(a, INK, .1), mix(b, INK, .1), (q - .66) * 2.4)
-            d.rectangle((0, y, W, y + 4), fill=c)
-        for i in range(14):  # soft spot light behind the object
-            r = 430 - i * 28
-            d.ellipse((CX - r, CY - 40 - r, CX + r, CY - 40 + r), fill=mix(b, WHITE, .3) + (9,))
-        top, side = mix(b, WHITE, .24), mix(a, INK, .3)
-        d.ellipse((CX - 320, 846 - 44, CX + 320, 1010), fill=side)
-        d.rectangle((CX - 320, 846, CX + 320, 906), fill=side)
-        d.ellipse((CX - 320, 762, CX + 320, 930), fill=top)
-        d.ellipse((CX - 268, 776, CX + 268, 916), fill=mix(top, WHITE, .14))
     else:
         d.rectangle((0, 0, W, H), fill=a)
         x, y = rng.choice((90, W - 90)), rng.randint(180, 420)
@@ -1428,10 +1365,7 @@ class Shot:
             if v and g > 0:
                 top, bot = 860 - 260 * max(.08, v[i] / max(v)) * g, 860
                 c = (SKY, GOLD)[i]
-                if self.look == "3d":
-                    p.d.polygon([(x + 62, top), (x + 86, top - 18), (x + 86, bot - 18), (x + 62, bot)], fill=mix(c, INK, .4))
-                    p.d.polygon([(x - 62, top), (x - 38, top - 18), (x + 86, top - 18), (x + 62, top)], fill=mix(c, WHITE, .45))
-                p.d.rounded_rectangle((x - 62, top, x + 62, bot), 0 if self.look == "3d" else 16, fill=c)
+                p.d.rounded_rectangle((x - 62, top, x + 62, bot), 16, fill=c)
                 n = v[i] * g
                 p.text(x, top - 44, f"{n:.0f}" if v[i] == int(v[i]) else f"{n:.1f}", 58, WHITE, stroke=4)
             if self.s[key]:
@@ -1469,7 +1403,7 @@ class Shot:
         ys = [.2, .3, .26, .48, .62, 1.0]
         if down:
             ys = [1 - y * .9 for y in ys]
-        p.d.rounded_rectangle((70, 340, W - 70, 880), 26, fill=(255, 255, 255, 240) if self.look != "3d" else (24, 28, 54, 235))
+        p.d.rounded_rectangle((70, 340, W - 70, 880), 26, fill=(255, 255, 255, 240))
         for i in range(4):
             p.d.line((100, 440 + i * 110, W - 100, 440 + i * 110), fill=(140, 150, 180, 90), width=3)
         c = RED if down else GREEN
@@ -1577,17 +1511,16 @@ _OBJECT_WORDS = (
 STYLE_GUIDE = (
     "- visual_style: the look that explains THIS topic best. Decide from the topic, not from habit:\n"
     "  pixel = what happens INSIDE a device or how hardware works (battery, chip, screen, RAM, signal, camera), gaming.\n"
-    "  3d = physical products, machines, vehicles, space, comparing sizes or designs of real objects.\n"
-    "  paper = stories: history, inventions, a person or a company, 'how it started', surprising true stories.\n"
-    "  vector = ideas you cannot film: apps, settings and tips, AI, internet, privacy, money, statistics.\n"
+    "  paper = physical things and stories: machines, vehicles, space, history, inventions, a person or a company, 'how it started', surprising true stories.\n"
+    "  vector = ideas you cannot film and side-by-side comparisons: apps, settings and tips, AI, internet, privacy, money, statistics.\n"
     "  stock = real footage; only when the viewer must SEE the real thing: news, real places, people, nature.\n"
 )
 
 
 def prompt_rules() -> str:
-    """How the AI has to describe vector / paper / 3d scenes."""
+    """How the AI has to describe vector and paper scenes."""
     return (
-        "- scenes for vector, paper and 3d: one scene per sentence of the script, in the same order; the picture must"
+        "- scenes for vector and paper: one scene per sentence of the script, in the same order; the picture must"
         " literally show that sentence. Use at least 4 different views and never the same view and object twice in a row;"
         " the last scene shows the same object as the first so the video loops.\n"
         "  view: hero (one object and an event) / inside (object, and object2 is what is inside or behind it) / flow"
@@ -1631,30 +1564,27 @@ def clean_scenes(sentences: list[str], planned: list | None, topic: str = "") ->
 
 # ------------------------------------------------------------------ whole video
 def _join(look, a, b, q):
-    """Change of scene, q 0..1: circle wipe (vector), page slide (paper), camera flight (3d)."""
+    """Change of scene, q 0..1: circle wipe (vector) or page slide (paper)."""
     if look == "vector":
         m = Image.new("L", (W, H), 0)
         ImageDraw.Draw(m).ellipse(_c(CX, CY, 900 * ease(q) + 2), fill=255)
         return Image.composite(b, a, m)
-    if look == "paper":
-        y = int(H * (1 - ease(q)))
-        if y > 0:
-            a = a.copy()
-            ImageDraw.Draw(a, "RGBA").rectangle((0, y - 16, W, y), fill=(20, 10, 30, 80))
-            a.paste(b.crop((0, 0, W, H - y)), (0, y))
-            return a
+    y = int(H * (1 - ease(q)))
+    if y <= 0:
         return b
-    z = 1 + 2.2 * (q / .5) ** 2 if q < .5 else 1 + 1.1 * (1 - (q - .5) / .5) ** 2
-    src = a if q < .5 else b
-    w, h = W / z, H / z
-    return src.resize((W, H), Image.BILINEAR, box=(CX - w / 2, max(0, CY - h / 2), CX + w / 2, max(0, CY - h / 2) + h))
+    a = a.copy()
+    ImageDraw.Draw(a, "RGBA").rectangle((0, y - 16, W, y), fill=(20, 10, 30, 80))
+    a.paste(b.crop((0, 0, W, H - y)), (0, y))
+    return a
 
 
-def frames(look: str, scenes: list[dict], starts: list[float], dur: float, seed: int = 0, font: str | None = None):
+def frames(look: str, scenes: list[dict], starts: list[float], dur: float, seed: int = 0, font: str | None = None,
+           loop: bool = True):
     p = Painter(look, seed, font)
     cur, shot, last, held = -1, None, None, (None, b"")
     ends = starts[1:] + [dur]
-    for f in range(int(dur * FPS)):
+    total, opening = int(dur * FPS), None
+    for f in range(total):
         now = f / FPS
         i = max(j for j, s in enumerate(starts) if s <= now + 1e-6)
         if i != cur:
@@ -1665,18 +1595,23 @@ def frames(look: str, scenes: list[dict], starts: list[float], dur: float, seed:
         t = now - starts[i]
         moving = i and t < .3 and last is not None
         key = (i, int(t * 12))
-        if look == "paper" and not moving and held[0] == key:  # stop motion repeats pictures: nothing to redraw
+        closing = f - (total - LOOP_FRAMES) + 1 if loop else 0  # the end turns into the first picture
+        if look == "paper" and not moving and closing <= 0 and held[0] == key:  # stop motion repeats pictures: nothing to redraw
             yield held[1]
             continue
         img = shot.frame(t, i == 0)
         if moving:
             img = _join(look, last, img, t / .3)
+        if opening is None:
+            opening = img.copy()
+        if closing > 0:
+            img = close_loop(img, opening, scenes, closing / LOOP_FRAMES, lambda a, b, q: _join(look, a, b, q))
         raw = img.tobytes()
         held = (None if moving else key, raw)
         yield raw
 
 
 def render(ffmpeg: str, look: str, scenes: list[dict], starts: list[float], dur: float, out: Path, threads: int = 2,
-           seed: int = 0, font: str | None = None, on_progress=None) -> Path:
-    return encode(ffmpeg, frames(look, scenes, starts, dur, seed, font), W, H, "scale=1080:1920:flags=bicubic", dur, out,
+           seed: int = 0, font: str | None = None, on_progress=None, loop: bool = True) -> Path:
+    return encode(ffmpeg, frames(look, scenes, starts, dur, seed, font, loop), W, H, "scale=1080:1920:flags=bicubic", dur, out,
                   threads, on_progress)

@@ -679,7 +679,7 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         "- hooks: 5 clearly different first sentences for this script, 6-12 words each, said in under 3 seconds:"
         " name the exact thing, prefer a number or 'you', say what is at stake, leave a gap. Each must fit in"
         " front of the script's second sentence. No 'did you know', no greeting, no vague words like amazing.\n"
-        + visuals.prompt(ch, _recent_looks(d), _looks_that_worked(d)) +
+        + visuals.prompt(ch, _recent_looks(d), _looks_that_worked(d))
         + policy.banned_rule(ch)
         + ("- NEWS: explain news_story_to_explain in your own words with your own context and takeaway; never"
            " copy sentences from the sources, never add facts that are not in the summary, say clearly what is"

@@ -20,7 +20,7 @@ ENUMS = {
     "style_pack": {"auto", "clean", "energetic", "neon", "cinematic", "minimal", "playful"},
     "sticker_source": {"emoji", "openverse", "folder"},
     "sfx_source": {"builtin", "freesound", "openverse", "folder"},
-    "visual_style": {"auto", "pixel", "vector", "paper", "3d", "stock"},
+    "visual_style": {"auto", "pixel", "vector", "paper", "stock"},
     "tone": {"auto", "educational", "fun", "formal", "friendly"},
     "caption_highlight": {"keyword", "word", "none"},
     "caption_pos": {"auto", "top", "center", "bottom"},

@@ -94,8 +94,8 @@ CHANNEL_DEFAULTS: dict = {
     "timezone": "",              # always "" since 2.0: every time in the app is this PC's own time
     "youtube_title": "",         # filled after connecting
     # 2.0: how the videos look. "auto" = the AI picks the look that explains each topic best
-    "visual_style": "auto",      # auto / pixel / vector / paper / 3d / stock
-    "visual_styles": ["pixel", "vector", "paper", "3d", "stock"],  # what "auto" may choose from
+    "visual_style": "auto",      # auto / pixel / vector / paper / stock
+    "visual_styles": ["pixel", "vector", "paper", "stock"],  # what "auto" may choose from
     # 1.3: the app's own editor, style and sound
     "description": "",           # what the channel is about (also read from YouTube)
     "style_pack": "auto",        # auto / clean / energetic / neon / cinematic / minimal / playful

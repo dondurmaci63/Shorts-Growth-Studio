@@ -1,4 +1,4 @@
-"""2.0: decides how a video is shown and draws it. Styles: pixel, vector, paper, 3d (all drawn on this PC,
+"""2.0: decides how a video is shown and draws it. Styles: pixel, vector, paper (all drawn on this PC,
 free) and stock (real footage). The AI picks the style that explains the topic best; the owner can limit the
 choice or fix one style in Settings."""
 
@@ -13,8 +13,8 @@ from . import brand, edit, motion, pixel, style
 
 log = logging.getLogger("shortsbot")
 
-STYLES = ("pixel", "vector", "paper", "3d", "stock")
-DRAWN = ("pixel", "vector", "paper", "3d")
+STYLES = ("pixel", "vector", "paper", "stock")
+DRAWN = ("pixel", "vector", "paper")
 
 SCENES_SCHEMA = {
     "type": "array",
@@ -35,9 +35,9 @@ SCENES_SCHEMA = {
 
 _RULES = (  # used when the AI's choice is missing: the words of the topic decide
     ("stock", r"\bnews\b|breaking|announced|lawsuit|earthquake|election|recall"),
-    ("paper", r"history|invent(?:ed|or|ion)|founder|first ever|in (?:18|19)\d\d|story|once|how .* started|bankrupt|forgotten"),
+    ("paper", r"rocket|spacex|space|satellite|\bcar\b|tesla|robot|drone|plane|factory|history|invent(?:ed|or|ion)|founder|first ever|in (?:18|19)\d\d|story|once|how .* started|bankrupt|forgotten"),
     ("pixel", r"inside|battery|chip|\bram\b|gpu|cpu|processor|screen|pixel|overheat|charg|gaming|game|console|storage|antenna|water|usb|cable"),
-    ("3d", r"\bcar\b|tesla|rocket|spacex|space|satellite|robot|drone|foldable|headset|size|design|machine|plane|factory"),
+    (r"\bcar\b|tesla|rocket|spacex|space|satellite|robot|drone|foldable|headset|size|design|machine|plane|factory"),
     ("vector", r"\bapp\b|setting|trick|\btip|\bai\b|chatgpt|google|internet|privacy|password|money|hack|scam|whatsapp|wi-?fi"),
 )
 
@@ -53,7 +53,7 @@ def guess(text: str, options: list[str]) -> str:
     s = (text or "").lower()
     points = {k: len(re.findall(rx, s)) for k, rx in _RULES if k in options}
     best = max(points, key=points.get, default=options[0])
-    return best if points.get(best) else next((x for x in ("vector", "pixel", "3d", "paper", "stock") if x in options), options[0])
+    return best if points.get(best) else next((x for x in ("vector", "pixel", "paper", "stock") if x in options), options[0])
 
 
 def prompt(ch: dict, recent: list[str], results: str = "") -> str:
@@ -67,7 +67,7 @@ def prompt(ch: dict, recent: list[str], results: str = "") -> str:
     if "pixel" in options:
         text += "- scenes when visual_style is pixel (object = the device; object2 = same as object):\n" + pixel.PROMPT.replace(
             "- scenes: ", "  ").replace("device", "object")
-    if any(s in options for s in ("vector", "paper", "3d")):
+    if any(s in options for s in ("vector", "paper")):
         text += motion.prompt_rules()
     text += ("- scenes when visual_style is stock: still fill them as for vector; they are drawn if no fitting footage"
              " is found.\n")
@@ -91,8 +91,8 @@ def draw(cfg: dict, ch: dict, plan: dict, narration: Path, srt: str, out: Path, 
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found")
     look = look or plan["visual_style"]
-    dur = edit.duration(ffmpeg, narration) + .3
-    cues = edit.parse_srt(srt)
+    cues, loop = edit.parse_srt(srt), bool(ch.get("loop_end", True))
+    dur = edit.length(edit.duration(ffmpeg, narration), cues, loop)
     if dur < 3 or not cues:
         raise RuntimeError("no voice timings for the animation")
     sentences = pixel.split_sentences(plan["script"])
@@ -105,13 +105,14 @@ def draw(cfg: dict, ch: dict, plan: dict, narration: Path, srt: str, out: Path, 
         scenes = pixel.scenes_for(sentences, planned, topic)
         scenes, starts = _pace(scenes, starts, dur)
         plan["_sounds"] = scene_sounds(look, scenes, starts, dur)
-        pixel.render(ffmpeg, scenes, starts, dur, out, threads, seed, on_progress)
+        pixel.render(ffmpeg, scenes, starts, dur, out, threads, seed, on_progress, loop)
     else:
         scenes = motion.clean_scenes(sentences, planned, topic)
         scenes, starts = _pace(scenes, starts, dur)
         plan["_sounds"] = scene_sounds(look, scenes, starts, dur)
         font = edit.font_choice(cfg, ch, style.resolve(ch))[0]
-        motion.render(ffmpeg, look, scenes, starts, dur, out, threads, seed, str(font) if font else None, on_progress)
+        motion.render(ffmpeg, look, scenes, starts, dur, out, threads, seed, str(font) if font else None, on_progress,
+                      loop)
     plan["_drawn"] = look
     return scenes
 

@@ -78,7 +78,7 @@ def compare(d, by: str) -> list[dict]:
         x = extra.get(r["youtube_id"]) or {}
         if by == "look":
             name = (x.get("style") or "").split("/")[0].split(" ")[0]
-            return name if name in ("pixel", "vector", "paper", "3d") else "stock"
+            return name if name in ("pixel", "vector", "paper") else "stock"
         if by == "source":
             return x.get("source") or "-"
         if by == "style":

@@ -146,7 +146,7 @@ class LookTest(unittest.TestCase):
     def test_owner_choice_wins(self):
         plan = {"visual_style": "pixel", "topic": "x"}
         self.assertEqual(visuals.settle({"visual_style": "paper"}, plan), "paper")
-        self.assertIn(visuals.settle({"visual_style": "auto", "visual_styles": ["3d"]}, {"visual_style": "pixel"}), ["3d"])
+        self.assertIn(visuals.settle({"visual_style": "auto", "visual_styles": ["vector"]}, {"visual_style": "pixel"}), ["vector"])
 
 
 class MoveTest(unittest.TestCase):
