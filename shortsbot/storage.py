@@ -67,7 +67,7 @@ def analysis_json(ch: dict, d) -> str:
     for key, fn in (("health", lambda: analytics.health(d, ch)),
                     ("by_format", lambda: analytics.compare(d, "format")),
                     ("by_weekday", lambda: analytics.compare(d, "weekday")),
-                    ("best_hours", lambda: brain.best_hours(d, tz=ch.get("timezone"))),
+                    ("best_hours", lambda: brain.best_hours(d)),
                     ("ab", lambda: analytics.ab_summary(d)),
                     ("ypp", lambda: brain.ypp_progress(d))):
         try:
@@ -123,9 +123,7 @@ def sync(cfg: dict, ch: dict, d, max_videos: int = 3) -> dict:
             sent.add(v["id"])
             d.kv_set("drive_videos", sorted(sent)[-2000:])
             done["videos"] += 1
-            busy = d.one("SELECT id FROM publications WHERE video_id=? AND status IN ('queued','uploading','processing')",
-                         (v["id"],))
-            if st.get("delete_local") and not busy:
+            if st.get("delete_local"):
                 p.unlink(missing_ok=True)
                 d.execute("UPDATE videos SET file='' WHERE id=?", (v["id"],))
     d.kv_set("drive_sync_at", time.time())

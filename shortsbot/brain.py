@@ -15,7 +15,7 @@ import json
 import re
 import time
 
-from . import config, languages, policy, safety, style
+from . import figures, hooks, languages, policy, safety, style, trends, visuals
 from .db import DB
 from .i18n import LANGUAGE_NAMES_EN, num, t
 from .llm import LLM
@@ -41,7 +41,9 @@ PLAN_SCHEMA = {
         "hook_text": {"type": "string"},
         "title_b": {"type": "string"},
         "sensitive": {"type": "string", "enum": ["none", "health", "finance", "legal", "news"]},
-        "platform_caption": {"type": "string"},
+        "hooks": {"type": "array", "items": {"type": "string"}},
+        "visual_style": {"type": "string", "enum": list(visuals.STYLES)},
+        "scenes": visuals.SCENES_SCHEMA,
         "emphasis": {
             "type": "array",
             "items": {
@@ -55,7 +57,7 @@ PLAN_SCHEMA = {
     },
     "required": ["topic", "angle", "hook", "script", "search_terms", "title",
                  "description", "hashtags", "tags", "why", "backup_terms", "comment_question",
-                 "series", "part", "hook_text", "emphasis", "title_b", "sensitive", "platform_caption"],
+                 "series", "part", "hook_text", "emphasis", "title_b", "sensitive", "hooks", "visual_style", "scenes"],
     "additionalProperties": False,
 }
 
@@ -128,8 +130,8 @@ def latest_trends(d: DB, limit: int = 25) -> list[dict]:
     if not last or not last["t"]:
         return []
     return d.query(
-        "SELECT title, channel, views, views_per_hour, age_hours, query FROM trends "
-        "WHERE scanned_at=? ORDER BY views_per_hour DESC LIMIT ?", (last["t"], limit))
+        "SELECT youtube_id, title, channel, views, views_per_hour, age_hours, multiple, score FROM trends "
+        "WHERE scanned_at=? ORDER BY COALESCE(score,0) DESC, views_per_hour DESC LIMIT ?", (last["t"], limit))
 
 
 PUBLIC_SQL = "v.status='uploaded' AND COALESCE(v.yt_state,'public')='public'"
@@ -298,6 +300,11 @@ def _norm(text: str) -> str:
 def too_similar(plan: dict, d: DB, threshold: float = 0.78) -> str | None:
     """Return the earlier topic/title this plan repeats, if any."""
     import difflib
+    if not plan.get("series"):  # a planned follow-up is about the same subject on purpose
+        same = trends.repeats(plan, d.query("SELECT topic, title FROM videos WHERE status NOT IN ('failed','cancelled') "
+                                            "ORDER BY id DESC LIMIT 40"))
+        if same:
+            return same
     new = [_norm(plan.get("topic")), _norm(plan.get("title"))]
     for r in d.query("SELECT topic, title FROM videos WHERE status != 'failed' ORDER BY id DESC LIMIT 60"):
         for old in (_norm(r["topic"]), _norm(r["title"])):
@@ -416,31 +423,18 @@ def category_benchmark(d: DB) -> dict:
     return {"category_median_vph": cat, "our_median_vph": ours, "our_pct_of_category": ratio}
 
 
-def best_hours(d: DB, min_videos: int = 6, tz: str | None = None) -> list[dict]:
-    """Upload hours (in the audience's time zone) ranked by how fast those videos grew."""
-    zone = config.zone(tz)
-    rows = [r for r in performance_table(d, 60) if r.get("views") is not None and r["hours_live"] >= 24]
-    if len(rows) < min_videos:
-        return []
-    per: dict[int, list] = {}
-    for r in rows:
-        hour = dt.datetime.fromtimestamp(r["live_at"], zone).hour
-        per.setdefault(hour, []).append(r["views_per_hour"])
-    ranked = [{"hour": h, "videos": len(v), "avg_vph": round(sum(v) / len(v), 1)} for h, v in per.items()]
-    return sorted(ranked, key=lambda x: -x["avg_vph"])
+def best_hours(d: DB, min_videos: int = figures.MIN_GROUP) -> list[dict]:
+    """Upload hours (this PC's time) ranked by the views in the first 48 hours. Only hours with enough videos."""
+    rows = figures.groups(d, lambda r: dt.datetime.fromtimestamp(r["live_at"]).hour, 60)
+    return [{"hour": g["group"], "videos": g["videos"], "views_48h": g["views_48h"],
+             "avg_vph": round(g["views_48h"] / 48, 1)} for g in rows if g["videos"] >= min_videos]
 
 
-def best_days(d: DB, min_videos: int = 7, tz: str | None = None) -> list[dict]:
-    """Weekdays (0 = Monday, audience time zone) ranked by how fast those videos grew."""
-    zone = config.zone(tz)
-    rows = [r for r in performance_table(d, 90) if r.get("views") is not None and r["hours_live"] >= 24]
-    if len(rows) < min_videos:
-        return []
-    per: dict[int, list] = {}
-    for r in rows:
-        per.setdefault(dt.datetime.fromtimestamp(r["live_at"], zone).weekday(), []).append(r["views_per_hour"])
-    ranked = [{"day": k, "videos": len(v), "avg_vph": round(sum(v) / len(v), 1)} for k, v in per.items()]
-    return sorted(ranked, key=lambda x: -x["avg_vph"])
+def best_days(d: DB, min_videos: int = figures.MIN_GROUP) -> list[dict]:
+    """Weekdays (0 = Monday) ranked by the views in the first 48 hours. Only days with enough videos."""
+    rows = figures.groups(d, lambda r: dt.datetime.fromtimestamp(r["live_at"]).weekday(), 90)
+    return [{"day": g["group"], "videos": g["videos"], "views_48h": g["views_48h"],
+             "avg_vph": round(g["views_48h"] / 48, 1)} for g in rows if g["videos"] >= min_videos]
 
 
 YPP = {"subs": 1000, "shorts_views": 10_000_000, "subs_lite": 500, "shorts_views_lite": 3_000_000}
@@ -551,12 +545,26 @@ def similar_from_trends(d: DB, topic: str, limit: int = 5) -> list[dict]:
     if not want:
         return []
     rows = d.query("SELECT DISTINCT title, views, views_per_hour FROM trends "
-                   "WHERE scanned_at > ? ORDER BY views_per_hour DESC LIMIT 300", (time.time() - 14 * 86400,))
+                   "WHERE scanned_at > ? ORDER BY COALESCE(score,0) DESC, views_per_hour DESC LIMIT 300", (time.time() - 14 * 86400,))
     hits = [r for r in rows if want & stems(r["title"])]
     return hits[:limit]
 
 
 # ------------------------------------------------------------------ plan
+def _recent_looks(d: DB, n: int = 5) -> list[str]:
+    out = []
+    for r in d.query("SELECT style FROM videos WHERE style != '' ORDER BY id DESC LIMIT ?", (n,)):
+        name = r["style"].split("/")[0].split(" ")[0]
+        out.append(name if name in visuals.DRAWN else "stock")
+    return out
+
+
+def _looks_that_worked(d: DB) -> str:
+    from . import analytics
+    rows = [r for r in analytics.compare(d, "look") if r["enough"]]
+    return ", ".join(f"{r['group']} {r['views_48h']}" for r in rows) if len(rows) > 1 else ""
+
+
 def _emphasis_count(ch: dict) -> str:
     return {"minimal": "2-3", "low": "3-4", "balanced": "4-6", "high": "6-8"}[style.fx_level(ch)]
 
@@ -587,8 +595,8 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         "channel_niche": ch["niche"],
         "target_audience": ch["audience"],
         "content_language": lang_name,
-        "fastest_growing_shorts_now": table(latest_trends(d, 12), ["title", "views_per_hour"],
-                                            {"title": 80}),
+        "shorts_beating_their_own_channel_now (multiple = times the channel's normal views)": table(
+            latest_trends(d, 10), ["title", "multiple", "views"], {"title": 80}),
         "trend_insights": {
             "hot_themes": [x.get("theme") for x in insights.get("hot_themes") or []],
             "title_patterns": insights.get("title_patterns"),
@@ -652,7 +660,9 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         " success, relax.\n"
         "- backup_terms: 4 extra safe, on-topic ENGLISH footage terms in case a term finds no"
         " matching clips.\n"
-        "- title: max 70 characters, curiosity-driven, no clickbait lies, no hashtags.\n"
+        "- title: max 60 characters and the point in the first 40 (phones cut the rest); name the exact thing,"
+        " use a number, name or date when the script has one; no clickbait lies, no hashtags, at most 2 words in"
+        " capitals. hook_text must not repeat the title.\n"
         "- description: 2-3 engaging lines, one call to subscribe, then the comment_question."
         " No hashtags here.\n"
         "- comment_question: one short question viewers will want to answer.\n"
@@ -666,7 +676,10 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         " this video should grow the channel.\n"
         "- title_b: a second, clearly different title for an A/B test (same rules as title).\n"
         "- sensitive: health / finance / legal / news if the video touches that area, else none.\n"
-        "- platform_caption: a short caption for TikTok/Instagram Reels (1-2 lines + 3-5 hashtags).\n"
+        "- hooks: 5 clearly different first sentences for this script, 6-12 words each, said in under 3 seconds:"
+        " name the exact thing, prefer a number or 'you', say what is at stake, leave a gap. Each must fit in"
+        " front of the script's second sentence. No 'did you know', no greeting, no vague words like amazing.\n"
+        + visuals.prompt(ch, _recent_looks(d), _looks_that_worked(d)) +
         + policy.banned_rule(ch)
         + ("- NEWS: explain news_story_to_explain in your own words with your own context and takeaway; never"
            " copy sentences from the sources, never add facts that are not in the summary, say clearly what is"
@@ -674,6 +687,12 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         + (f"- OWNER'S RULES (follow them):\n{owner_rules}\n" if owner_rules else "")
     )
     plan = llm.json(system, prompt, PLAN_SCHEMA)
+    hook, points = hooks.best((plan.get("hooks") or []) + [plan.get("hook") or ""], _recent_hooks(d))
+    if hook and hook != plan.get("hook"):
+        plan["script"], plan["hook"] = hooks.swap(plan["script"], hook), hook
+    plan["hook_score"] = points
+    plan["scenes"] = [s for s in plan.get("scenes") or [] if isinstance(s, dict)][:14]
+    visuals.settle(ch, plan)
     plan["no_persona"] = no_persona
     plan["title_b"] = re.sub(r"[<>#]", "", plan.get("title_b") or "").strip()[:90]
     plan["sensitive"] = plan.get("sensitive") if plan.get("sensitive") in policy.SENSITIVE else ""
@@ -741,16 +760,19 @@ def finalize_metadata(plan: dict) -> dict:
 
 # ---------------------------------------------------------------- trends
 def analyze_trends(llm: LLM, ch: dict, d: DB, report_lang: str) -> dict:
-    trends = latest_trends(d, 40)
-    if not trends:
+    rows = latest_trends(d, 15)
+    if not rows:
         raise RuntimeError("No trend data yet. Run a trend scan first.")
     rl = LANGUAGE_NAMES_EN.get(report_lang, "English")
     cl = _content_lang_name(ch)
     system = "You are a YouTube Shorts trend analyst."
     prompt = (
         f"Our niche: {ch['niche']} (we publish in {cl}).\n"
-        "These Shorts are growing fastest right now (vph = views per hour, the growth speed):\n"
-        f"{table([dict(x, vph=x['views_per_hour']) for x in trends], ['title', 'vph', 'views'], {'title': 90})}\n\n"
+        "These Shorts beat their OWN channel right now (multiple = times that channel's normal views), best first:\n"
+        f"{table(rows, ['title', 'multiple', 'views'], {'title': 90})}\n"
+        f"Subjects that did it on more than one channel: "
+        f"{', '.join(x['theme'] for x in (d.kv_get('trend_themes') or {}).get('rows') or []) or '-'}\n"
+        f"Topics we already used (no repeats): {'; '.join(_cut(x, 50) for x in _recent_topics(d, 25))}\n\n"
         "Find the patterns that are relevant to OUR niche (ignore off-niche noise).\n"
         "Be brief: short phrases, no filler.\n"
         f"- summary: 2-3 short sentences in {rl}.\n"
@@ -762,8 +784,10 @@ def analyze_trends(llm: LLM, ch: dict, d: DB, report_lang: str) -> dict:
     )
     insights = llm.json(system, prompt, TREND_SCHEMA)
     insights["analyzed_at"] = time.time()
+    insights["from"] = [r["youtube_id"] for r in rows[:12]]
+    insights["topic_ideas"] = [x for x in insights.get("topic_ideas") or [] if not too_similar({"topic": x}, d)]
     d.kv_set("trend_insights", insights)
-    d.add_report("trend", t("trend_analysis", report_lang), _trend_text(insights, trends, report_lang),
+    d.add_report("trend", t("trend_analysis", report_lang), _trend_text(insights, rows, report_lang),
                  insights)
     return insights
 
@@ -777,8 +801,8 @@ def _trend_text(ins: dict, trends: list[dict], lang: str) -> str:
     lines += ["", t("rep_topic_ideas", lang)] + [f"  • {p}" for p in ins["topic_ideas"]]
     lines += ["", t("rep_top_trends", lang)]
     for x in trends[:10]:
-        lines.append(f"  • {x['title']}  ({num(x['views'], lang)} {t('views', lang)}, "
-                     f"{num(x['views_per_hour'], lang)}/{t('hour', lang)})")
+        lines.append(f"  • {x['title']}  ({num(x['views'], lang)} {t('views', lang)}"
+                     + (f", {num(x['multiple'], lang)}×)" if x.get("multiple") else ")"))
     return "\n".join(lines)
 
 
@@ -814,7 +838,7 @@ def daily_report(llm: LLM, ch: dict, d: DB, channel_info: dict | None, report_la
         f"Previous strategy: {json.dumps(_compact_strategy(previous), ensure_ascii=False, separators=(",", ":"))}\n\n"
         f"Category benchmark (views per hour, median): {_kv_line(category_benchmark(d))}\n"
         f"Category success formula: {insights.get('success_formula') or '-'}\n"
-        f"Upload hours in the audience's time zone (best first): {_hours_line(best_hours(d, tz=ch.get('timezone')))}\n"
+        f"Upload hours in the owner's time zone (best first): {_hours_line(best_hours(d))}\n"
         f"Our hashtags (avg views): {_tags_line(hashtag_performance(d))}\n"
         f"YouTube Partner Program: {_ypp_line(ypp_progress(d))}\n\n"
         f"Write headline, summary, wins, problems, audience_voice and actions in {rl}."

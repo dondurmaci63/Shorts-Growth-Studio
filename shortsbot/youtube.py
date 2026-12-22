@@ -67,10 +67,6 @@ def _reason(e) -> str:
         return str(e)
 
 
-def _parse_dt(s: str) -> dt.datetime:
-    return dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
-
-
 def _iso_seconds(d: str) -> int:
     m = re.match(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", d or "")
     if not m:
@@ -350,14 +346,6 @@ class YouTube:
                         "comments": int(s.get("commentCount", 0))})
         return out
 
-    def captions_upload(self, video_id: str, srt_path: Path, language: str) -> None:
-        """Upload subtitles (400 units) so long videos get searchable captions."""
-        from googleapiclient.http import MediaFileUpload
-        self._yt().captions().insert(part="snippet", body={"snippet": {
-            "videoId": video_id, "language": language, "name": "", "isDraft": False}},
-            media_body=MediaFileUpload(str(srt_path), mimetype="application/octet-stream")).execute()
-
-
     def channel_info(self) -> dict:
         res = self._yt().channels().list(part="snippet,statistics", mine=True).execute()
         items = res.get("items") or []
@@ -417,7 +405,7 @@ class YouTube:
 
     def search_similar(self, query: str, region: str, language: str, category_id: str = "",
                        days: int = 30, limit: int = 10) -> list[dict]:
-        """Successful recent Shorts about a topic (101 quota units)."""
+        """Successful recent Shorts about a topic (1 search + 1 unit)."""
         cat = {"videoCategoryId": str(category_id)} if category_id else {}
         since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
         yt = self._yt()
@@ -555,62 +543,62 @@ class YouTube:
 
 
     # ----------------------------------------------------------------- trends
-    def trending_shorts(self, queries: list[str], region: str, language: str = "en",
-                        hours: int = 72, per_query: int = 25, category_id: str = "") -> list[dict]:
-        """Find fast-growing recent Shorts in the channel's own YouTube category.
-
-        Costs ~100 quota units per query. With category_id, only videos of that
-        category are kept, so a tech channel never sees music or gaming trends."""
+    def search_channels(self, query: str, region: str, language: str = "en", category_id: str = "",
+                        days: int = 14) -> list[str]:
+        """Channels whose recent Shorts about this subject did well (1 of the 100 daily searches)."""
         cat = {"videoCategoryId": str(category_id)} if category_id else {}
-        yt = self._yt()
-        now = dt.datetime.now(dt.timezone.utc)
-        since = (now - dt.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        found: dict[str, str] = {}
-        for q in queries:
-            res = yt.search().list(
-                part="id", q=q + " #shorts", type="video", videoDuration="short",
-                order="viewCount", publishedAfter=since, regionCode=region,
-                relevanceLanguage=language, maxResults=per_query, **cat).execute()
-            for item in res.get("items", []):
-                vid = item.get("id", {}).get("videoId")
-                if vid and vid not in found:
-                    found[vid] = q
-        # Also YouTube's own "most popular" chart (1 unit) for broad signals.
-        try:
-            res = yt.videos().list(part="id", chart="mostPopular", regionCode=region,
-                                   maxResults=50, **cat).execute()
-            for item in res.get("items", []):
-                found.setdefault(item["id"], "(most popular)")
-        except Exception as e:
-            log.warning("mostPopular chart failed: %s", e)
+        since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        res = self._yt().search().list(
+            part="snippet", q=query + " #shorts", type="video", videoDuration="short", order="viewCount",
+            publishedAfter=since, regionCode=region, relevanceLanguage=language, maxResults=50, **cat).execute()
+        return list(dict.fromkeys(i["snippet"]["channelId"] for i in res.get("items", [])
+                                  if i.get("snippet", {}).get("channelId")))
 
-        results = []
-        ids = list(found)
+    def channels_by_id(self, ids: list[str]) -> list[dict]:
+        """Name, size and upload list of channels (1 unit per 50)."""
+        out = []
         for i in range(0, len(ids), 50):
-            res = yt.videos().list(part="snippet,statistics,contentDetails",
-                                   id=",".join(ids[i:i + 50])).execute()
-            for item in res.get("items", []):
-                if _iso_seconds(item.get("contentDetails", {}).get("duration")) > 180:
-                    continue  # not a Short
-                sn, st = item["snippet"], item.get("statistics", {})
-                if category_id and str(sn.get("categoryId", "")) != str(category_id):
-                    continue  # another category: not relevant for this channel
-                published = _parse_dt(sn["publishedAt"])
-                age = max((now - published).total_seconds() / 3600, 1.0)
-                views = int(st.get("viewCount", 0))
-                results.append({
-                    "youtube_id": item["id"],
-                    "title": sn.get("title", ""),
-                    "channel": sn.get("channelTitle", ""),
-                    "query": found[item["id"]],
-                    "views": views,
-                    "likes": int(st.get("likeCount", 0)),
-                    "comments": int(st.get("commentCount", 0)),
-                    "published_at": sn["publishedAt"],
-                    "age_hours": round(age, 1),
-                    "views_per_hour": round(views / age, 1),
-                    "tags": ",".join((sn.get("tags") or [])[:15]),
-                })
-        results.sort(key=lambda r: r["views_per_hour"], reverse=True)
-        return results
-    
+            res = self._yt().channels().list(part="snippet,statistics,contentDetails", maxResults=50,
+                                             id=",".join(ids[i:i + 50])).execute()
+            for c in res.get("items", []):
+                uploads = c.get("contentDetails", {}).get("relatedPlaylists", {}).get("uploads", "")
+                if uploads:
+                    out.append({"id": c["id"], "title": c["snippet"]["title"], "uploads": uploads,
+                                "subscribers": int(c.get("statistics", {}).get("subscriberCount", 0))})
+        return out
+
+    def upload_ids(self, playlist_id: str, n: int = 20) -> list[str]:
+        """Ids of a channel's latest uploads (1 unit)."""
+        res = self._yt().playlistItems().list(part="contentDetails", playlistId=playlist_id,
+                                              maxResults=min(50, n)).execute()
+        return [i["contentDetails"]["videoId"] for i in res.get("items") or []]
+
+    def videos_public(self, ids: list[str]) -> dict[str, dict]:
+        """Public numbers of any videos (1 unit per 50)."""
+        out = {}
+        for i in range(0, len(ids), 50):
+            res = self._yt().videos().list(part="snippet,statistics,contentDetails", id=",".join(ids[i:i + 50])).execute()
+            for v in res.get("items", []):
+                sn, st = v["snippet"], v.get("statistics", {})
+                out[v["id"]] = {"youtube_id": v["id"], "title": sn.get("title", ""),
+                                "published_at": sn.get("publishedAt", ""), "category": str(sn.get("categoryId", "")),
+                                "seconds": _iso_seconds(v.get("contentDetails", {}).get("duration", "")),
+                                "views": int(st.get("viewCount", 0)), "likes": int(st.get("likeCount", 0)),
+                                "comments": int(st.get("commentCount", 0)), "tags": ",".join((sn.get("tags") or [])[:15])}
+        return out
+
+    # ----------------------------------------------------------- finished numbers
+    def daily_views(self, days: int = 60) -> dict[str, int]:
+        """Views of the whole channel per day as YouTube Analytics counts them (the last days are not final)."""
+        today = dt.date.today()
+        res = _analytics_call(self._yta().reports().query(
+            ids="channel==MINE", startDate=(today - dt.timedelta(days=days)).isoformat(), endDate=today.isoformat(),
+            metrics="views", dimensions="day", sort="day"))
+        return {str(r[0]): int(r[1]) for r in res.get("rows") or []}
+
+    def retention_curve(self, video_id: str, since: dt.date) -> list[tuple[float, float]]:
+        """How many viewers are still there at each point of a video: [(share of the length, share of viewers)]."""
+        res = _analytics_call(self._yta().reports().query(
+            ids="channel==MINE", startDate=since.isoformat(), endDate=dt.date.today().isoformat(),
+            metrics="audienceWatchRatio", dimensions="elapsedVideoTimeRatio", filters=f"video=={video_id}"))
+        return [(float(r[0]), float(r[1])) for r in res.get("rows") or []]

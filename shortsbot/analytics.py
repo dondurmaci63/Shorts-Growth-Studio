@@ -18,7 +18,7 @@ from email.message import EmailMessage
 
 import requests
 
-from . import brain, quota
+from . import brain, figures, quota
 
 log = logging.getLogger("shortsbot")
 
@@ -30,51 +30,63 @@ def _median(vals):
 
 # ------------------------------------------------------------------ health
 def health(d, ch: dict) -> dict:
-    """0-100 score with its parts, so the owner sees what to fix."""
+    """0-100 score with its parts, so the owner sees what to fix. Parts without data are left out."""
+    o = figures.overview(d, 7)
     rows = brain.performance_table(d, 28)
     now = time.time()
     week = [r for r in rows if r["live_at"] >= now - 7 * 86400]
-    prev = [r for r in rows if now - 14 * 86400 <= r["live_at"] < now - 7 * 86400]
-    parts = {}
-    v_now, v_prev = sum(r.get("views") or 0 for r in week), sum(r.get("views") or 0 for r in prev)
-    parts["growth"] = 60 if not prev else max(0, min(100, 50 + 50 * (v_now - v_prev) / max(v_prev, 1)))
-    avg_pct = _median([r.get("avg_view_pct") for r in rows])
-    parts["retention"] = 50 if avg_pct is None else max(0, min(100, avg_pct / 0.8))  # 80 % watched = 100
+    parts: dict = {}
+    if o["change"] is not None:
+        parts["growth"] = max(0, min(100, 50 + o["change"] / 2))
+    w = o["watched"]
+    if w["enough"]:
+        parts["retention"] = max(0, min(100, w["pct"] / 0.8))  # 80 % watched = 100
     planned = max(1, len(ch.get("upload_times") or []) * 7)
-    parts["consistency"] = min(100, 100 * len(week) / planned)
-    like = _median([r.get("like_rate_pct") for r in rows])
-    parts["engagement"] = 50 if like is None else max(0, min(100, like * 20))  # 5 % likes = 100
-    subs = sum(r.get("subs_gained") or 0 for r in week)
-    parts["subscribers"] = max(0, min(100, 40 + subs * 3))
+    first = d.one("SELECT MIN(uploaded_at) t FROM videos WHERE status='uploaded'")["t"] or now
+    if now - first >= 7 * 86400:
+        parts["consistency"] = min(100, 100 * len(week) / planned)
+    likes = [r["like_rate_pct"] for r in rows if r.get("like_rate_pct") is not None and (r.get("views") or 0) >= 50]
+    if len(likes) >= 3:
+        parts["engagement"] = max(0, min(100, _median(likes) * 20))  # 5 % likes = 100
+    if o["subs_gain"] is not None:
+        parts["subscribers"] = max(0, min(100, 40 + o["subs_gain"] * 3))
+    made = d.one("SELECT COUNT(*) AS n FROM videos WHERE created_at > ?", (now - 7 * 86400,))["n"]
     bad = d.one("SELECT COUNT(*) AS n FROM videos WHERE created_at > ? AND status IN ('failed','rejected')",
                 (now - 7 * 86400,))["n"]
-    parts["reliability"] = max(0, 100 - bad * 15)
+    if made:
+        parts["reliability"] = max(0, 100 - bad * 15)
     weights = {"growth": 0.25, "retention": 0.25, "consistency": 0.15, "engagement": 0.15,
                "subscribers": 0.1, "reliability": 0.1}
-    score = round(sum(parts[k] * w for k, w in weights.items()))
-    return {"score": score, "parts": {k: round(v) for k, v in parts.items()},
-            "week_views": v_now, "prev_week_views": v_prev, "videos_week": len(week)}
+    known = sum(weights[k] for k in parts)
+    # a score needs at least half of the picture; until then the screen says "not enough data yet"
+    score = round(sum(parts[k] * weights[k] for k in parts) / known) if known >= 0.5 else None
+    return {"score": score, "parts": {k: round(v) for k, v in parts.items()}, "week_views": o["period"],
+            "change": o["change"], "videos_week": len(week)}
 
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 
 def compare(d, by: str) -> list[dict]:
-    """Median views/hour per format / kind / source / weekday / language (public videos, 90 days)."""
-    rows = [r for r in brain.performance_table(d, 90) if r.get("views") is not None and r["hours_live"] >= 24]
-    if by in ("source", "language", "style"):
-        extra = {x["youtube_id"]: x for x in d.query("SELECT youtube_id, source, style FROM videos WHERE youtube_id IS NOT NULL")}
-        for r in rows:
-            r["source"] = (extra.get(r["youtube_id"]) or {}).get("source") or "-"
-            r["style"] = ((extra.get(r["youtube_id"]) or {}).get("style") or "-").split(" ")[0]
-    groups: dict[str, list] = {}
-    for r in rows:
-        key = (WEEKDAYS[dt.datetime.fromtimestamp(r["live_at"]).weekday()] if by == "weekday"
-               else str(r.get(by) or "-"))
-        groups.setdefault(key, []).append(r)
-    out = [{"group": k, "videos": len(v), "median_vph": round(_median([x["views_per_hour"] for x in v]) or 0, 1),
-            "median_pct": round(_median([x.get("avg_view_pct") for x in v]) or 0, 1)} for k, v in groups.items()]
-    return sorted(out, key=lambda x: -x["median_vph"])
+    """Median views in the first 48 hours per format / kind / source / weekday / look (90 days).
+    'enough' is False while a group has fewer than figures.MIN_GROUP videos."""
+    extra = {x["youtube_id"]: x for x in d.query("SELECT youtube_id, source, style FROM videos WHERE youtube_id IS NOT NULL")}
+
+    def key(r):
+        if by == "weekday":
+            return WEEKDAYS[dt.datetime.fromtimestamp(r["live_at"]).weekday()]
+        x = extra.get(r["youtube_id"]) or {}
+        if by == "look":
+            name = (x.get("style") or "").split("/")[0].split(" ")[0]
+            return name if name in ("pixel", "vector", "paper", "3d") else "stock"
+        if by == "source":
+            return x.get("source") or "-"
+        if by == "style":
+            return (x.get("style") or "-").split(" ")[0]
+        return str(r.get(by) or "-")
+    return [{"group": g["group"], "videos": g["videos"], "views_48h": g["views_48h"], "enough": g["enough"],
+             "median_vph": round(g["views_48h"] / 48, 1), "median_pct": round(g["pct"], 1) if g["pct"] else None}
+            for g in figures.groups(d, key)]
 
 
 # ------------------------------------------------------------------ A/B tests
@@ -202,21 +214,21 @@ def weekly_text(ch: dict, d, lang: str = "tr") -> str:
     h = health(d, ch)
     rows = [r for r in brain.performance_table(d, 7) if r.get("views") is not None]
     best = max(rows, key=lambda r: r["views"] or 0) if rows else None
-    fmt = compare(d, "format")[:1]
-    hours = brain.best_hours(d, tz=ch.get("timezone"))[:2]
-    days = brain.best_days(d, tz=ch.get("timezone"))[:2]
+    fmt = [x for x in compare(d, "format") if x["enough"]][:1]
+    hours = brain.best_hours(d)[:2]
+    days = brain.best_days(d)[:2]
     ideas = [r["text"] for r in d.query("SELECT text FROM ideas WHERE used=0 ORDER BY votes DESC, id DESC LIMIT 3")]
     comp = competitors(d)[:3]
     tr = lang == "tr"
     lines = [f"📊 {ch.get('name')} · {'Haftalık rapor' if tr else 'Weekly report'} ({dt.date.today():%d.%m.%Y})",
-             f"❤️ {'Kanal sağlığı' if tr else 'Channel health'}: {h['score']}/100 "
+             f"❤️ {'Kanal sağlığı' if tr else 'Channel health'}: {h['score'] if h['score'] is not None else '–'}/100 "
              + " · ".join(f"{k} {v}" for k, v in h["parts"].items()),
              f"👀 {'Bu hafta izlenme' if tr else 'Views this week'}: {h['week_views']:,} "
-             f"({'geçen hafta' if tr else 'last week'} {h['prev_week_views']:,}) · {h['videos_week']} video"]
+             + (f"({h['change']:+d}%) " if h["change"] is not None else "") + f"· {h['videos_week']} video"]
     if best:
-        lines.append(f"🏆 {'En iyi video' if tr else 'Best video'}: {best['title'][:70]} ({best['views']:,})")
+        lines.append(f"🏆 {'En iyi video' if tr else 'Best video'}: {best['title'][:70]} ({best['views'] or 0:,})")
     if fmt:
-        lines.append(f"🧩 {'En iyi format' if tr else 'Best format'}: {fmt[0]['group']} ({fmt[0]['median_vph']}/h)")
+        lines.append(f"🧩 {'En iyi format' if tr else 'Best format'}: {fmt[0]['group']} ({fmt[0]['views_48h']:,} / 48h)")
     if hours:
         lines.append(f"🕒 {'En iyi saatler' if tr else 'Best hours'}: " + ", ".join(f"{x['hour']:02d}:00" for x in hours))
     if days:

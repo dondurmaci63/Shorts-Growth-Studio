@@ -1,4 +1,7 @@
-"""Estimates YouTube Data API usage per day so trend scans never eat the upload budget.
+"""Counts YouTube Data API usage per day so trend scans never eat the upload budget.
+
+Three separate daily allowances (Google's quota page, 2026): 10,000 units for reading and editing,
+100 searches and 100 uploads. A search no longer costs units.
 
 All channels share one Google Cloud project, so the counter is global.
 YouTube's quota day resets at midnight Pacific time.
@@ -12,7 +15,7 @@ import threading
 from . import config
 
 _lock = threading.Lock()
-COST = {"search": 100, "list": 1, "insert": 0}  # uploads use their own daily bucket
+SEARCH_LIMIT = 100
 
 
 def _today() -> str:
@@ -26,16 +29,19 @@ def _path():
 def _load() -> dict:
     try:
         data = json.loads(_path().read_text(encoding="utf-8"))
-        return data if data.get("day") == _today() else {"day": _today(), "units": 0, "uploads": 0}
+        if data.get("day") == _today():
+            return {"searches": 0, "uploads": 0, "units": 0, **data}
     except Exception:
-        return {"day": _today(), "units": 0, "uploads": 0}
+        pass
+    return {"day": _today(), "units": 0, "uploads": 0, "searches": 0}
 
 
-def spend(units: int = 0, uploads: int = 0) -> None:
+def spend(units: int = 0, uploads: int = 0, searches: int = 0) -> None:
     with _lock:
         data = _load()
         data["units"] += int(units)
         data["uploads"] += int(uploads)
+        data["searches"] += int(searches)
         try:
             _path().write_text(json.dumps(data), encoding="utf-8")
         except OSError:
@@ -49,6 +55,10 @@ def used() -> dict:
 def can_spend(units: int, limit: int) -> bool:
     """Keep 15% of the daily limit free for stats, comments and safety."""
     return _load()["units"] + units <= int(limit * 0.85)
+
+
+def can_search(n: int = 1) -> bool:
+    return _load()["searches"] + n <= int(SEARCH_LIMIT * 0.85)
 
 
 def level(limit: int) -> str:

@@ -134,8 +134,8 @@ class LLM:
             },
         }
         r = self._gemini_post(model, key, body)
-        if r.status_code == 400 and "responseJsonSchema" in r.text:
-            # Older API versions: no JSON-schema field, describe it in the prompt instead.
+        if r.status_code == 400 and re.search(r"schema|too many states|constraint", r.text, re.I):
+            # Older API versions, or a schema Gemini finds too big: describe it in the prompt instead.
             body["generationConfig"].pop("responseJsonSchema")
             body["contents"][0]["parts"][0]["text"] += (
                 "\n\nReply with ONLY a JSON object matching this JSON schema:\n" + json.dumps(schema))

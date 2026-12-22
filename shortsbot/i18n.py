@@ -1099,7 +1099,7 @@ def t(key: str, lang: str = "en") -> str:
 
 
 _SHORT = {
-    "en": ("K", "M"), "tr": ("B", "Mn"), "de": ("Tsd.", "Mio."), "es": ("mil", "M"),
+    "en": ("K", "M"), "tr": ("bin", "Mn"), "de": ("Tsd.", "Mio."), "es": ("mil", "M"),
     "fr": ("k", "M"), "pt": ("mil", "mi"), "it": ("k", "Mln"), "ru": ("тыс.", "млн"),
     "ja": ("千", "百万"), "zh": ("千", "百万"),
 }
@@ -1118,7 +1118,7 @@ def num(n, lang: str = "en", short: bool = False) -> str:
     except (TypeError, ValueError):
         return str(n)
     th, dec = _SEP.get(lang, _SEP["en"])
-    if short and abs(n) >= 1000:
+    if short and abs(n) >= 10_000:  # 1.552 stays 1.552: "1,6B" looked like a different number
         k, m = _SHORT.get(lang, _SHORT["en"])
         value, unit = (n / 1_000_000, m) if abs(n) >= 1_000_000 else (n / 1000, k)
         text = f"{value:.1f}".rstrip("0").rstrip(".").replace(".", dec)

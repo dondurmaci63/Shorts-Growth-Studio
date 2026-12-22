@@ -20,6 +20,7 @@ ENUMS = {
     "style_pack": {"auto", "clean", "energetic", "neon", "cinematic", "minimal", "playful"},
     "sticker_source": {"emoji", "openverse", "folder"},
     "sfx_source": {"builtin", "freesound", "openverse", "folder"},
+    "visual_style": {"auto", "pixel", "vector", "paper", "3d", "stock"},
     "tone": {"auto", "educational", "fun", "formal", "friendly"},
     "caption_highlight": {"keyword", "word", "none"},
     "caption_pos": {"auto", "top", "center", "bottom"},
@@ -86,7 +87,7 @@ def check_channel(ch: dict) -> list[str]:
         if v and not _HEX.match(v):
             err(key, f"'{v}' is not a colour like #22D3EE")
     for key in ("trend_queries", "banned_terms", "locked", "news_feeds", "news_keywords", "competitors",
-                "platforms"):
+                "visual_styles"):
         if key in ch and not isinstance(ch[key], list):
             err(key, "must be a list")
     if not str(ch.get("niche") or "").strip():

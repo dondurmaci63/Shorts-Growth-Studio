@@ -22,8 +22,8 @@ SCENES_SCHEMA = {
         "type": "object",
         "properties": {
             "view": {"type": "string", "enum": list(pixel.VIEWS) + [v for v in motion.VIEWS if v not in pixel.VIEWS]},
-            "object": {"type": "string", "enum": sorted(set(motion.OBJECTS) | set(pixel.DEVICES))},
-            "object2": {"type": "string", "enum": list(motion.OBJECTS)},
+            "object": {"type": "string"},
+            "object2": {"type": "string"},
             "event": {"type": "string", "enum": list(pixel.EVENTS)},
             "label": {"type": "string"}, "label2": {"type": "string"},
             "time": {"type": "string"}, "value": {"type": "string"},

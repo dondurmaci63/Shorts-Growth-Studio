@@ -91,8 +91,11 @@ CHANNEL_DEFAULTS: dict = {
     "auto_times": False,         # move upload times to the hours that work best
     "schedule_publish": True,    # prepare videos early, YouTube publishes them at the planned time
     "prepare_hours": 10,         # how many hours before a slot the video may be made
-    "timezone": "",              # upload times are in this zone (e.g. America/New_York); "" = this PC
+    "timezone": "",              # always "" since 2.0: every time in the app is this PC's own time
     "youtube_title": "",         # filled after connecting
+    # 2.0: how the videos look. "auto" = the AI picks the look that explains each topic best
+    "visual_style": "auto",      # auto / pixel / vector / paper / 3d / stock
+    "visual_styles": ["pixel", "vector", "paper", "3d", "stock"],  # what "auto" may choose from
     # 1.3: the app's own editor, style and sound
     "description": "",           # what the channel is about (also read from YouTube)
     "style_pack": "auto",        # auto / clean / energetic / neon / cinematic / minimal / playful
@@ -135,23 +138,12 @@ CHANNEL_DEFAULTS: dict = {
     "ab_titles": True,           # try a second title when the first one underperforms
     "ab_hours": 24,
     "ab_thumbnails": True,
-    # 1.4: long videos, teasers, clips
-    "longform": False,           # make a long (landscape) video every week
-    "longform_minutes": 6,
-    "longform_day": "sat",       # mon..sun
-    "longform_time": "14:00",
-    "teaser": True,              # cut a 30-60 s Short from every long video
-    "clips_per_long": 2,         # extra Shorts cut from the strongest moments of a long video
     # 1.4: news
     "news": False,               # follow news and make videos about fresh stories
     "news_keywords": [],
     "news_feeds": [],            # extra RSS feed links
     "news_per_day": 1,
     "news_hot": True,            # a very hot story jumps the queue
-    # 1.4: other platforms (the same video, own text and time per platform)
-    "platforms": [],             # e.g. ["tiktok", "instagram"]
-    "platform_delay_minutes": {"tiktok": 60, "instagram": 120},
-    "tiktok_privacy": "SELF_ONLY",   # unaudited TikTok apps may only post private videos
     # 1.4: comments
     "comment_classify": True,    # sort comments into question / praise / criticism / spam / abuse / idea
     "comment_moderation": "flag",  # off / flag (mark only) / hold (hide spam and abuse for review)
@@ -165,7 +157,7 @@ CHANNEL_DEFAULTS: dict = {
     "inbox_minutes": 30,         # how often new mails are read
     "mail_notify": True,         # tell the owner about important / risky mails
     "morning": True,             # morning summary every day
-    "morning_time": "08:30",     # in the audience's time zone
+    "morning_time": "08:30",
     "morning_notify": True,      # also by Telegram / e-mail (if set up) and as a desktop pop-up
     "health_check": True,        # look for rejected / hidden / age-restricted / blocked videos daily
     "auto_playlists": True,      # put new videos into topic playlists
@@ -240,10 +232,6 @@ DEFAULTS: dict = {
         "smtp_user": "",
         "smtp_password": "",
         "email_to": "",
-    },
-    "platforms": {
-        "tiktok": {"client_key": "", "client_secret": ""},
-        "instagram": {"app_id": "", "app_secret": ""},
     },
     "storage": {
         "enabled": True,          # 1.5: reports, analyses, statistics and videos go to Google Drive
@@ -380,8 +368,35 @@ def load() -> dict:
     secrets.walk(cfg, secrets.reveal)
     _migrate_14(cfg)
     _migrate_15(cfg)
+    _migrate_20(cfg)
     save(cfg)
     return cfg
+
+
+_REMOVED_20 = ("longform", "longform_minutes", "longform_day", "longform_time", "teaser", "clips_per_long",
+               "platforms", "platform_delay_minutes", "tiktok_privacy")
+
+
+def _migrate_20(cfg: dict) -> None:
+    """2.0: YouTube Shorts only, and every time in the app is this PC's own time.
+
+    Upload times that were in the audience's zone are turned into local ones once (same moments).
+    Removed settings are dropped; everything else, the videos and the sign-ins stay as they were.
+    """
+    if int(cfg.get("config_version") or 0) >= 20:
+        return
+    for ch in cfg["channels"]:
+        for key in _REMOVED_20:
+            ch.pop(key, None)
+        tz = ch.get("timezone") or ""
+        if zone(tz):
+            ch["upload_times"] = sorted({to_local(x, tz) for x in ch.get("upload_times") or []})
+            for key in ("daily_report_time", "morning_time"):
+                ch[key] = to_local(ch.get(key) or CHANNEL_DEFAULTS[key], tz)
+            ch["zone_before_20"] = tz  # the engine converts the slots that are already made, once
+        ch["timezone"] = ""
+    cfg.pop("platforms", None)
+    cfg["config_version"] = 20
 
 
 def _migrate_15(cfg: dict) -> None:

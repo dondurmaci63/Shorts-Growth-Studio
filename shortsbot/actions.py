@@ -35,15 +35,11 @@ def countdown(seconds: float) -> str:
 
 
 def publish_times(ch: dict, iso: str) -> dict:
-    """A planned YouTube time in this PC's clock and the audience's time zone, plus the countdown."""
+    """A planned YouTube time in this PC's own clock, plus the countdown."""
     when = _parse(iso)
     if not when:
         return {}
-    z = config.zone(ch.get("timezone"))
-    local = when.astimezone()
-    aud = when.astimezone(z) if z else local
-    return {"local": local.strftime("%d.%m %H:%M"), "audience": aud.strftime("%d.%m %H:%M"),
-            "zone": ch.get("timezone") or "", "in": countdown(when.timestamp() - time.time()),
+    return {"local": when.astimezone().strftime("%d.%m %H:%M"), "in": countdown(when.timestamp() - time.time()),
             "ts": when.timestamp()}
 
 
@@ -68,7 +64,7 @@ def video_groups(ch: dict, d) -> dict[str, list[dict]]:
 
 
 def calendar(engine, ch: dict, days: int = 7) -> list[dict]:
-    """Upcoming items: planned slots, scheduled videos, waiting videos, other-platform posts, long video day."""
+    """Upcoming items: planned slots, scheduled videos and waiting videos."""
     d = db.for_channel(ch["id"])
     now = config.channel_now(ch)
     items = []
@@ -93,17 +89,12 @@ def calendar(engine, ch: dict, days: int = 7) -> list[dict]:
                           "title": ""})
     for v in video_groups(ch, d)["scheduled"]:
         t = v.get("times") or {}
-        items.append({"kind": "scheduled", "id": v["id"], "when": t.get("audience", ""), "local": t.get("local", ""),
+        items.append({"kind": "scheduled", "id": v["id"], "when": t.get("local", ""), "local": t.get("local", ""),
                       "in": t.get("in", ""), "sort": t.get("ts", 0), "state": "scheduled", "title": v["title"]})
     for v in d.query("SELECT id, title, created_at, priority FROM videos WHERE status IN ('review','ready','waiting') "
                      "ORDER BY priority DESC, id"):
         items.append({"kind": "waiting", "id": v["id"], "when": "", "sort": v["created_at"], "state": "review",
                       "title": v["title"], "priority": v["priority"] or 0})
-    for p in d.query("SELECT p.*, v.title FROM publications p JOIN videos v ON v.id=p.video_id "
-                     "WHERE p.status NOT IN ('live','cancelled') ORDER BY p.due_at LIMIT 50"):
-        items.append({"kind": p["platform"], "id": p["id"], "local": dt.datetime.fromtimestamp(p["due_at"] or 0)
-                      .strftime("%d.%m %H:%M"), "when": "", "in": countdown((p["due_at"] or 0) - time.time()), "sort": p["due_at"] or 0, "state": p["status"],
-                      "title": p["title"], "detail": p["detail"] or ""})
     if engine is not None:
         for cid, name in engine.queued():
             if cid == ch["id"]:
@@ -144,11 +135,9 @@ def cancel(engine, ch: dict, vid: int) -> str:
     if v["status"] == "uploaded" and (v.get("yt_state") == "scheduled") and v.get("youtube_id"):
         engine._yt(ch).update_video(v["youtube_id"], privacy="private")
         d.execute("UPDATE videos SET yt_state='private', yt_publish_at=NULL WHERE id=?", (vid,))
-        d.execute("UPDATE publications SET status='cancelled' WHERE video_id=? AND status='queued'", (vid,))
         return "private"
     if v["status"] in ("review", "ready", "waiting", "interrupted"):
         d.execute("UPDATE videos SET status='cancelled' WHERE id=?", (vid,))
-        d.execute("UPDATE publications SET status='cancelled' WHERE video_id=? AND status='queued'", (vid,))
         return "cancelled"
     return "not_possible"
 
@@ -165,8 +154,6 @@ def delay(engine, ch: dict, vid: int, minutes: int) -> str:
     if v["status"] == "uploaded" and v.get("youtube_id") and v.get("yt_state") in ("scheduled", "private"):
         engine._yt(ch).update_video(v["youtube_id"], publish_at=iso)
         d.execute("UPDATE videos SET yt_state='scheduled', yt_publish_at=?, publish_at=? WHERE id=?", (iso, iso, vid))
-        shift = minutes * 60
-        d.execute("UPDATE publications SET due_at=due_at+? WHERE video_id=? AND status='queued'", (shift, vid))
         return "moved"
     if v["status"] in ("review", "ready", "waiting"):
         d.execute("UPDATE videos SET publish_at=? WHERE id=?", (iso, vid))
@@ -233,7 +220,7 @@ def snapshot(engine, ch: dict) -> dict:
     slim = lambda v: {k: v.get(k) for k in ("id", "title", "status", "yt_state", "youtube_id", "kind", "times",  # noqa: E731
                                               "created_at", "error", "qc", "policy", "priority")}
     return {
-        "channel": {"id": ch["id"], "name": ch["name"], "timezone": ch.get("timezone")},
+        "channel": {"id": ch["id"], "name": ch["name"], },
         "status": engine.status if engine else "", "progress": engine.progress if engine else 0,
         "busy": bool(engine and engine.busy),
         "health": analytics.health(d, ch),
@@ -245,8 +232,6 @@ def snapshot(engine, ch: dict) -> dict:
         "ideas": d.query("SELECT id, text, votes FROM ideas WHERE used=0 ORDER BY votes DESC, id DESC LIMIT 20"),
         "compare": {k: analytics.compare(d, k) for k in ("format", "kind", "source", "weekday")},
         "competitors": analytics.competitors(d),
-        "publications": d.query("SELECT p.id, p.platform, p.status, p.detail, p.due_at, v.title FROM publications p "
-                                "JOIN videos v ON v.id=p.video_id ORDER BY p.id DESC LIMIT 40"),
         "news": d.query("SELECT title, source, trust, published_at FROM news ORDER BY published_at DESC LIMIT 20"),
     }
 

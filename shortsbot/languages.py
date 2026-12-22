@@ -1,5 +1,7 @@
 """Content languages a channel can publish in (voice, subtitles font, trend search)."""
 
+from . import config
+
 # font: a font that ships with MoneyPrinterTurbo (resource/fonts) and covers the script.
 CONTENT_LANGUAGES: dict[str, dict] = {
     "en": {"name": "English", "mpt": "en-US", "region": "US", "font": "BeVietnamPro-Bold.ttf",
@@ -121,8 +123,9 @@ def best_settings(region: str, gender: str = "male") -> dict:
     """Recommended channel settings for an audience in this country."""
     tz, code = REGION_PRESETS.get(region, ("", "en"))
     return {
-        "region_code": region, "timezone": tz, "content_language": code,
-        "upload_times": list(BEST_TIMES), "daily_report_time": "23:30",
+        "region_code": region, "timezone": "", "content_language": code,
+        # the audience's busiest hours, shown and used in this PC's own time
+        "upload_times": sorted({config.to_local(x, tz) for x in BEST_TIMES}), "daily_report_time": "23:30",
         "voice_name": "", "voice_gender": gender if gender in ("male", "female") else "male",
         "voice_energy": "lively", "video_length": "medium", "captions": "short",
         "subtitle_position": "center", "font_size": 66, "match_visuals": True, "music": "none",

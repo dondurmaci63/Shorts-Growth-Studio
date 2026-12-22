@@ -67,11 +67,10 @@ def suggest(cfg: dict, ch: dict, d=None, llm=None, ai_reason_lang: str = "Englis
     out: list[dict] = []
 
     # schedule
-    out.append(_item("schedule", "timezone", preset["timezone"], "r_country", region=region))
     times = list(preset["upload_times"])
     reason_times = "r_country"
     if d is not None and perf["videos"] >= 8:
-        hours = [h for h in brain.best_hours(d, tz=preset["timezone"] or None) if h["videos"] >= 2][:3]
+        hours = brain.best_hours(d)[:3]
         if len(hours) == 3:
             times = sorted(f"{h['hour']:02d}:00" for h in hours)
             reason_times = "r_best_hours"

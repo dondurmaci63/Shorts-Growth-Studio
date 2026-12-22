@@ -81,7 +81,7 @@ def data(ch: dict, d, report: dict | None = None) -> dict:
             "settings": {k: ch.get(k) for k in (
                 "niche", "content_language", "region_code", "category_id", "timezone", "upload_times",
                 "video_length", "captions", "voice_gender", "voice_energy", "music", "sfx_source",
-                "sticker_source", "loop_end", "tone", "ab_titles", "longform", "news", "platforms")},
+                "sticker_source", "loop_end", "tone", "ab_titles", "news", "visual_style")},
             "style": {"pack": st["pack"], "fx_level": st["fx_level"]},
             "ai_report": {k: (report or {}).get(k) for k in ("headline", "summary")} if report else None,
             "ypp": brain.ypp_progress(d), "videos": rows[:60]}

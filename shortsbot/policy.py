@@ -77,7 +77,7 @@ def banned_rule(ch: dict) -> str:
 
 
 def checklist(ch: dict, plan: dict, md: dict, check: dict, qc: list, originality: dict,
-              licences: list[dict], sensitive: str, other_platform_mark: str = "") -> list[dict]:
+              licences: list[dict], sensitive: str) -> list[dict]:
     """The pre-publish checklist. Each item: key, ok (True/False/None = not checked), note."""
     text = " ".join([plan.get("script", ""), md.get("title", ""), md.get("description", "")])
     banned = banned_found(ch, text)
@@ -96,26 +96,15 @@ def checklist(ch: dict, plan: dict, md: dict, check: dict, qc: list, originality
          "note": sensitive},
         {"key": "licences", "ok": bool(licences) or None, "note": f"{len(licences)} items"},
         {"key": "video_quality", "ok": None if qc is None else not qc, "note": "; ".join(qc or [])[:200]},
-        {"key": "other_platform_watermark", "ok": not other_platform_mark, "note": other_platform_mark},
     ]
     return items
 
 
 def blocking(items: list[dict]) -> list[str]:
     """Checklist items that must stop automatic publishing."""
-    hard = {"banned_terms", "facts", "originality", "video_quality", "other_platform_watermark"}
+    hard = {"banned_terms", "facts", "originality", "video_quality"}
     return [i["key"] for i in items if i["key"] in hard and i["ok"] is False]
 
 
 def dumps(items: list[dict]) -> str:
     return json.dumps(items, ensure_ascii=False)
-
-
-def platform_mark(ffprobe_tags: dict) -> str:
-    """A video downloaded from another platform carries its mark in the file tags; we never repost those."""
-    blob = json.dumps(ffprobe_tags or {}).lower()
-    for name, needle in (("TikTok", "tiktok"), ("Instagram", "instagram"), ("CapCut", "capcut"),
-                         ("Snapchat", "snapchat"), ("Kuaishou", "kwai")):
-        if needle in blob:
-            return name
-    return ""

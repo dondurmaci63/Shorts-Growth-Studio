@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import (advisor, brain, brand, config, db, edit, errors, languages, media, originality, policy, power, quota,
-               reports, safety, stock, style, updater)
+               reports, safety, stock, style, trends, updater, visuals)
 from .engine14 import Engine14
 from .engine15 import Engine15
 from .i18n import pct
@@ -26,9 +26,9 @@ from .youtube import AnalyticsDisabled, YouTube, YouTubeError
 log = logging.getLogger("shortsbot")
 
 JOBS = ("produce", "trends", "analyze", "stats", "report", "approve",
-        "longform", "news", "clips", "publish", "rerender", "thumbs", "weekly")
+        "news", "clips", "rerender", "thumbs", "weekly")
 # Lower number = runs first (hot news and approvals jump the queue, stats wait).
-PRIORITY = {"approve": 1, "news": 2, "produce": 4, "publish": 3, "rerender": 4, "longform": 5, "clips": 6,
+PRIORITY = {"approve": 1, "news": 2, "produce": 4, "rerender": 4, "clips": 6,
             "thumbs": 6, "trends": 7, "analyze": 7, "stats": 8, "report": 8, "weekly": 9}
 
 
@@ -152,6 +152,7 @@ class Engine(Engine15, Engine14):
 
     def start(self) -> None:
         try:
+            self.migrate20()
             self.migrate14()
         except Exception:  # noqa: BLE001 - never block the start
             log.exception("v1.4 migration")
@@ -314,7 +315,7 @@ class Engine(Engine15, Engine14):
         if not connected:
             return
         sch = self.cfg["schedule"]
-        cost = 100 * len(ch.get("trend_queries") or [1]) + 2
+        cost = 2 * trends.POOL_MAX  # reading the channel pool; searches have their own allowance
         if (self._due(d, "try_trends", sch.get("trend_scan_hours", 8) * 3600)
                 and quota.can_spend(cost, sch.get("quota_limit", 10000))):
             d.kv_set("try_trends", time.time())
@@ -352,6 +353,7 @@ class Engine(Engine15, Engine14):
                 raise SetupError(t("err_not_connected", L)) from e
         # A video that rendered but failed to upload is uploaded first (no wasted render).
         pending = d.one("SELECT * FROM videos WHERE status='ready' AND youtube_id IS NULL AND file != '' "
+                        "AND COALESCE(kind,'short')!='long' "
                         "AND created_at > ? ORDER BY priority DESC, id LIMIT 1", (time.time() - 3 * 86400,))
         if pending and Path(pending["file"]).exists():
             md = {"title": pending["title"], "description": pending["description"],
@@ -450,16 +452,26 @@ class Engine(Engine15, Engine14):
         st = style.resolve(ch)
         style_note = f"{st['pack']}/{st['fx_level']}"
         edited = None
-        clips = self._clips_for(ch, d, vid, terms)  # 1.4: own download, exact licence record
-        music = None
+        music, drawn = None, None
+        if use_editor and visuals.settle(ch, plan) in visuals.DRAWN:
+            drawn = self._draw(ch, vdir, stamp, plan)
+        clips = [] if drawn else self._clips_for(ch, d, vid, terms)  # 1.4: own download, exact licence record
+        if drawn:
+            d.execute("INSERT INTO licenses(video_id,kind,source,item,url,author,license,added_at) VALUES(?,?,?,?,?,?,?,?)",
+                      (vid, "drawing", "SG Studio", plan["visual_style"], "", "", "drawn by the app itself", time.time()))
+            style_note = f"{plan['visual_style']}/{st['fx_level']}"
         if use_editor:
-            task = self.mpt.make_video(plan["topic"], plan["script"], terms, ch, self.cfg["stock"]["source"],
-                                       self.cfg["moneyprinter"].get("max_generation_minutes", 30),
-                                       on_progress=progress, plain=True, materials=clips)
-            base = self.mpt.download(task["videos"][0], vdir / f"{stamp}.base.mp4")
+            if drawn:
+                base, narration, srt = drawn
+            else:
+                task = self.mpt.make_video(plan["topic"], plan["script"], terms, ch, self.cfg["stock"]["source"],
+                                           self.cfg["moneyprinter"].get("max_generation_minutes", 30),
+                                           on_progress=progress, plain=True, materials=clips)
+                base = self.mpt.download(task["videos"][0], vdir / f"{stamp}.base.mp4")
             try:
                 self._set(ch, t("st_editing", L), 68)
-                narration, srt = self.mpt.narration(ch, plan["script"], vdir / f"{stamp}.parts")
+                if not drawn:
+                    narration, srt = self.mpt.narration(ch, plan["script"], vdir / f"{stamp}.parts")
                 music = (media.music(self.cfg, ch, st["music"], avoid=originality.recent_music(d))
                          if ch.get("music", "none") != "none" else None)
                 edited = edit.render(self.cfg, ch, base, narration, srt, plan, path, title,
@@ -488,6 +500,10 @@ class Engine(Engine15, Engine14):
             if edited:
                 base.unlink(missing_ok=True)
         if not edited:
+            if drawn:  # the drawing has no voice of its own: the engine makes a complete stock video
+                plan["visual_style"], drawn = "stock", None
+                clips = self._clips_for(ch, d, vid, terms)
+                style_note = f"{st['pack']}/{st['fx_level']}"
             if use_editor:
                 path.unlink(missing_ok=True)
                 (vdir / f"{stamp}.base.mp4").unlink(missing_ok=True)
@@ -516,6 +532,28 @@ class Engine(Engine15, Engine14):
         if not path.exists() or path.stat().st_size < 10_000:
             raise RuntimeError("The rendered video file is empty or broken.")
         return path, issues
+
+    def _draw(self, ch: dict, vdir: Path, stamp: str, plan: dict) -> tuple[Path, Path, str] | None:
+        """2.0: voice first, then the animation is drawn to its timing. None = use stock footage instead."""
+        L = self.lang
+        parts, base = vdir / f"{stamp}.parts", vdir / f"{stamp}.base.mp4"
+        try:
+            self._set(ch, t("st_drawing", L), 12)
+            narration, srt = self.mpt.narration(ch, plan["script"], parts)
+            visuals.draw(self.cfg, ch, plan, narration, srt, base,
+                         on_progress=lambda p: self._set(ch, f"{t('st_drawing', L)}: {pct(p, L)}", 15 + int(p * .5)))
+            return base, narration, srt
+        except Exception as e:  # never lose the video: real footage instead
+            if is_temporary(e):
+                raise
+            log.warning("Animation failed, using stock footage instead: %s", str(e)[:300])
+            errors.record("animation", e)
+            plan.pop("_drawn", None)
+            plan.pop("_sounds", None)
+            plan["visual_style"] = "stock"
+            shutil.rmtree(parts, ignore_errors=True)
+            base.unlink(missing_ok=True)
+            return None
 
     def _thumbnail(self, ch: dict, d, yt, vid: int, yt_id: str) -> None:
         """Upload the custom thumbnail (needs a phone-verified channel; skipped for a week if not)."""
@@ -574,6 +612,7 @@ class Engine(Engine15, Engine14):
         for attempt in range(2):
             plan = brain.plan_video(llm, ch, d, L, avoid=avoid, news=news_story, no_persona=no_persona)
             repeat = brain.too_similar(plan, d)
+            plan["_repeat"] = repeat if plan.get("source") != "owner" else None
             if repeat and attempt == 0 and plan.get("source") != "owner":
                 log.info("Plan too close to an old video (%s), planning again", repeat)
                 avoid = repeat
@@ -636,9 +675,9 @@ class Engine(Engine15, Engine14):
             return similar + cached["rows"]
         today = dt.date.today().isoformat()
         used = d.kv_get("research_day") or {}
-        if used.get(today, 0) >= 3:  # at most 3 searches a day (101 quota units each)
+        if used.get(today, 0) >= 3 or not quota.can_search():
             return similar
-        if not quota.can_spend(101, self.cfg["schedule"].get("quota_limit", 10000)):
+        if not quota.can_spend(1, self.cfg["schedule"].get("quota_limit", 10000)):
             return similar
         d.kv_set("research_day", {today: used.get(today, 0) + 1})
         try:
@@ -646,7 +685,7 @@ class Engine(Engine15, Engine14):
             rows = self._yt(ch).search_similar(
                 plan.get("topic", ""), ch.get("region_code") or languages.lang(lng)["region"], lng,
                 ch.get("category_id", ""))[:6]
-            quota.spend(units=101)
+            quota.spend(units=1, searches=1)
             d.kv_set(key, {"at": time.time(), "rows": rows})
             return similar + rows
         except Exception as e:
@@ -695,7 +734,7 @@ class Engine(Engine15, Engine14):
         self._thumbnail(ch, d, yt, vid, yt_id)
         self._first_comment(ch, d, yt, vid, yt_id)
         self._after_upload(ch, d, vid, yt_id, path, md, ycfg.get("publish_at") or "")
-        if ch.get("delete_after_upload") and not self._pending_posts(d, vid):
+        if ch.get("delete_after_upload"):
             path.unlink(missing_ok=True)
             d.execute("UPDATE videos SET file='' WHERE id=?", (vid,))
         if ycfg.get("publish_at") and ch.get("privacy_status", "public") == "public":
@@ -727,28 +766,22 @@ class Engine(Engine15, Engine14):
     def trends(self, ch: dict) -> None:
         L, d, yt = self.lang, db.for_channel(ch["id"]), self._yt(ch)
         self._set(ch, t("st_trends", L), 10)
-        lng = ch.get("content_language", "en")
-        queries = ch.get("trend_queries") or [ch["niche"]]
-        rows = yt.trending_shorts(queries, ch.get("region_code") or languages.lang(lng)["region"], lng,
-                                  category_id=ch.get("category_id", ""))
-        quota.spend(units=100 * len(queries) + 2)
-        now = time.time()
-        d.executemany(
-            "INSERT INTO trends(youtube_id,scanned_at,title,channel,query,views,likes,comments,"
-            "published_at,age_hours,views_per_hour,tags) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-            [(r["youtube_id"], now, r["title"], r["channel"], r["query"], r["views"], r["likes"],
-              r["comments"], r["published_at"], r["age_hours"], r["views_per_hour"], r["tags"])
-             for r in rows])
-        d.execute("DELETE FROM trends WHERE scanned_at < ?", (now - 14 * 86400,))
-        d.kv_set("last_trends", now)
-        self._set(ch, t("st_trends_found", L).format(n=len(rows)), 60)
-        self.analyze(ch)
+        rows = trends.scan(yt, ch, d, self.cfg["schedule"].get("quota_limit", 10000),
+                           lambda p: self._set(ch, t("st_trends", L), p))
+        self._set(ch, t("st_trends_found", L).format(n=len(rows)), 88)
+        old = d.kv_get("trend_insights") or {}
+        # The AI is asked only when the winners changed, at most once in 20 hours (saves the free AI limit).
+        if rows and (not old.get("analyzed_at") or (time.time() - old["analyzed_at"] > 20 * 3600
+                                                    and trends.changed(rows, old.get("from") or []))):
+            self.analyze(ch)
+            return
+        self._set(ch, t("st_trends_done", L), 100)
 
     def analyze(self, ch: dict) -> None:
         """AI analysis of the saved trends (retried on its own, so no extra YouTube quota is spent)."""
         L, d = self.lang, db.for_channel(ch["id"])
         llm = LLM(self.cfg)
-        if llm.ready():
+        if llm.ready() and brain.latest_trends(d, 1):
             brain.analyze_trends(llm, ch, d, L)
         self._set(ch, t("st_trends_done", L), 100)
 
@@ -767,8 +800,7 @@ class Engine(Engine15, Engine14):
                 config.save(self.cfg)
         except Exception as e:
             log.warning("channel info: %s", e)
-        rows = d.query("SELECT youtube_id, uploaded_at FROM videos WHERE status='uploaded' "
-                       "AND uploaded_at >= ?", (time.time() - 60 * 86400,))
+        rows = d.query("SELECT youtube_id, uploaded_at FROM videos WHERE status='uploaded' AND youtube_id IS NOT NULL")
         ids = [r["youtube_id"] for r in rows]
         quota.spend(units=2 + (len(ids) + 49) // 50)
         if ids:
@@ -791,9 +823,7 @@ class Engine(Engine15, Engine14):
             d.executemany(
                 "INSERT INTO stats(youtube_id,taken_at,views,likes,comments,avg_view_duration,"
                 "avg_view_pct,subs_gained) VALUES(?,?,?,?,?,?,?,?)",
-                [(i, now, s["views"], s["likes"], s["comments"],
-                  extra.get(i, {}).get("avg_view_duration"), extra.get(i, {}).get("avg_view_pct"),
-                  extra.get(i, {}).get("subs_gained")) for i, s in stats.items()])
+                self._stat_rows(d, stats, extra, now))
             self._set(ch, t("st_comments", L), 60)
             recent = [r["youtube_id"] for r in rows if r["uploaded_at"] >= time.time() - 14 * 86400]
             quota.spend(units=len(recent))
@@ -804,6 +834,7 @@ class Engine(Engine15, Engine14):
                         "published_at,fetched_at) VALUES(?,?,?,?,?,?,?)",
                         (c["comment_id"], i, c["author"], c["text"], c["likes"],
                          c["published_at"], time.time()))
+        self._refresh_official(ch, d, yt)
         self._refresh_ypp(d, yt)
         for v in d.query("SELECT id, youtube_id FROM videos WHERE status='uploaded' AND first_comment != '' "
                          "AND first_comment NOT LIKE '✓%' AND uploaded_at > ?", (time.time() - 3 * 86400,)):
@@ -816,6 +847,39 @@ class Engine(Engine15, Engine14):
         self._after_stats(ch, d, yt)
         d.kv_set("last_stats", time.time())
         self._set(ch, t("st_stats_done", L), 100)
+
+    @staticmethod
+    def _stat_rows(d, stats: dict, extra: dict, now: float) -> list[tuple]:
+        """One row per video. Watch data that did not arrive this time keeps its last known value, and 0
+        (YouTube's answer while a video has no data yet) is stored as missing."""
+        last = {r["youtube_id"]: r for r in d.query(
+            "SELECT s.* FROM stats s JOIN (SELECT youtube_id y, MAX(taken_at) t FROM stats GROUP BY youtube_id) m "
+            "ON m.y=s.youtube_id AND m.t=s.taken_at")}
+        out = []
+        for i, s in stats.items():
+            old, new = last.get(i) or {}, extra.get(i) or {}
+            row = (s["views"], s["likes"], s["comments"], new.get("avg_view_duration") or old.get("avg_view_duration") or None,
+                   new.get("avg_view_pct") or old.get("avg_view_pct") or None,
+                   new["subs_gained"] if "subs_gained" in new else old.get("subs_gained"))
+            keys = ("views", "likes", "comments", "avg_view_duration", "avg_view_pct", "subs_gained")
+            if old and tuple(old.get(k) for k in keys) == row and now - old["taken_at"] < 20 * 3600:
+                continue  # nothing new: keeps the database small
+            out.append((i, now, *row))
+        return out
+
+    def _refresh_official(self, ch: dict, d, yt) -> None:
+        """YouTube Analytics' own daily views, twice a day (finished days replace our estimates)."""
+        if not self._due(d, "daily_official_at", 12 * 3600) or not self._analytics_ok(d):
+            return
+        try:
+            got = yt.daily_views(60)
+            if got:
+                d.kv_set("daily_official", {**(d.kv_get("daily_official") or {}), **got})
+            d.kv_set("daily_official_at", time.time())
+        except AnalyticsDisabled as e:
+            self._analytics_disabled(ch, d, e)
+        except Exception as e:
+            log.info("Daily views not available: %s", e)
 
     def _refresh_ypp(self, d, yt) -> None:
         """Partner Program progress (subscribers + Shorts views in 90 days), once a day."""
@@ -914,10 +978,10 @@ class Engine(Engine15, Engine14):
         self._set(ch, t("st_report_done", L), 100)
 
     def _adjust_times(self, ch: dict, d) -> None:
-        """Weekly: move upload times to the 3 hours that grew fastest (in the audience's time zone)."""
+        """Weekly: move upload times to the 3 hours that worked best."""
         if not ch.get("auto_times") or time.time() - (d.kv_get("times_adjusted", 0) or 0) < 7 * 86400:
             return
-        hours = [h for h in brain.best_hours(d, tz=ch.get("timezone")) if h["videos"] >= 2][:3]
+        hours = brain.best_hours(d)[:3]
         if len(hours) < 3:
             return
         times = sorted(f"{h['hour']:02d}:00" for h in hours)

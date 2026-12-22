@@ -9,7 +9,7 @@ from pathlib import Path
 os.environ.setdefault("SHORTSBOT_HOME", tempfile.mkdtemp(prefix="sgs_test_"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from shortsbot import actions, comments, config, longform, news, originality, policy, schema  # noqa: E402
+from shortsbot import actions, clipcut, comments, config, news, originality, policy, schema  # noqa: E402
 
 
 class SchemaTest(unittest.TestCase):
@@ -31,10 +31,6 @@ class PolicyTest(unittest.TestCase):
     def test_banned(self):
         ch = dict(config.CHANNEL_DEFAULTS, banned_terms=["crypto", "gambling"])
         self.assertEqual(policy.banned_found(ch, "Top CRYPTO coins"), ["crypto"])
-
-    def test_platform_mark(self):
-        self.assertEqual(policy.platform_mark({"comment": "made with CapCut"}), "CapCut")
-        self.assertEqual(policy.platform_mark({"title": "my video"}), "")
 
 
 class OriginalityTest(unittest.TestCase):
@@ -67,23 +63,11 @@ class NewsTest(unittest.TestCase):
         self.assertEqual(news.parse_feed(atom)[0]["url"], "https://site.com/x")
 
 
-class LongformTest(unittest.TestCase):
-    def test_chapters(self):
-        self.assertEqual(longform.chapter_lines(["Intro", "Main", "End"], [12, 30, 15]),
-                         "0:00 Intro\n0:12 Main\n0:42 End")
-
-    def test_short_chapters_merge(self):
-        out = longform.chapter_lines(["A", "B", "C", "D"], [12, 5, 15, 20])
-        self.assertTrue(out.startswith("0:00 A"))
-        self.assertEqual(len(out.splitlines()), 3)
-
-    def test_too_few(self):
-        self.assertEqual(longform.chapter_lines(["A", "B"], [30, 30]), "")
-
+class ClipTest(unittest.TestCase):
     def test_crop_expression(self):
-        expr = longform.crop_x_expr([0.2, 0.5, 0.9], 0.316)
+        expr = clipcut.crop_x_expr([0.2, 0.5, 0.9], 0.316)
         self.assertTrue(expr.startswith("iw*(if("))
-        self.assertEqual(longform.crop_x_expr([], 0.3), "(iw-ow)/2")
+        self.assertEqual(clipcut.crop_x_expr([], 0.3), "(iw-ow)/2")
 
 
 class CommentsTest(unittest.TestCase):
@@ -99,9 +83,9 @@ class ActionsTest(unittest.TestCase):
         self.assertEqual(actions.countdown(-5), "0")
 
     def test_publish_times(self):
-        ch = dict(config.CHANNEL_DEFAULTS, timezone="America/New_York")
-        t = actions.publish_times(ch, "2030-01-01T15:00:00Z")
-        self.assertEqual(t["audience"], "01.01 10:00")
+        t = actions.publish_times(dict(config.CHANNEL_DEFAULTS), "2030-01-01T15:00:00Z")
+        self.assertRegex(t["local"], r"^\d\d\.\d\d \d\d:\d\d$")
+        self.assertNotIn("audience", t)  # 2.0: only the owner's own time
 
 
 if __name__ == "__main__":

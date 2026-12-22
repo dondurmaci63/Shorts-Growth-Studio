@@ -193,6 +193,10 @@ class DB:
                           ("error_count", "INTEGER DEFAULT 0")):
             if col not in cols:
                 self._conn.execute(f"ALTER TABLE videos ADD COLUMN {col} {kind}")
+        tcols = {r[1] for r in self._conn.execute("PRAGMA table_info(trends)")}
+        for col, kind in (("channel_id", "TEXT"), ("multiple", "REAL"), ("score", "REAL"), ("normal", "REAL")):  # 2.0
+            if col not in tcols:
+                self._conn.execute(f"ALTER TABLE trends ADD COLUMN {col} {kind}")
         ccols = {r[1] for r in self._conn.execute("PRAGMA table_info(comments)")}
         if "replied" not in ccols:  # 1.2: auto replies (NULL = not handled yet, '-' = skipped)
             self._conn.execute("ALTER TABLE comments ADD COLUMN replied TEXT")

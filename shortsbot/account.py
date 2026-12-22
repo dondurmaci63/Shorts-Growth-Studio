@@ -23,7 +23,7 @@ import statistics
 import time
 from pathlib import Path
 
-from . import brain, config, quota
+from . import brain, config, figures, quota
 from .i18n import num, t
 from .llm import LLM
 
@@ -101,7 +101,7 @@ def health_check(ch: dict, d, yt, lang: str) -> int:
 
 def security(cfg: dict) -> list[dict]:
     """Sign-ins and connections of every channel (for the security panel)."""
-    from . import drive, inbox, platforms
+    from . import drive, inbox
     out = []
     q = quota.used()
     limit = int(cfg["schedule"].get("quota_limit", 10000))
@@ -126,15 +126,9 @@ def security(cfg: dict) -> list[dict]:
                 yt_state = "expired"
         except Exception:  # noqa: BLE001
             pass
-        plat = {}
-        for name in ch.get("platforms") or []:
-            try:
-                plat[name] = platforms.publisher(name, cfg, ch).ready()
-            except Exception:  # noqa: BLE001
-                plat[name] = False
         last = d.one("SELECT MAX(uploaded_at) t FROM videos WHERE status='uploaded'")["t"]
         out.append({"id": ch["id"], "name": ch["name"], "youtube": yt_state, "token_days": detail,
-                    "gmail": inbox.connected(ch["id"]), "drive": drive_ok, "platforms": plat,
+                    "gmail": inbox.connected(ch["id"]), "drive": drive_ok, 
                     "last_upload": last, "alerts": len(open_alerts(d)),
                     "autopilot": ch.get("autopilot", True)})
     for row in out:
@@ -144,22 +138,8 @@ def security(cfg: dict) -> list[dict]:
 
 # ------------------------------------------------------------------ numbers
 def daily_views(d, days: int) -> list[tuple[str, int]]:
-    """Views gained per day (from the stats snapshots)."""
-    rows = d.query("SELECT youtube_id, taken_at, views FROM stats WHERE taken_at>=? ORDER BY taken_at",
-                   (time.time() - (days + 1) * 86400,))
-    per_day: dict[str, dict[str, int]] = {}
-    for r in rows:
-        per_day.setdefault(dt.date.fromtimestamp(r["taken_at"]).isoformat(), {})[r["youtube_id"]] = r["views"] or 0
-    out, prev = [], {}
-    for i in range(days, -1, -1):
-        day = (dt.date.today() - dt.timedelta(days=i)).isoformat()
-        cur = dict(prev)
-        cur.update(per_day.get(day, {}))
-        gained = sum(max(cur[k] - prev.get(k, 0), 0) for k in cur)
-        if i < days:
-            out.append((day, gained))
-        prev = cur
-    return out
+    """Views gained per day, oldest first (see figures.py for how they are counted)."""
+    return [(x["day"], x["views"]) for x in figures.daily(d, days)]
 
 
 def record_subs(d) -> None:

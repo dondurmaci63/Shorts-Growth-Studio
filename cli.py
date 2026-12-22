@@ -5,7 +5,6 @@
     python cli.py produce  [channel]       make + upload one short now
     python cli.py produce  [channel] --dry-run
                                            make a short with fake YouTube (nothing is uploaded; see dry_run.jsonl)
-    python cli.py longform [channel]       make a long video (+ teaser and clips)
     python cli.py clips <file> [channel]   cut Shorts from a long video file (they wait for approval)
     python cli.py trends   [channel]       scan + analyse trends
     python cli.py stats    [channel]       refresh stats and comments
@@ -54,7 +53,7 @@ def docker_env(cfg: dict) -> None:
 
 def selftest() -> int:
     """Offline checks that need no keys: settings, database, ffmpeg, the parts that do the maths."""
-    from shortsbot import actions, db, edit, longform, news, originality, policy
+    from shortsbot import actions, db, edit, news, originality, policy, visuals
     cfg = config.load()
     results = []
 
@@ -68,7 +67,7 @@ def selftest() -> int:
     step("settings", lambda: not schema.check(cfg))
     step("database", lambda: db.for_channel(config.get_channel(cfg)["id"]).one("SELECT 1 AS x")["x"] == 1)
     step("ffmpeg", lambda: edit.available(cfg))
-    step("chapters", lambda: longform.chapter_lines(["A", "B", "C"], [20, 20, 20]).startswith("0:00 A"))
+    step("drawing", lambda: visuals.guess("what happens inside a phone battery", list(visuals.STYLES)) == "pixel")
     step("originality", lambda: originality.jaccard({1, 2}, {1, 2}) == 1.0)
     step("policy", lambda: policy.sensitive_kind("this pill cures cancer") == "health")
     step("news parser", lambda: len(news.parse_feed("<rss><channel><item><title>a - b</title><link>https://x.com/1</link>"
@@ -104,7 +103,7 @@ def main() -> None:
         ch = pick_channel(cfg, args[1] if len(args) > 1 else None)
         print("Connected:", youtube_for(ch["id"]).connect()["title"])
         return
-    if cmd not in ("produce", "longform", "clips", "trends", "stats", "report", "run"):
+    if cmd not in ("produce", "clips", "trends", "stats", "report", "run"):
         print(__doc__)
         return
     problems = schema.check(cfg)
