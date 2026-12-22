@@ -197,7 +197,7 @@ update_confirm|Update now? Your data, keys and channels are kept. The app restar
 downloading_update|Downloading the update…|Güncelleme indiriliyor…|Update wird heruntergeladen…|Descargando la actualización…|Téléchargement de la mise à jour…|Baixando a atualização…|Download dell'aggiornamento…|Загрузка обновления…|アップデートをダウンロード中…|正在下载更新…
 updated_to|Updated to|Güncellendi:|Aktualisiert auf|Actualizado a|Mis à jour vers|Atualizado para|Aggiornato a|Обновлено до|更新しました:|已更新至
 hint_ai|Settings → Free or best: paste a free Gemini key (button "Get a key").|Ayarlar → Ücretsiz mi, en iyisi mi: ücretsiz Gemini anahtarını yapıştır ("Anahtar al" düğmesi).
-hint_stock|Settings → Advanced → App settings → Media: paste a free Pixabay key (for real footage).|Ayarlar → Gelişmiş → Uygulama ayarları → Medya: ücretsiz Pixabay anahtarını yapıştır (gerçek görüntüler için).
+hint_stock|Settings → Connections: paste a free Pixabay key (for real footage).|Ayarlar → Bağlantılar: ücretsiz Pixabay anahtarını yapıştır (gerçek görüntüler için).
 hint_client_secret|Settings → Channel: pick your client_secret.json.|Ayarlar → Kanal: client_secret.json dosyanı seç.
 hint_connect|Settings → Channel: press "Connect YouTube".|Ayarlar → Kanal: "YouTube'a bağlan"a bas.
 welcome|Welcome!|Hoş geldin!|Willkommen!|¡Bienvenido!|Bienvenue !|Bem-vindo!|Benvenuto!|Добро пожаловать!|ようこそ！|欢迎！
@@ -980,7 +980,8 @@ vd_list|My videos|Videolarım
 st_numbers|Numbers|Sayılar
 st_videos|Video by video|Tek tek videolar
 set_simple|Settings|Ayarlar
-set_advanced|Advanced|Gelişmiş
+set_advanced|Tools|Araçlar
+adv_hint_auto|Reports, mails and records. You don't need them for daily use.|Raporlar, mailler ve kayıtlar. Günlük kullanımda gerekmez.
 tab_app|App settings|Uygulama ayarları
 adv_details|Detailed analysis|Ayrıntılı analiz
 adv_hint|You don't need anything here for daily use. It is for those who want to fine-tune.|Günlük kullanımda buraya ihtiyacın yok. İnce ayar yapmak isteyenler için.
@@ -990,7 +991,6 @@ best|Best|En iyi
 more|More|Daha fazla
 col_look|Look|Tarz
 cal_when|Time|Saat
-look_auto|Automatic: best look for the topic|Otomatik: konuya en uygun tarz
 look_pixel|Pixel animation|Piksel animasyon
 look_vector|Vector drawing|Vektör çizim
 look_paper|Paper cut-out|Kağıt animasyon
@@ -1072,18 +1072,23 @@ tr_age|Age|Yaşı
 tr_themes|Subjects that work on several channels|Birden fazla kanalda tutan konular
 tr_channels|{n} channels|{n} kanal
 ss_channel|Channel|Kanal
-ss_video|Video|Video
 ss_publish|Publishing|Yayın
-ss_quality|Free or best|Ücretsiz mi, en iyisi mi
 ss_topic|Subject|Konu
 ss_topic_h|What are the videos about?|Videolar ne hakkında?
 ss_lang|Video language|Video dili
 ss_look|Look of the videos|Video tarzı
-ss_look_h|Automatic picks pixel, vector, paper or real footage for each subject.|Otomatik; her konuya göre piksel, vektör, kağıt ya da gerçek görüntü seçer.
 ss_voice|Voice|Ses
 ss_count|Videos per day|Günde kaç video
 ss_times|Publishing times|Yayın saatleri
-ss_times_h|In your own local time.|Senin kendi saatinle.
+ss_times_auto|Your own local time. The app picks the busiest hours of your viewers.|Senin kendi saatinle. İzleyicilerinin en yoğun saatlerini uygulama seçer.
+ss_auto|The app does the rest|Gerisini uygulama yapıyor
+ss_auto_switch|Let the app pick the best|En iyisini uygulama seçsin
+ss_auto_h|Turn it off only if you want to see every setting.|Bütün ayarları tek tek görmek istersen kapat.
+ss_auto_list|Look of each video (animation or real footage), length, music, sound effects, captions, quality checks, publishing times. Checked again every week with your channel's results.|Videonun tarzı (animasyon ya da gerçek görüntü), süre, müzik, ses efektleri, yazılar, kalite kontrol, yayın saatleri. Her hafta kanalının sonuçlarına göre yeniden bakılır.
+ss_auto_on|The app picks the best settings.|En iyi ayarları artık uygulama seçiyor.
+ss_auto_off|All settings are open under Tools.|Bütün ayarlar Araçlar bölümünde açıldı.
+ss_keys|Connections|Bağlantılar
+ss_keys_open|Change keys / paid options|Anahtarları değiştir / ücretli seçenekler
 ss_review|Ask me before publishing|Yayından önce bana sor
 ss_review_h|Finished videos wait on the Videos page.|Biten videolar Videolar sayfasında bekler.
 ss_ai|Writer (AI)|Metin yazarı (yapay zekâ)

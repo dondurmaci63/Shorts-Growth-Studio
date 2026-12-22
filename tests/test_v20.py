@@ -220,18 +220,137 @@ class VoiceTest(unittest.TestCase):
             tts.with_voice(ch, lambda c: (_ for _ in ()).throw(RuntimeError("disk full")), wait=0)
 
 
-class TimesTest(unittest.TestCase):
-    def test_own_times_stay(self):
-        try:
-            from shortsbot.gui20 import fit_times
-        except ImportError:  # no window system on this machine
-            self.skipTest("tkinter missing")
-        self.assertEqual(fit_times(2, ["17:00", "20:00", "23:30"]), ["17:00", "20:00"])
-        for n in range(1, 7):
-            got = fit_times(n, ["17:15", "20:00"])
-            self.assertEqual((len(got), got), (n, sorted(set(got))))
+class SpacingTest(unittest.TestCase):
+    """2.0.1: never several videos in a row."""
+
+    def test_free_moment(self):
+        from shortsbot.engine import LIVE_GAP, free_moment
+        self.assertEqual(free_moment(1000.0, []), 1000.0)
+        self.assertEqual(free_moment(1000.0, [900.0]), 900 + LIVE_GAP)
+        got = free_moment(1000.0, [900.0, 900 + LIVE_GAP + 60, 10 ** 6])
+        self.assertTrue(all(abs(got - t) >= LIVE_GAP for t in (900, 900 + LIVE_GAP + 60, 10 ** 6)))
+
+    def _engine(self):
+        cfg = copy.deepcopy(config.load())
+        ch = cfg["channels"][0]
+        ch.update(id="gap" + str(time.time_ns())[-9:], autopilot=True, upload_times=["09:00", "12:00", "15:00", "18:00", "21:00"])
+        cfg["schedule"].update(pause_on_battery=False, paused=False)
+        return Engine(cfg, dry_run=True), ch
+
+    def test_one_job_at_a_time_and_a_rest(self):
+        from unittest import mock
+        from shortsbot import engine as mod
+        e, ch = self._engine()
+        made = []
+        real = Engine.submit
+
+        def submit(self, cid, name, priority=None):
+            if name.startswith("produce"):
+                made.append(name)
+            return real(self, cid, name, priority)
+        with mock.patch.object(mod, "is_connected", lambda *_: True), mock.patch.object(Engine, "submit", submit):
+            now = dt.datetime.now().replace(hour=8, minute=0, second=0, microsecond=0)
+            for _ in range(5):
+                e._tick(ch, now)
+            self.assertEqual(len(made), 1)
+            e._queued.clear()  # the first one is finished
+            e._tick(ch, now + dt.timedelta(minutes=1))
+            self.assertEqual(len(made), 1)  # the PC rests
+            db.for_channel(ch["id"]).kv_set("auto_produce_at", time.time() - 3 * H)
+            e._tick(ch, now + dt.timedelta(minutes=2))
+            self.assertEqual(len(made), 2)
+
+    def test_uploads_are_spread(self):
+        from pathlib import Path as P
+        e, ch = self._engine()
+        d = db.for_channel(ch["id"])
+        for i in range(3):
+            vid = d.execute("INSERT INTO videos(created_at,topic,title,status) VALUES(?,?,?,'ready')",
+                            (time.time(), f"t{i}", f"t{i}")).lastrowid
+            e._upload(ch, d, e._yt(ch), vid, P("x.mp4"), {"title": f"t{i}", "description": "", "tags": []})
+        rows = d.query("SELECT yt_state, yt_publish_at FROM videos ORDER BY id")
+        self.assertEqual([r["yt_state"] for r in rows], ["public", "scheduled", "scheduled"])
+        self.assertLess(rows[1]["yt_publish_at"], rows[2]["yt_publish_at"])
+
+    def test_unfinished_copy_is_found(self):
+        d = channel_db("dup")
+        add_video(d, 1, 3, 100, topic="Diagnostic menu", title="Unlock Your Phone's Secret Diagnostic Menu")
+        plan = {"topic": "The diagnostic menu", "title": "Unlock Your Phone's Secret Diagnostic Menu 🤯"}
+        self.assertTrue(brain.too_similar(plan, d, skip=99, made_only=True))
+        self.assertIsNone(brain.too_similar({"topic": "Foldable hinge", "title": "How a hinge survives"}, d, made_only=True))
+
+    def test_five_times(self):
+        from shortsbot.languages import upload_times
+        for region in ("US", "TR", "JP"):
+            for n in range(1, 7):
+                for worked in ([], [3], [19, 20, 3]):
+                    got = upload_times(region, n, worked)
+                    self.assertEqual(len(got), n, (region, n, worked, got))
+                    m = [int(x[:2]) * 60 + int(x[3:]) for x in got]
+                    gaps = [(b - a) % 1440 for a, b in zip(m, m[1:] + m[:1])] if n > 1 else [999]
+                    self.assertGreaterEqual(min(gaps), 120)
 
 
+class FixesTest(unittest.TestCase):
+    def test_themes_with_two_subjects(self):
+        rows = [{"channel_id": c, "title": t, "score": 5} for c, t in (
+            ("a", "Foldable display test"), ("b", "Foldable display broke"), ("a", "Quantum battery"), ("b", "Quantum battery now"))]
+        self.assertEqual({x["theme"] for x in trends.themes(rows)}, {"foldable display", "quantum battery"})
+
+    def test_every_scene_can_be_drawn(self):
+        from shortsbot import motion, pixel
+        p = motion.Painter("vector")
+        for view in motion.VIEWS:
+            for event in pixel.EVENTS:
+                s = dict(motion.clean_scenes(["A phone"], [], "phone")[0], view=view, event=event, value="20", label="A", label2="B")
+                motion.Shot(s, 2, 1, "vector", p).frame(.6, False)
+
+    def test_only_audible_things_get_a_sound(self):
+        scenes = [{"event": e} for e in ("idle", "tap", "flow", "drop", "grow", "drop")]
+        got = visuals.scene_sounds("vector", scenes, [0, 3, 6, 9, 12, 15], 20)
+        self.assertEqual([Path(x["file"]).stem for x in got], ["tap", "hit"])
+
+    def test_gemini_moves_to_the_next_model(self):
+        from unittest import mock
+        from shortsbot import llm
+        calls = []
+
+        class R:
+            def __init__(self, code, text="", data=None):
+                self.status_code, self.text, self._d = code, text, data
+
+            def json(self):
+                return self._d
+        good = {"candidates": [{"content": {"parts": [{"text": "{\"a\": 1}"}]}}]}
+
+        def post(model, key, body):
+            calls.append(model)
+            return R(429, "GenerateRequestsPerDayPerProjectPerModel-FreeTier") if model == "gemini-9-flash" else R(200, "", good)
+        cfg = {"llm": {"provider": "gemini", "providers": {"gemini": {"api_key": "k", "model": "gemini-9-flash"}}}}
+        llm._resting.clear()
+        with mock.patch.object(llm, "gemini_models", lambda k: ["gemini-9-flash", "gemini-9-flash-lite", "gemini-8-flash"]), \
+                mock.patch.object(llm.LLM, "_gemini_post", staticmethod(post)), mock.patch.object(llm.time, "sleep") as nap:
+            m = llm.LLM(cfg)
+            self.assertEqual(m.json("s", "p", {}, heavy=True), {"a": 1})
+            m.json("s", "p", {}, heavy=True)
+            m.json("s", "p", {})
+            self.assertEqual(calls, ["gemini-9-flash", "gemini-8-flash", "gemini-8-flash", "gemini-9-flash-lite"])
+            for x in ("gemini-8-flash", "gemini-9-flash-lite"):
+                llm._resting[x] = time.time() + 9999
+            with self.assertRaises(llm.LLMBusy) as got:
+                m.json("s", "p", {})
+            self.assertGreater(got.exception.until, time.time() + 60)
+            nap.assert_not_called()
+        llm._resting.clear()
+
+    def test_automatic_settings_leave_the_owners_choices(self):
+        from shortsbot import advisor
+        cfg = copy.deepcopy(config.load())
+        ch = cfg["channels"][0]
+        ch.update(content_language="tr", voice_gender="female", privacy_status="unlisted", upload_times=["10:00", "18:00"])
+        advisor.auto(cfg, ch, channel_db("auto"))
+        self.assertEqual((ch["content_language"], ch["voice_gender"], ch["privacy_status"], len(ch["upload_times"])),
+                         ("tr", "female", "unlisted", 2))
 
 if __name__ == "__main__":
     unittest.main()

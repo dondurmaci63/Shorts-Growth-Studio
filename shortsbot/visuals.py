@@ -9,7 +9,7 @@ import re
 import zlib
 from pathlib import Path
 
-from . import brand, edit, motion, pixel, style
+from . import brand, drawproc, edit, motion, pixel, style
 
 log = logging.getLogger("shortsbot")
 
@@ -61,6 +61,11 @@ def prompt(ch: dict, recent: list[str], results: str = "") -> str:
     text = motion.STYLE_GUIDE + f"  Allowed styles: {', '.join(options)}.\n"
     if recent and len(options) > 1:
         text += f"  Our last videos used: {', '.join(recent)}. If two styles fit equally well, take the one used less.\n"
+    if "stock" in options and len(options) > 1:
+        text += ("  Not every video has to be animated: real footage (stock) is right for people, places, everyday scenes and"
+                 " products a camera can film; animate what a camera cannot show.\n")
+        if len(recent) >= 3 and "stock" not in recent[:3]:
+            text += "  The last three were all animated: choose stock now unless this subject cannot be filmed.\n"
     if results:
         text += f"  Average views of our own videos by style: {results}.\n"
     if "pixel" in options:
@@ -104,40 +109,38 @@ def draw(cfg: dict, ch: dict, plan: dict, narration: Path, srt: str, out: Path, 
         scenes = pixel.scenes_for(sentences, planned, topic)
         scenes, starts = _pace(scenes, starts, dur)
         plan["_sounds"] = scene_sounds(look, scenes, starts, dur)
-        pixel.render(ffmpeg, scenes, starts, dur, out, threads, seed, on_progress, loop)
+        font = None
     else:
         scenes = motion.clean_scenes(sentences, planned, topic)
         scenes, starts = _pace(scenes, starts, dur)
         plan["_sounds"] = scene_sounds(look, scenes, starts, dur)
         font = edit.font_choice(cfg, ch, style.resolve(ch))[0]
-        motion.render(ffmpeg, look, scenes, starts, dur, out, threads, seed, str(font) if font else None, on_progress,
-                      loop)
+    drawproc.render({"ffmpeg": ffmpeg, "look": look, "scenes": scenes, "starts": starts, "dur": dur, "out": str(out),
+                     "threads": threads, "seed": seed, "font": str(font) if font else None, "loop": loop}, on_progress)
     plan["_drawn"] = look
     return scenes
 
 
-_SOUND = {"drop": "hit", "crack": "hit", "water": "splash", "heat": "heat", "cold": "cold", "charge": "charge", "tap": "tap",
-          "signal": "signal", "hack": "hack", "slow": "slow", "off": "slow", "fast": "cut", "grow": "grow", "vibrate": "signal",
-          "scan": "scan", "block": "block", "idle": "pop", "flow": "pop"}
+# Only things that make a sound in real life get one (2.0.1): it helps to understand the picture, not to decorate it.
+_SOUND = {"drop": "hit", "crack": "hit", "water": "splash", "heat": "heat", "charge": "charge", "tap": "tap",
+          "vibrate": "signal", "scan": "scan", "block": "block"}
+SOUND_GAP = 5.0  # seconds between two sounds
 SOUNDS = Path(__file__).with_name("sfx")
 
 
 def scene_sounds(look: str, scenes: list[dict], starts: list[float], dur: float) -> list[dict]:
-    """One sound on the frame where each scene's action happens, and a soft one on the cut."""
+    """A sound on the frame where something audible happens; most scenes stay silent under the voice."""
     def pick(kind):
         own = SOUNDS / f"px_{kind}.mp3"
         return str(own if look == "pixel" and own.exists() else SOUNDS / f"{kind}.mp3")
-    out, last = [], ""
+    out, last, before = [], "", -SOUND_GAP
     for i, (s, t) in enumerate(zip(scenes, starts)):
-        if i:  # the loudest point of the swoosh sits on the cut
-            out.append({"t": max(0.0, t - .06), "file": pick("page" if look == "paper" else "cut"), "vol": .3})
-        kind = "time" if s.get("time") and i else _SOUND.get(s["event"], "pop")
-        if kind == last:  # the same sound twice in a row gets tiring
+        kind = _SOUND.get(s["event"])
+        at = t + {"hit": .42, "splash": .5, "block": .4}.get(kind, .3)
+        if not kind or kind == last or at - before < SOUND_GAP or at > dur - .5:
             continue
-        last = kind
-        at = t + {"hit": .42, "splash": .5, "block": .4, "time": 0.0}.get(kind, .3)
-        if at < dur - .5:
-            out.append({"t": round(at, 2), "file": pick(kind), "vol": .3 if kind in ("time", "hack", "heat") else .42})
+        last, before = kind, at
+        out.append({"t": round(at, 2), "file": pick(kind)})
     return [s for s in out if Path(s["file"]).exists()]
 
 

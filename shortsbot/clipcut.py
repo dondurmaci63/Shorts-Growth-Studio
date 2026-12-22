@@ -26,7 +26,7 @@ def _gray_frames(ffmpeg: str, src: Path, start: float, dur: float, fps: float = 
                  w: int = 64, h: int = 36) -> list[bytes]:
     p = subprocess.run([ffmpeg, "-v", "error", "-ss", f"{start:.2f}", "-t", f"{dur:.2f}", "-i", str(src),
                         "-vf", f"fps={fps},scale={w}:{h}:flags=area,format=gray", "-f", "rawvideo", "-"],
-                       capture_output=True, timeout=600, creationflags=0x08000000 if sys.platform == "win32" else 0)
+                       capture_output=True, timeout=600, creationflags=(0x08000000 | 0x00004000) if sys.platform == "win32" else 0)
     data, size = p.stdout, w * h
     return [data[i:i + size] for i in range(0, len(data) - size + 1, size)]
 

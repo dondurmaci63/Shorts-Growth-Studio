@@ -19,7 +19,7 @@ from . import config, languages
 
 log = logging.getLogger("shortsbot")
 OUTRO_SECONDS = 2.5
-_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
+_NO_WINDOW = (0x08000000 | 0x00004000) if sys.platform == "win32" else 0  # no console, below normal priority
 
 
 def find_ffmpeg(cfg: dict) -> str | None:

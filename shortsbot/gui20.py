@@ -18,8 +18,8 @@ from tkinter import messagebox
 
 import customtkinter as ctk
 
-from . import (account, actions, analytics, brain, charts, config, errors, figures, languages, power, quota,
-               tts, visuals)
+from . import (account, actions, advisor, analytics, brain, charts, config, errors, figures, languages, power, quota,
+               tts)
 from .engine import is_connected, youtube_for
 from .gui15 import VIVID, Studio15
 from .i18n import num, pct
@@ -34,24 +34,7 @@ SUBS = {"tab_videos": ["vd_list", "tab_calendar"], "tab_ideas": ["tab_trends", "
         "tab_analytics": ["st_numbers", "st_videos", "tab_comments"], "tab_settings": ["set_simple", "set_advanced"]}
 ADVANCED = ["tab_channels", "tab_app", "tab_account", "tab_inbox", "tab_reports", "adv_details", "tab_logs"]
 VERDICT = {"hit": ("🚀", GOOD), "good": ("👍", GOOD), "normal": ("•", ""), "low": ("👎", WARN), "new": ("⏳", "")}
-TIMES = {1: ["19:00"], 2: ["12:00", "19:00"], 3: ["09:00", "15:00", "21:00"], 4: ["09:00", "13:00", "17:00", "21:00"],
-         5: ["09:00", "12:00", "15:00", "18:00", "21:00"], 6: ["09:00", "11:30", "14:00", "16:30", "19:00", "21:30"]}
-
-
-def fit_times(count: int, now: list[str]) -> list[str]:
-    """Upload times for `count` videos a day: the owner's own times stay, gaps are filled from the preset."""
-    keep = sorted(now)[:count]
-    for x in TIMES.get(count, TIMES[3]) + TIMES[6]:
-        if len(keep) >= count:
-            break
-        if all(abs(_minutes(x) - _minutes(y)) >= 60 for y in keep):
-            keep.append(x)
-    return sorted(keep)
-
-
-def _minutes(x: str) -> int:
-    h, m = x.split(":")
-    return int(h) * 60 + int(m)
+TOOLS = ["tab_account", "tab_inbox", "tab_reports", "tab_logs"]  # what stays while the app picks the settings itself
 
 
 class SubPages:
@@ -96,6 +79,7 @@ class SubPages:
 
 
 class Studio20(Studio15):
+    _keys_open = False
     cf: dict = {}
     sf: dict = {}
 
@@ -160,10 +144,25 @@ class Studio20(Studio15):
                 errors.record("ui", e)
 
     def _build_advanced(self, host) -> None:
-        ctk.CTkLabel(host, text=self.tr("adv_hint"), text_color=MUTED, font=ctk.CTkFont(size=12)).pack(
+        keys = TOOLS if self.ch.get("auto_settings", True) else ADVANCED
+        ctk.CTkLabel(host, text=self.tr("adv_hint_auto" if keys is TOOLS else "adv_hint"), text_color=MUTED, font=ctk.CTkFont(size=12)).pack(
             anchor="w", padx=8)
-        self.subs["set_advanced"] = SubPages(self, host, ADVANCED, small=True)
-        self.subs["set_advanced"].show(ADVANCED[0], refresh=False)
+        self.subs["set_advanced"] = SubPages(self, host, keys, small=True)
+        self.subs["set_advanced"].show(keys[0], refresh=False)
+
+    def _auto_changed(self) -> None:
+        """The owner lets the app choose, or wants to see every setting: the settings pages are built again."""
+        self.ch["auto_settings"] = bool(self.s20["auto"].get())
+        if not self._save_simple(quiet=True):
+            return
+        if self.ch["auto_settings"]:
+            advisor.auto(self.cfg, self.ch, self.d)
+            config.save(self.cfg)
+        self._drop_forms("tab_channels", "tab_app", "set_simple")
+        self.subs.pop("set_advanced", None)
+        self.subs["tab_settings"].drop("set_advanced")
+        self.subs["tab_settings"].show("set_simple")
+        self.toast("✓ " + self.tr("ss_auto_on" if self.ch["auto_settings"] else "ss_auto_off"), seconds=6)
 
     def _drop_forms(self, *keys: str) -> None:
         """After saving in one place, the other settings pages are built again with the new values."""
@@ -675,7 +674,7 @@ class Studio20(Studio15):
                 w = ctk.CTkOptionMenu(f, values=k["options"], command=k.get("command"), width=230, dynamic_resizing=False)
                 w.set(value)
             elif isinstance(value, bool):
-                w = ctk.CTkSwitch(f, text="", progress_color=self.accent)
+                w = ctk.CTkSwitch(f, text="", progress_color=self.accent, command=k.get("command"))
                 w.select() if value else w.deselect()
             else:
                 w = ctk.CTkEntry(f, show="•" if k.get("secret") else "")
@@ -684,6 +683,7 @@ class Studio20(Studio15):
             self.s20[key] = w
             return w
 
+        auto = bool(ch.get("auto_settings", True))
         # 1 channel
         f = card("📺 " + tr("ss_channel"), 0, 0)
         row = ctk.CTkFrame(f, fg_color="transparent")
@@ -695,60 +695,82 @@ class Studio20(Studio15):
         field(f, 1, "niche", tr("ss_topic"), ch["niche"], hint=tr("ss_topic_h"))
         self.s_langs = {v["name"]: k for k, v in languages.CONTENT_LANGUAGES.items()}
         field(f, 2, "lang", tr("ss_lang"), languages.lang(ch["content_language"])["name"], options=list(self.s_langs))
-
-        # 2 video
-        f = card("🎬 " + tr("ss_video"), 0, 1)
-        self.s_looks = {tr("look_auto"): "auto", **{tr("look_" + k): k for k in visuals.STYLES}}
-        field(f, 0, "look", tr("ss_look"), _label(self.s_looks, ch.get("visual_style", "auto")),
-              options=list(self.s_looks), hint=tr("ss_look_h"))
-        self.s_len = {tr("len_short"): "short", tr("len_medium"): "medium", tr("len_long"): "long"}
-        field(f, 1, "length", tr("f_length"), _label(self.s_len, ch["video_length"]), options=list(self.s_len))
         self.s_gender = {tr("gender_male"): "male", tr("gender_female"): "female"}
-        field(f, 2, "gender", tr("ss_voice"), _label(self.s_gender, ch.get("voice_gender", "male")),
+        field(f, 3, "gender", tr("ss_voice"), _label(self.s_gender, ch.get("voice_gender", "male")),
               options=list(self.s_gender))
-        self.s20_listen = ctk.CTkButton(f, text="🔊 " + tr("preview_voice"), fg_color="#444", command=self._listen20)
-        self.s20_listen.grid(row=3, column=1, sticky="w", padx=8)
 
-        # 3 publishing
-        f = card("📅 " + tr("ss_publish"), 1, 0)
+        # 2 publishing
+        f = card("📅 " + tr("ss_publish"), 0, 1)
         n = str(min(6, max(1, len(ch["upload_times"]))))
         field(f, 0, "count", tr("ss_count"), n, options=[str(i) for i in range(1, 7)], command=self._count_changed)
-        field(f, 1, "times", tr("ss_times"), ", ".join(ch["upload_times"]), hint=tr("ss_times_h"))
+        self.s20_times = list(ch["upload_times"])
+        cell = ctk.CTkLabel(f, text=tr("ss_times"), font=ctk.CTkFont(size=13, weight="bold"))
+        cell.grid(row=1, column=0, sticky="nw", padx=(10, 6), pady=6)
+        self.s20_times_lbl = ctk.CTkLabel(f, text="", justify="left", wraplength=260)
+        self.s20_times_lbl.grid(row=1, column=1, sticky="w", padx=8, pady=6)
+        self._show_times()
         field(f, 2, "review", tr("ss_review"), bool(ch.get("review_before_publish", False)), hint=tr("ss_review_h"))
 
-        # 4 free or best
-        f = card("✨ " + tr("ss_quality"), 1, 1)
-        self.s_ai = {f"{tr('free').capitalize()}: Gemini": "gemini", f"{tr('best')}: Claude": "claude"}
+        # 3 everything else is the app's job
+        f = card("✨ " + tr("ss_auto"), 1, 0)
+        field(f, 0, "auto", tr("ss_auto_switch"), auto, hint=tr("ss_auto_h"), command=self._auto_changed)
+        ctk.CTkLabel(f, text=tr("ss_auto_list") if auto else tr("ss_auto_off"), justify="left", anchor="w", wraplength=440,
+                     text_color=MUTED).grid(row=1, column=0, columnspan=2, sticky="w", padx=10, pady=(4, 0))
+
+        # 4 keys: what is set up stays out of the way
+        f = card("🔑 " + tr("ss_keys"), 1, 1)
+        providers = c["llm"]["providers"]
         now = c["llm"]["provider"]
+        self.s_ai = {f"{tr('free').capitalize()}: Gemini": "gemini", f"{tr('best')}: Claude": "claude"}
         if now not in self.s_ai.values():
             self.s_ai[PROVIDERS[now]["name"]] = now
-        self._s_ai_keys = {p: c["llm"]["providers"].get(p, {}).get("api_key", "") for p in self.s_ai.values()}
+        self._s_ai_keys = {p: providers.get(p, {}).get("api_key", "") for p in self.s_ai.values()}
         self._s_ai_now = now
-        field(f, 0, "ai", tr("ss_ai"), _label(self.s_ai, now), options=list(self.s_ai), hint=tr("ss_ai_h"),
-              command=self._ai20)
-        field(f, 1, "ai_key", tr("ss_ai_key"), self._s_ai_keys[now], secret=True)
-        ctk.CTkButton(f, text=tr("get_key"), width=130, fg_color="#444", command=lambda: webbrowser.open(
-            PROVIDERS[self._s_ai_now]["key_url"])).grid(row=2, column=1, sticky="w", padx=8)
         self.s_voice = {tr("ss_voice_free"): "free", f"{tr('best')}: ElevenLabs": "elevenlabs"}
-        field(f, 3, "engine", tr("ss_engine"), _label(self.s_voice, ch.get("voice_engine", "free")),
-              options=list(self.s_voice), hint=tr("ss_engine_h"), command=lambda _v: self._voice20())
-        field(f, 4, "voice_key", tr("ss_voice_key"), c["media"].get("elevenlabs_api_key", ""), secret=True)
-        self.s20_vkey = ctk.CTkButton(f, text=tr("get_key"), width=130, fg_color="#444",
-                                      command=lambda: webbrowser.open(tts.KEY_URL))
-        self.s20_vkey.grid(row=5, column=1, sticky="w", padx=8)
-        self._voice20()
+        stock_key = f"{c['stock']['source']}_api_key"
+        missing = not LLM(c).ready() or not c["stock"].get(stock_key)
+        if not (missing or self._keys_open):
+            ctk.CTkLabel(f, text=f"✓ {PROVIDERS[now]['name']}\n✓ {c['stock']['source'].capitalize()}\n✓ "
+                                 + _label(self.s_voice, ch.get("voice_engine", "free")), justify="left",
+                         text_color=GOOD).grid(row=0, column=0, sticky="w", padx=12, pady=6)
+            ctk.CTkButton(f, text=tr("ss_keys_open"), fg_color="#444", command=self._open_keys).grid(
+                row=1, column=0, sticky="w", padx=10, pady=(4, 0))
+        else:
+            field(f, 0, "ai", tr("ss_ai"), _label(self.s_ai, now), options=list(self.s_ai), hint=tr("ss_ai_h"),
+                  command=self._ai20)
+            field(f, 1, "ai_key", tr("ss_ai_key"), self._s_ai_keys[now], secret=True)
+            ctk.CTkButton(f, text=tr("get_key"), width=130, fg_color="#444", command=lambda: webbrowser.open(
+                PROVIDERS[self._s_ai_now]["key_url"])).grid(row=2, column=1, sticky="w", padx=8)
+            field(f, 3, "stock_key", c["stock"]["source"].capitalize(), c["stock"].get(stock_key, ""), secret=True)
+            field(f, 4, "engine", tr("ss_engine"), _label(self.s_voice, ch.get("voice_engine", "free")),
+                  options=list(self.s_voice), hint=tr("ss_engine_h"), command=lambda _v: self._voice20())
+            field(f, 5, "voice_key", tr("ss_voice_key"), c["media"].get("elevenlabs_api_key", ""), secret=True)
+            self.s20_vkey = ctk.CTkButton(f, text=tr("get_key"), width=130, fg_color="#444",
+                                          command=lambda: webbrowser.open(tts.KEY_URL))
+            self.s20_vkey.grid(row=6, column=1, sticky="w", padx=8)
+            self._voice20()
 
         foot = ctk.CTkFrame(tab, fg_color="transparent")
         foot.pack(fill="x", padx=8, pady=(4, 8))
         self._btn(foot, tr("save"), self._save_simple, primary=True, height=42, width=150).pack(side="left")
-        ctk.CTkButton(foot, text="✨ " + tr("best_settings_one"), height=42, fg_color="#FF4D9D", hover_color="#E03E89",
-                      command=self._best20).pack(side="left", padx=8)
-        ctk.CTkButton(foot, text=tr("test_connections"), height=42, fg_color="#444",
-                      command=lambda: self._save_simple(quiet=True) and self._test_all(save=False)).pack(side="left")
+        self.s20_listen = ctk.CTkButton(foot, text="🔊 " + tr("preview_voice"), height=42, fg_color="#444",
+                                        command=self._listen20)
+        self.s20_listen.pack(side="left", padx=8)
+        ctk.CTkButton(foot, text=tr("check_updates"), height=42, fg_color="#444", command=self._check_update).pack(side="left")
         from .gui import CREATOR
         ctk.CTkLabel(foot, text=f"{tr('made_by')}: {CREATOR}", text_color=MUTED, font=ctk.CTkFont(size=12)).pack(
             side="right", padx=8)
         self._refresh_simple()
+
+    def _open_keys(self) -> None:
+        if self._save_simple(quiet=True):
+            self._keys_open = True
+            self._drop_forms("set_simple")
+            self.subs["tab_settings"].show("set_simple")
+            self._keys_open = False
+
+    def _show_times(self) -> None:
+        self.s20_times_lbl.configure(text="  ·  ".join(self.s20_times) + "\n" + self.tr("ss_times_auto"))
 
     def _refresh_simple(self) -> None:
         if not self.s20 or not self.s20_yt.winfo_exists():
@@ -765,10 +787,9 @@ class Studio20(Studio15):
             self.s20_yt.configure(text=self.tr("not_connected"), text_color=BAD)
 
     def _count_changed(self, value: str) -> None:
-        w = self.s20["times"]
-        now = [x.strip() for x in w.get().split(",") if _time_ok(x.strip())]
-        w.delete(0, "end")
-        w.insert(0, ", ".join(fit_times(int(value), now)))
+        worked = [h["hour"] for h in brain.best_hours(self.d)[:3]]
+        self.s20_times = languages.upload_times(self.ch.get("region_code") or "US", int(value), worked)
+        self._show_times()
 
     def _ai20(self, label: str) -> None:
         w = self.s20["ai_key"]
@@ -784,38 +805,30 @@ class Studio20(Studio15):
 
     def _save_simple(self, quiet: bool = False) -> bool:
         s, ch, c, tr = self.s20, self.ch, self.cfg, self.tr
-        times = sorted({x.strip() for x in s["times"].get().split(",") if x.strip()})
-        if not times or not all(_time_ok(x) for x in times):
-            messagebox.showerror(tr("error"), tr("err_time"))
-            return False
-        self._s_ai_keys[self._s_ai_now] = s["ai_key"].get().strip()
         lang = self.s_langs[s["lang"].get()]
         gender = self.s_gender[s["gender"].get()]
         if lang != ch["content_language"] or gender != ch.get("voice_gender"):
             ch.update(voice_name="", eleven_voice="")  # a voice of the new language / gender
         ch.update(niche=s["niche"].get().strip() or ch["niche"], content_language=lang, voice_gender=gender,
-                  visual_style=self.s_looks[s["look"].get()], video_length=self.s_len[s["length"].get()],
-                  upload_times=[f"{_minutes(x) // 60:02d}:{_minutes(x) % 60:02d}" for x in times],
-                  review_before_publish=bool(s["review"].get()), voice_engine=self.s_voice[s["engine"].get()])
-        c["llm"]["provider"] = self._s_ai_now
-        for p, key in self._s_ai_keys.items():
-            c["llm"]["providers"].setdefault(p, {})["api_key"] = key
-        c["media"]["elevenlabs_api_key"] = s["voice_key"].get().strip()
+                  upload_times=list(self.s20_times), review_before_publish=bool(s["review"].get()))
+        if "ai_key" in s:  # the keys are on screen
+            self._s_ai_keys[self._s_ai_now] = s["ai_key"].get().strip()
+            c["llm"]["provider"] = self._s_ai_now
+            for p, key in self._s_ai_keys.items():
+                c["llm"]["providers"].setdefault(p, {})["api_key"] = key
+            c["stock"][f"{c['stock']['source']}_api_key"] = s["stock_key"].get().strip()
+            c["media"]["elevenlabs_api_key"] = s["voice_key"].get().strip()
+            ch["voice_engine"] = self.s_voice[s["engine"].get()]
         config.save(c)
         self.engine.reload(c)
         self._drop_forms("tab_channels", "tab_app")
         self._refresh_channel_menu()
         self._mark_dirty()
         if not quiet:
+            self._drop_forms("set_simple")
+            self.subs["tab_settings"].show("set_simple")
             self.toast("✓ " + tr("settings_saved"), seconds=4)
         return True
-
-    def _best20(self) -> None:
-        if self._save_simple(quiet=True):
-            self._best_settings_fast()
-            sub = self.subs["tab_settings"]
-            sub.drop("set_simple")
-            sub.show("set_simple")
 
     def _listen20(self) -> None:
         if not self._save_simple(quiet=True):
@@ -839,12 +852,4 @@ def _label(options: dict, value) -> str:
     return next((k for k, v in options.items() if v == value), next(iter(options)))
 
 
-def _time_ok(x: str) -> bool:
-    try:
-        dt.datetime.strptime(x, "%H:%M")
-        return True
-    except ValueError:
-        return False
-
-
-__all__ = ["Studio20", "NAV", "fit_times"]
+__all__ = ["Studio20", "NAV"]

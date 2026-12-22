@@ -25,7 +25,7 @@ import requests
 from . import config
 
 log = logging.getLogger("shortsbot")
-_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
+_NO_WINDOW = (0x08000000 | 0x00004000) if sys.platform == "win32" else 0  # no console, below normal priority
 
 SFX_KINDS = ["whoosh", "pop", "ding", "boom", "rise", "click"]
 SFX_SOURCES = ["builtin", "freesound", "openverse", "folder"]

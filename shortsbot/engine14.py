@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import secrets
 import time
 from pathlib import Path
 
@@ -40,7 +41,7 @@ class FakeYouTube:
         self._note(action="upload", file=str(video_path), title=title, publish_at=ycfg.get("publish_at", ""))
         if on_progress:
             on_progress(100)
-        return f"dry{int(time.time() * 1000) % 10**9}"
+        return f"dry{secrets.token_hex(6)}"
 
     def __getattr__(self, name):  # every other call (stats, comments, thumbnails ...) does nothing
         def noop(*a, **k):

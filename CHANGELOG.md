@@ -1,5 +1,15 @@
 # Yenilikler
 
+## 2.0.1
+- 🔉 **Efektler konuşmayı bastırmıyor:** her efektin sesi konuşmaya göre ölçülüp belirgin şekilde altına çekiliyor. Sadece konuya katkısı olan yerde çalıyor, aralarında en az 5 saniye var.
+- ⚙ **Ayarlar 4 kutu:** Kanal, Yayın, Gerisini uygulama yapıyor, Bağlantılar. Tarz, süre, müzik, efekt ve saatleri uygulama seçiyor, her hafta kanalının sonuçlarına göre yeniden bakıyor. Hepsini tek tek görmek istersen **En iyisini uygulama seçsin**'i kapat.
+- 📅 **Günde 5 video, güne yayılmış:** iki video arasında en az 2 saat var. Bilgisayar da iki üretim arasında dinleniyor.
+- 🚫 **Arka arkaya ve tekrar video yok:** yarım kalan videolar sırayla ve kendi saatinde çıkıyor. Yakında yapılmış konu yeniden seçilmiyor.
+- 🚀 **Daha hafif:** animasyon ayrı ve düşük öncelikli çalışıyor, ayarlar çok daha hızlı açılıyor, boş yere yenilenen ekranlar durdu.
+- 🔥 **Trend hatası düzeldi.** Bazı animasyonların yarıda kalıp stok görüntüye dönmesi de düzeldi.
+- 🎞 **Animasyon ve gerçek görüntü karışık:** her video animasyon olmak zorunda değil, konuya hangisi uyuyorsa o.
+- 🆓 **Ücretsiz Gemini daha uzun yetiyor:** küçük işler sınırı yüksek modele gidiyor, bir model dolunca diğerine geçiliyor.
+
 ## 2.0.0
 - 🎯 **Tek iş, çok iyi:** SG Studio artık sadece YouTube Shorts yapıyor. Uzun video, TikTok ve Instagram paylaşımı çıktı.
 - 🎬 **Animasyonlu videolar:** stok resim üstüne yazı yerine uygulamanın kendi çizdiği animasyonlar: **piksel**, **vektör çizim** ve **kağıt animasyon**. Gerçek görüntü de duruyor. Uygulama her konuya en uygun tarzı kendisi seçiyor, istersen tek tarz da seçebilirsin.

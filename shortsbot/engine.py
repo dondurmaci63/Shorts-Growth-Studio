@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import logging
 import queue
+import re
 import shutil
 import threading
 import time
@@ -35,6 +36,18 @@ PRIORITY = {"approve": 1, "news": 2, "produce": 4, "rerender": 4, "clips": 6,
 
 
 MUSIC_TYPES = (".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus")
+
+
+LIVE_GAP = 2 * 3600      # two videos never go public closer together than this
+WORK_GAP = 40 * 60       # the autopilot lets the PC rest between two videos
+
+
+def free_moment(wanted: float, taken: list[float], gap: float = LIVE_GAP) -> float:
+    """The first moment from `wanted` on that is at least `gap` away from every other video."""
+    for other in sorted(taken):
+        if abs(wanted - other) < gap:
+            wanted = other + gap
+    return wanted
 
 
 class SetupError(RuntimeError):
@@ -91,6 +104,7 @@ class Engine(Engine15, Engine14):
         self.busy: tuple[str, str] | None = None
         self.status = ""
         self.progress = 0
+        self._step: tuple = ()
         self.listeners: list[Callable[[], None]] = []
         self._stop = threading.Event()
         self._queued: set[tuple[str, str]] = set()
@@ -121,6 +135,10 @@ class Engine(Engine15, Engine14):
         self.status = f"[{ch['name']}] {status}"
         if progress is not None:
             self.progress = progress
+        step = (ch["id"], re.sub(r"\d+", "", status))
+        if step == self._step:  # only the percentage moved: the status line reads it, nothing else has to be redrawn
+            return
+        self._step = step
         log.info(self.status)
         self._notify()
 
@@ -156,6 +174,10 @@ class Engine(Engine15, Engine14):
         try:
             self.migrate20()
             self.migrate14()
+            for ch in self.cfg["channels"]:
+                if ch.pop("auto_settings_due", None):
+                    log.info("[%s] best settings: %d changed", ch["name"], len(advisor.auto(self.cfg, ch, db.for_channel(ch["id"]))))
+                    config.save(self.cfg)
         except Exception:  # noqa: BLE001 - never block the start
             log.exception("v1.4 migration")
         threading.Thread(target=self._worker, daemon=True, name="worker").start()
@@ -215,7 +237,8 @@ class Engine(Engine15, Engine14):
                         base = "analyze"  # trends were saved, only the AI analysis needs a retry
                     retry = d.kv_get(f"{base}_retry") or {"n": 0}
                     if retry["n"] < 3:  # a busy AI service or a network blip: try again in 20 minutes
-                        d.kv_set(f"{base}_retry", {"n": retry["n"] + 1, "at": time.time() + 1200})
+                        d.kv_set(f"{base}_retry", {"n": retry["n"] + 1, "arg": arg if base == "produce" else "",
+                                                   "at": max(time.time() + 1200, getattr(e, "until", 0))})
                         msg += "  " + t("will_retry", self.lang)
                 self._set(ch, msg, 0)
                 d.add_report("error", f"{t('error', self.lang)}: {t('job_' + base, self.lang)}",
@@ -288,8 +311,10 @@ class Engine(Engine15, Engine14):
         for job in ("produce", "trends", "analyze"):
             retry = d.kv_get(f"{job}_retry")
             if retry and retry.get("at") and time.time() >= retry["at"] and connected and not waiting_for_power:
+                if job == "produce" and self._producing(ch):
+                    continue
                 d.kv_set(f"{job}_retry", {"n": retry["n"], "at": None})
-                self.submit(ch["id"], job)
+                self.submit(ch["id"], f"{job}:{retry['arg']}" if retry.get("arg") else job)
         done = d.kv_get("slots_done", {})
         tomorrow = (now + dt.timedelta(days=1)).strftime("%Y-%m-%d")
         lead = float(ch.get("prepare_hours", 10) or 0) if ch.get("schedule_publish", True) else 0.0
@@ -311,6 +336,11 @@ class Engine(Engine15, Engine14):
                     continue
                 if waiting_for_power or not connected:  # try again later (charger / YouTube login)
                     continue
+                # One video at a time, with a rest in between: never several in a row (2.0.1).
+                rested = time.time() - (d.kv_get("auto_produce_at") or 0) >= WORK_GAP
+                if self._producing(ch) or not (rested or slot - now < dt.timedelta(minutes=90)):
+                    continue
+                d.kv_set("auto_produce_at", time.time())
                 done[key] = time.time()
                 d.kv_set("slots_done", {k: v for k, v in done.items() if k[:10] in (today, tomorrow)})
                 self.submit(ch["id"], f"produce:{self._utc(ch, slot)}" if early else "produce")
@@ -331,6 +361,11 @@ class Engine(Engine15, Engine14):
                 and d.kv_get("last_report_day") != today):
             d.kv_set("last_report_day", today)
             self.submit(ch["id"], "report")
+
+    def _producing(self, ch: dict) -> bool:
+        """Is a video of this channel being made or waiting to be made?"""
+        return any(cid == ch["id"] and name.partition(":")[0] in ("produce", "rerender")
+                   for cid, name in list(self._queued) + ([self.busy] if self.busy else []))
 
     @staticmethod
     def _utc(ch: dict, naive_slot: dt.datetime) -> str:
@@ -358,6 +393,7 @@ class Engine(Engine15, Engine14):
                         "AND COALESCE(kind,'short')!='long' "
                         "AND created_at > ? ORDER BY priority DESC, id LIMIT 1", (time.time() - 3 * 86400,))
         if pending and Path(pending["file"]).exists():
+            d.execute("UPDATE videos SET publish_at=? WHERE id=?", (publish_at, pending["id"]))
             md = {"title": pending["title"], "description": pending["description"],
                   "tags": [x for x in (pending["tags"] or "").split(",") if x]}
             self._upload(ch, d, yt, pending["id"], Path(pending["file"]), md)
@@ -366,8 +402,15 @@ class Engine(Engine15, Engine14):
             raise SetupError(t("err_no_ai", L))
         self.mpt.ensure_up()
         # 1.4: a job that was cut off (crash, power loss) continues with its saved plan: no new AI calls.
-        resumed = d.one("SELECT * FROM videos WHERE status='interrupted' AND plan_json IS NOT NULL "
-                        "AND created_at > ? ORDER BY priority DESC, id LIMIT 1", (time.time() - 2 * 86400,))
+        resumed = None
+        for v in d.query("SELECT * FROM videos WHERE status='interrupted' AND plan_json IS NOT NULL "
+                         "AND created_at > ? ORDER BY priority DESC, id", (time.time() - 2 * 86400,)):
+            same = brain.too_similar(json.loads(v["plan_json"]), d, skip=v["id"], made_only=True)
+            if not same:
+                resumed = v
+                break
+            log.info("Unfinished video dropped, its subject is already published: %s", v["title"])  # 2.0.1
+            d.execute("UPDATE videos SET status='cancelled', error=? WHERE id=?", (f"= {same}"[:200], v["id"]))
         if resumed:
             plan = json.loads(resumed["plan_json"])
             check = plan.pop("_check", {"verdict": "off", "issues": [], "score": None})
@@ -376,7 +419,8 @@ class Engine(Engine15, Engine14):
                   "tags": [x for x in (resumed["tags"] or "").split(",") if x],
                   "hashtags": [x for x in (resumed["hashtags"] or "").split(",") if x]}
             terms = plan.get("_terms") or plan.get("search_terms") or []
-            d.execute("UPDATE videos SET status='generating', error=NULL, error_count=error_count+1 WHERE id=?", (vid,))
+            d.execute("UPDATE videos SET status='generating', error=NULL, error_count=error_count+1, publish_at=? "
+                      "WHERE id=?", (publish_at, vid))
             log.info("Resuming an interrupted video: %s", resumed["title"])
         else:
             if news_story is None and ch.get("news"):
@@ -615,13 +659,13 @@ class Engine(Engine15, Engine14):
         avoid = None
         no_persona = False
         check: dict = {"verdict": "off", "issues": [], "score": None}
-        for attempt in range(2):
+        for attempt in range(3):
             plan = brain.plan_video(llm, ch, d, L, avoid=avoid, news=news_story, no_persona=no_persona)
             repeat = brain.too_similar(plan, d)
             plan["_repeat"] = repeat if plan.get("source") != "owner" else None
-            if repeat and attempt == 0 and plan.get("source") != "owner":
+            if repeat and attempt < 2 and plan.get("source") != "owner":
                 log.info("Plan too close to an old video (%s), planning again", repeat)
-                avoid = repeat
+                avoid = f"{avoid}; {repeat}" if avoid else repeat
                 continue
             # 1.4: originality (script overlap / same template) and policy, one re-plan at most
             orig = originality.check_script(d, plan.get("script", "")) if ch.get("originality", True) else {"ok": True}
@@ -721,8 +765,16 @@ class Engine(Engine15, Engine14):
         ycfg = dict(ch)
         row = d.one("SELECT publish_at FROM videos WHERE id=?", (vid,)) or {}
         when = _parse_utc(row.get("publish_at"))
-        if when and when > dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=15):
-            ycfg["publish_at"] = row["publish_at"]
+        now = time.time()
+        wanted = max(now, when.timestamp() if when else now)
+        at = free_moment(wanted, self._live_times(d, vid)) if ch.get("privacy_status", "public") == "public" else wanted
+        if at > wanted:
+            at = max(at, now + 1200)
+            log.info("Another video goes public around then: this one waits until %s", f"{dt.datetime.fromtimestamp(at):%d.%m %H:%M}")
+        if at > now + 900:
+            when = dt.datetime.fromtimestamp(at, dt.timezone.utc)
+            ycfg["publish_at"] = when.strftime("%Y-%m-%dT%H:%M:%SZ")
+            d.execute("UPDATE videos SET publish_at=? WHERE id=?", (ycfg["publish_at"], vid))
         try:
             yt_id = yt.upload(path, md["title"], md["description"], md["tags"], ycfg,
                               on_progress=lambda p: self._set(ch, f"{t('st_uploading', L)}: {pct(p, L)}",
@@ -748,6 +800,17 @@ class Engine(Engine15, Engine14):
             self._set(ch, f"{t('st_scheduled', L).format(time=local)}: {md['title']}", 100)
             return
         self._set(ch, f"{t('st_uploaded', L)}: {md['title']}  →  youtube.com/shorts/{yt_id}", 100)
+
+    @staticmethod
+    def _live_times(d, skip: int) -> list[float]:
+        """When the channel's latest and coming videos went or go public."""
+        out = []
+        for r in d.query("SELECT uploaded_at, yt_publish_at FROM videos WHERE status='uploaded' AND id != ? "
+                         "AND COALESCE(yt_state,'') IN ('','public','scheduled') AND uploaded_at > ?",
+                         (skip, time.time() - 4 * 86400)):
+            when = _parse_utc(r["yt_publish_at"])
+            out.append(when.timestamp() if when else r["uploaded_at"])
+        return out
 
     def _first_comment(self, ch: dict, d, yt, vid: int, yt_id: str) -> None:
         """Ask viewers a question in the first comment (YouTube's API can't pin it)."""
@@ -977,6 +1040,7 @@ class Engine(Engine15, Engine14):
             log.info("Report upload skipped: %s", e)
         try:
             advice = advisor.recheck(self.cfg, ch, d)
+            config.save(self.cfg)
             if advice:
                 log.info("[%s] %s", ch["name"], t("advice_new", L).format(n=len(advice)))
         except Exception as e:
@@ -987,10 +1051,10 @@ class Engine(Engine15, Engine14):
         """Weekly: move upload times to the 3 hours that worked best."""
         if not ch.get("auto_times") or time.time() - (d.kv_get("times_adjusted", 0) or 0) < 7 * 86400:
             return
-        hours = brain.best_hours(d)[:3]
-        if len(hours) < 3:
+        hours = [h["hour"] for h in brain.best_hours(d)[:3]]
+        if not hours:
             return
-        times = sorted(f"{h['hour']:02d}:00" for h in hours)
+        times = languages.upload_times(ch.get("region_code") or "US", len(ch.get("upload_times") or []) or 5, hours)
         d.kv_set("times_adjusted", time.time())
         if times != sorted(ch.get("upload_times", [])):
             log.info("[%s] upload times moved to %s (best hours)", ch["name"], ", ".join(times))

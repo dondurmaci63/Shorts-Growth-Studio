@@ -245,7 +245,7 @@ class Studio15(Studio14):
             except Exception as e:  # noqa: BLE001
                 log.info("ui: %s", e)
         try:
-            self.after(60, self._ui_pump)
+            self.after(120, self._ui_pump)
         except tk.TclError:
             pass
 
@@ -256,7 +256,7 @@ class Studio15(Studio14):
             return
         w = max(c.winfo_width(), 10)
         busy = self.engine.busy
-        self._glow_x = (getattr(self, "_glow_x", 0) + 18) % (w + 300)
+        self._glow_x = (getattr(self, "_glow_x", 0) + 60) % (w + 300)
         c.delete("all")
         c.create_rectangle(0, 0, w, 4, fill=charts.mix(self.accent, self.chart_bg, 0.55), width=0)
         if busy:
@@ -267,7 +267,7 @@ class Studio15(Studio14):
             third = w / 3
             for i, col in enumerate((self.accent, ACCENT2, "#22D3EE")):
                 c.create_rectangle(i * third, 0, (i + 1) * third, 4, fill=charts.mix(col, self.chart_bg, 0.35), width=0)
-        self.after(40 if busy else 1500, self._glow_tick)
+        self.after(200 if busy else 3000, self._glow_tick)
 
     # ------------------------------------------------------------ poll hook
     def _poll15(self):

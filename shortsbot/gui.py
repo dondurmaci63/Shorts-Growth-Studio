@@ -238,6 +238,10 @@ class App(Studio20, ctk.CTk):
 
     @staticmethod
     def _fill(tree, rows):
+        rows = [(iid, tuple(values)) for iid, values in rows]
+        if getattr(tree, "_rows", None) == rows:  # nothing new: keep the table (and the selected row) as it is
+            return
+        tree._rows = rows
         tree.delete(*tree.get_children())
         for iid, values in rows:
             tree.insert("", "end", iid=iid, values=values)
@@ -984,7 +988,7 @@ class App(Studio20, ctk.CTk):
         self.cfg["active_channel"] = ch["id"]
         config.save(self.cfg)
         self._after_channel_change()
-        self._goto("tab_channels")
+        self._goto("set_simple")
 
     def _delete_channel(self):
         if len(self.cfg["channels"]) == 1:
@@ -1685,8 +1689,11 @@ class App(Studio20, ctk.CTk):
         waiting = self.engine.jobs.qsize()
         if waiting:
             text += f"   ({self.tr('in_queue')}: {waiting})"
-        self.status_lbl.configure(text=text)
-        self.progress.set(self.engine.progress / 100 if busy else (1 if self.engine.progress == 100 else 0))
+        shown = (text, self.engine.progress, bool(busy))
+        if shown != getattr(self, "_shown", None):
+            self._shown = shown
+            self.status_lbl.configure(text=text)
+            self.progress.set(self.engine.progress / 100 if busy else (1 if self.engine.progress == 100 else 0))
         self._refresh_mini()
         try:
             self._poll15()

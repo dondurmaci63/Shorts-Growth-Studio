@@ -88,6 +88,7 @@ CHANNEL_DEFAULTS: dict = {
     "profanity_filter": True,    # block swear words in scripts, titles and replies
     "auto_reply": False,         # reply to viewer comments automatically
     "auto_reply_per_day": 10,
+    "auto_settings": True,       # 2.0.1: the app picks the best value of everything the owner does not choose
     "auto_times": False,         # move upload times to the hours that work best
     "schedule_publish": True,    # prepare videos early, YouTube publishes them at the planned time
     "prepare_hours": 10,         # how many hours before a slot the video may be made
@@ -372,6 +373,7 @@ def load() -> dict:
     _migrate_14(cfg)
     _migrate_15(cfg)
     _migrate_20(cfg)
+    _migrate_201(cfg)
     save(cfg)
     return cfg
 
@@ -400,6 +402,19 @@ def _migrate_20(cfg: dict) -> None:
         ch["timezone"] = ""
     cfg.pop("platforms", None)
     cfg["config_version"] = 20
+
+
+def _migrate_201(cfg: dict) -> None:
+    """2.0.1: five Shorts a day at the audience's busy hours, a calmer and faster window."""
+    if int(cfg.get("config_version") or 0) >= 21:
+        return
+    from .languages import upload_times
+    for ch in cfg["channels"]:
+        ch["upload_times"] = upload_times(ch.get("region_code") or "US", 5)
+        ch["auto_times"] = False  # the weekly check moves the times now
+        ch["auto_settings_due"] = True
+    cfg["ui"]["animations"] = False
+    cfg["config_version"] = 21
 
 
 def _migrate_15(cfg: dict) -> None:

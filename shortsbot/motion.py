@@ -1266,7 +1266,7 @@ class Shot:
             if .22 < q < .8:
                 r = (q - .22) * 330
                 d.ellipse(_c(x + 20, y + 30, r), outline=(255, 255, 255, int(230 * (1 - (q - .22) / .58))), width=9)
-            p.item("hand", x + 44, y + size * .5 - press * 42, size * .56, 0, -.12, .15)
+            p.item("hand", x + 44, y + size * .5 - press * 42, size * .56, 0, -.12)
         elif ev == "hack":
             for i in range(5):
                 a, r = i * 1.257 + t * .7, size * (.66 - .1 * math.sin(t * 3 + i))

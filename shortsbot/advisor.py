@@ -18,6 +18,9 @@ log = logging.getLogger("shortsbot")
 
 GROUPS = ["schedule", "content", "voice", "style", "sound", "visuals", "quality", "growth", "account"]
 
+# what the owner decides: the automatic mode never touches these
+OWNER = {"content_language", "voice_gender", "privacy_status", "made_for_kids", "contains_synthetic_media"}
+
 # niche words -> YouTube category (first match wins)
 _CATEGORY = [(r"tech|software|gadget|phone|computer|\bai\b|teknoloji|yazılım|bilim|science|space|uzay", "28"),
              (r"gaming|game|oyun", "20"), (r"music|müzik|song", "10"), (r"sport|spor|football|futbol", "17"),
@@ -67,12 +70,13 @@ def suggest(cfg: dict, ch: dict, d=None, llm=None, ai_reason_lang: str = "Englis
     out: list[dict] = []
 
     # schedule
-    times = list(preset["upload_times"])
+    count = len(ch.get("upload_times") or []) or 5  # how many a day is the owner's choice
+    times = languages.upload_times(region, count)
     reason_times = "r_country"
     if d is not None and perf["videos"] >= 8:
-        hours = brain.best_hours(d)[:3]
-        if len(hours) == 3:
-            times = sorted(f"{h['hour']:02d}:00" for h in hours)
+        hours = [h["hour"] for h in brain.best_hours(d)[:3]]
+        if hours:
+            times = languages.upload_times(region, count, hours)
             reason_times = "r_best_hours"
     out.append(_item("schedule", "upload_times", times, reason_times, region=region))
     out.append(_item("schedule", "schedule_publish", True, "r_publish"))
@@ -258,5 +262,18 @@ def recheck(cfg: dict, ch: dict, d) -> list[dict]:
         return []
     locked = set(ch.get("locked") or [])
     diff = [c for c in changes(ch, with_cached_ai(ch, d, suggest(cfg, ch, d))) if c["group"] not in locked]
+    if ch.get("auto_settings", True):  # 2.0.1: the app keeps the best values by itself
+        apply(ch, [c for c in diff if c["key"] not in OWNER], set(GROUPS))
+        diff = []
     d.kv_set("advice", {"at": time.time(), "changes": diff})
     return diff
+
+
+def auto(cfg: dict, ch: dict, d) -> list[str]:
+    """2.0.1: put every setting the owner does not choose on its best value now. Returns the keys changed."""
+    if not ch.get("auto_settings", True):
+        return []
+    ch["visual_style"] = "auto"
+    done = apply(ch, [c for c in with_cached_ai(ch, d, suggest(cfg, ch, d)) if c["key"] not in OWNER], set(GROUPS))
+    d.kv_set("advice", {"at": time.time(), "changes": []})
+    return done

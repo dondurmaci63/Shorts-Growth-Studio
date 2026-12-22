@@ -108,7 +108,26 @@ SUBSCRIBE = {
 
 # "Best settings" per target country: audience time zone, video language and upload times
 # in the audience's own clock (lunch break, after school/work, evening: the busiest Shorts hours).
-BEST_TIMES = ["12:00", "17:00", "20:00"]
+BEST_TIMES = {1: ["17:00"], 2: ["12:00", "18:00"], 3: ["12:00", "17:00", "20:00"], 4: ["11:00", "14:00", "17:00", "20:00"],
+              5: ["09:00", "12:00", "15:00", "18:00", "21:00"], 6: ["08:00", "11:00", "13:30", "16:00", "18:30", "21:00"]}
+
+
+def upload_times(region: str, count: int, worked: list[int] | None = None) -> list[str]:
+    """`count` upload times on this PC's clock: hours that worked on this channel first, then the busy hours of the
+    audience's country; always at least 2 hours apart, also over midnight."""
+    tz = REGION_PRESETS.get(region, ("", "en"))[0]
+    count = max(1, min(6, count))
+
+    def far(x, others):
+        a = int(x[:2]) * 60 + int(x[3:])
+        gaps = [abs(a - int(o[:2]) * 60 - int(o[3:])) for o in others]
+        return all(min(g, 1440 - g) >= 120 for g in gaps)
+    out: list[str] = []
+    more = [t for n in (count, 6, 5, 4, 3) for t in BEST_TIMES[n]]
+    for t in [f"{h:02d}:00" for h in worked or []] + [config.to_local(x, tz) for x in more]:
+        if len(out) < count and far(t, out):
+            out.append(t)
+    return sorted(out)
 REGION_PRESETS = {
     "US": ("America/New_York", "en"), "GB": ("Europe/London", "en"), "CA": ("America/Toronto", "en"),
     "AU": ("Australia/Sydney", "en"), "IN": ("Asia/Kolkata", "en"), "TR": ("Europe/Istanbul", "tr"),
@@ -125,7 +144,7 @@ def best_settings(region: str, gender: str = "male") -> dict:
     return {
         "region_code": region, "timezone": "", "content_language": code,
         # the audience's busiest hours, shown and used in this PC's own time
-        "upload_times": sorted({config.to_local(x, tz) for x in BEST_TIMES}), "daily_report_time": "23:30",
+        "upload_times": upload_times(region, 5), "daily_report_time": "23:30",
         "voice_name": "", "voice_gender": gender if gender in ("male", "female") else "male",
         "voice_energy": "lively", "video_length": "medium", "captions": "short",
         "subtitle_position": "center", "font_size": 66, "match_visuals": True, "music": "none",

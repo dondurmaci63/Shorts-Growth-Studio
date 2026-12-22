@@ -49,7 +49,7 @@ PLAN_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {"word": {"type": "string"}, "emoji": {"type": "string"},
-                               "sfx": {"type": "string", "enum": ["pop", "ding", "whoosh", "boom", "rise", "click"]}},
+                               "sfx": {"type": "string", "enum": ["none", "pop", "ding", "whoosh", "boom", "rise", "click"]}},
                 "required": ["word", "emoji", "sfx"],
                 "additionalProperties": False,
             },
@@ -297,16 +297,17 @@ def _norm(text: str) -> str:
     return re.sub(r"[^\w ]+", " ", (text or "").lower()).strip()
 
 
-def too_similar(plan: dict, d: DB, threshold: float = 0.78) -> str | None:
+def too_similar(plan: dict, d: DB, threshold: float = 0.78, skip: int = 0, made_only: bool = False) -> str | None:
     """Return the earlier topic/title this plan repeats, if any."""
     import difflib
+    only = "status IN ('uploaded','ready','review')" if made_only else "status NOT IN ('failed','cancelled')"
     if not plan.get("series"):  # a planned follow-up is about the same subject on purpose
-        same = trends.repeats(plan, d.query("SELECT topic, title FROM videos WHERE status NOT IN ('failed','cancelled') "
-                                            "ORDER BY id DESC LIMIT 40"))
+        same = trends.repeats(plan, d.query(f"SELECT topic, title FROM videos WHERE {only} AND id != ? "
+                                            "ORDER BY id DESC LIMIT 60", (skip,)))
         if same:
             return same
     new = [_norm(plan.get("topic")), _norm(plan.get("title"))]
-    for r in d.query("SELECT topic, title FROM videos WHERE status != 'failed' ORDER BY id DESC LIMIT 60"):
+    for r in d.query(f"SELECT topic, title FROM videos WHERE {only} AND id != ? ORDER BY id DESC LIMIT 60", (skip,)):
         for old in (_norm(r["topic"]), _norm(r["title"])):
             if not old:
                 continue
@@ -511,7 +512,7 @@ def review_plan(llm: LLM, ch: dict, plan: dict, similar: list[dict] | None = Non
         " 'medical', 'misleading', 'copyright', 'profanity', 'not_advertiser_friendly' (empty if none)."
     )
     try:
-        res = llm.json(system, prompt, REVIEW_SCHEMA, max_tokens=8000)
+        res = llm.json(system, prompt, REVIEW_SCHEMA, max_tokens=8000, heavy=True)
     except Exception as e:  # never block publishing just because the checker failed
         return {"verdict": "unchecked", "issues": [str(e)[:200]], "script": plan["script"],
                 "title": plan["title"], "hook": plan.get("hook", ""), "score": None, "policy_flags": []}
@@ -651,8 +652,9 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         "- hook_text: the big on-screen text for the first 2 seconds, 2-5 words in the script"
         " language, bold and curiosity-driven (not the same as the title or the first sentence).\n"
         f"- emphasis: {_emphasis_count(ch)} key words that appear EXACTLY in the script (one word each),"
-        " in script order, each with one fitting emoji and a sound effect: pop (fun fact), ding"
-        " (answer/number), whoosh (change/fast), boom (shocking), rise (build-up), click (tech/UI).\n"
+        " in script order, each with one fitting emoji and sfx: \"none\" for most of them. Name a sound only where"
+        " the viewer sees or hears that very thing happen (click = something is tapped, whoosh = something flies past,"
+        " boom = an impact, ding = the answer appears, rise = tension before the reveal), at most 3 in a video.\n"
         "- search_terms: one per sentence, in the same order as the script (6-10 terms), in ENGLISH,"
         " 2-4 words each. Each must be something a camera can film that literally shows that"
         " sentence AND fits the niche (e.g. 'phone tapping card reader', not 'invisible"
@@ -686,7 +688,7 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
            " confirmed. Put no links in the script.\n" if news else "")
         + (f"- OWNER'S RULES (follow them):\n{owner_rules}\n" if owner_rules else "")
     )
-    plan = llm.json(system, prompt, PLAN_SCHEMA)
+    plan = llm.json(system, prompt, PLAN_SCHEMA, heavy=True)
     hook, points = hooks.best((plan.get("hooks") or []) + [plan.get("hook") or ""], _recent_hooks(d))
     if hook and hook != plan.get("hook"):
         plan["script"], plan["hook"] = hooks.swap(plan["script"], hook), hook

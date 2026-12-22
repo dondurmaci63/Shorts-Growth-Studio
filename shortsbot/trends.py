@@ -40,7 +40,8 @@ bir bu da de için ile mi ne nasıl neden ve ya çok daha en gibi her var yok ş
 # too common in one niche to say what a video is about
 GENERIC = set("""tech technology phone phones smartphone smartphones device devices app apps thing things people
 year years day days time world secret secrets trick tricks tip tips fact facts know hidden actually never always
-real truth teknoloji telefon telefonun cihaz uygulama gizli gerçek""".split())
+real truth slow slower slowing down stop stopped turn turning off setting settings fast faster save saving free unlock
+teknoloji telefon telefonun cihaz uygulama gizli gerçek""".split())
 
 
 def words(text: str) -> list[str]:
@@ -139,7 +140,7 @@ def themes(rows: list[dict], limit: int = 6) -> list[dict]:
     good = sorted((x for x in per.values() if len(x["channels"]) >= 2), key=lambda x: -x["score"])
     out: list[dict] = []
     for x in good:
-        if not any(set(x["name"].split()) & set(y["name"].split()) for y in out):
+        if not any(set(x["name"].split()) & set(y["theme"].split()) for y in out):
             out.append({"theme": x["name"], "channels": len(x["channels"]), "titles": x["titles"][:3]})
     return out[:limit]
 

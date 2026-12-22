@@ -22,7 +22,7 @@ from pathlib import Path
 from . import brand, languages, media, style
 
 log = logging.getLogger("shortsbot")
-_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
+_NO_WINDOW = (0x08000000 | 0x00004000) if sys.platform == "win32" else 0  # no console, below normal priority
 W, H, FPS = 1080, 1920, 30
 STICKER_SECONDS = 1.3
 
@@ -180,7 +180,7 @@ def plan_events(cues: list[dict], duration: float, emphasis: list[dict], fx: dic
     want_stickers = int(round(fx["stickers"] * per10)) if stickers_on else 0
     want_punch = int(round(fx["punch"] * per10))
     want_shake = int(round(fx["shake"] * per10))
-    want_sfx = int(round(fx["sfx"] * per10)) if sfx_on else 0
+    want_sfx = max(1, int(round(fx["sfx"] * per10 / 3))) if sfx_on else 0
 
     starts = [c["start"] for i, c in enumerate(cues)
               if i == 0 or budget_seconds or re.search(r"[.!?…]\s*$", cues[i - 1]["text"])]
@@ -220,19 +220,11 @@ def plan_events(cues: list[dict], duration: float, emphasis: list[dict], fx: dic
     punches = spaced(starts, 2.5, want_punch)
     shakes = spaced([m["t"] for m in moments if m["sfx"] in ("boom", "rise")] + starts, 4.0, want_shake, punches)
 
-    sounds = [{"t": 0.0, "kind": "whoosh"}]  # the hook always gets one
+    sounds: list[dict] = []  # 2.0.1: only where the plan says a sound belongs to what is told; "pop" is decoration
     for m in moments:
-        if len(sounds) >= want_sfx + 1:
-            break
-        if all(abs(m["t"] - s["t"]) >= 1.2 for s in sounds):
-            sounds.append({"t": m["t"], "kind": m["sfx"] if m["sfx"] in media.SFX_KINDS else "pop"})
-    for i, t in enumerate(starts):
-        if len(sounds) >= want_sfx + 1:
-            break
-        if all(abs(t - s["t"]) >= 1.2 for s in sounds):
-            sounds.append({"t": t, "kind": "whoosh" if i % 2 == 0 else "click"})
-    if not sfx_on:
-        sounds = []
+        if len(sounds) < want_sfx and m["sfx"] in media.SFX_KINDS and m["sfx"] != "pop" \
+                and all(abs(m["t"] - s["t"]) >= 5 for s in sounds):
+            sounds.append({"t": m["t"], "kind": m["sfx"]})
     return {"stickers": stickers, "punches": punches, "shakes": shakes,
             "sounds": sorted(sounds, key=lambda s: s["t"]), "keywords": {_stem(m["word"]) for m in moments}}
 
@@ -360,28 +352,42 @@ def build_graph(n_inputs: dict, events: dict, dur: float, base_dur: float, music
     a = f"[{n_inputs['narration']}:a]aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur={dur:.2f}[nar]"
     chains.append(a)
     mix = ["[n1]"]
+    keys = ["[n1]"] + ["[n2]"] * (n_inputs.get("music") is not None) + ["[n3]"] * bool(events["sounds"])
+    chains.append(f"[nar]asplit={len(keys)}{''.join(keys)}" if len(keys) > 1 else "[nar]anull[n1]")
     if n_inputs.get("music") is not None:
-        chains.append("[nar]asplit=2[n1][n2]")
         mi = n_inputs["music"]
         fade_in, fade_out = (0.15, 0.15) if loop else (0.6, 1.2)  # a long fade would make the restart audible
         chains.append(f"[{mi}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={dur:.2f},"
                       f"volume={music_vol:.3f},afade=t=in:d={fade_in},afade=t=out:st={max(0.0, dur - fade_out):.2f}:d={fade_out}[mus]")
         chains.append("[mus][n2]sidechaincompress=threshold=0.04:ratio=6:attack=15:release=350[duck]")
         mix.append("[duck]")
-    else:
-        chains.append("[nar]anull[n1]")
+    fx = []
     for i, (idx, s) in enumerate(zip(n_inputs["sounds"], events["sounds"])):
         ms = int(s["t"] * 1000)
-        vol = s.get("vol") or (0.45 if s["kind"] in ("boom", "rise") else 0.55)
+        vol = f"{s.get('gain', -20):.1f}dB"
         chains.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,volume={vol},"
                       f"adelay={ms}|{ms}[x{i}]")
-        mix.append(f"[x{i}]")
+        fx.append(f"[x{i}]")
+    if fx:  # the effects also step back while somebody speaks
+        chains.append(f"{''.join(fx)}amix=inputs={len(fx)}:normalize=0:duration=longest,apad=whole_dur={dur:.2f}[fxs]")
+        chains.append("[fxs][n3]sidechaincompress=threshold=0.05:ratio=2:attack=5:release=250[fxd]")
+        mix.append("[fxd]")
     if len(mix) > 1:
         chains.append(f"{''.join(mix)}amix=inputs={len(mix)}:normalize=0:duration=first,"
                       f"{LOUDNESS}[aout]")
     else:
         chains.append(f"[n1]{LOUDNESS}[aout]")
     return ";".join(chains)
+
+
+SFX_BELOW = 12.0  # dB: the peak of an effect stays this far under the peak of the voice
+
+
+def _peak(ffmpeg: str, path: Path) -> float:
+    """The loudest moment of a sound file in dB."""
+    text = run([ffmpeg, "-hide_banner", "-i", str(path), "-vn", "-af", "volumedetect", "-f", "null", "-"], timeout=60).stderr or ""
+    m = re.search(r"max_volume: (-?[\d.]+) dB", text)
+    return float(m[1]) if m else 0.0
 
 
 def length(voice: float, cues: list[dict], loop: bool) -> float:
@@ -432,7 +438,7 @@ def render(cfg: dict, ch: dict, base: Path, narration: Path, srt_text: str, plan
         if drawn:  # drawn scenes move by themselves and bring their own sounds
             events.update(punches=[], shakes=[], stickers=[])
             if ch.get("sfx", True):
-                events["sounds"] = plan.get("_sounds") or events["sounds"]
+                events["sounds"] = plan.get("_sounds") or []
 
         font, family, bold = font_choice(cfg, ch, st)
         fonts_dir = work / "sgs_fonts"
@@ -466,13 +472,13 @@ def render(cfg: dict, ch: dict, base: Path, narration: Path, srt_text: str, plan
             n["stickers"].append(len(inputs) - 1)
             kept_stickers.append(s)
         events["stickers"] = kept_stickers
-        kept_sounds = []
+        kept_sounds, voice = [], _peak(ffmpeg, narration) if events["sounds"] else 0.0
         for s in events["sounds"]:
             p = Path(s["file"]) if s.get("file") else media.sfx(cfg, ch, ffmpeg, s["kind"])
             if p:
                 inputs.append(["-i", str(p)])
                 n["sounds"].append(len(inputs) - 1)
-                kept_sounds.append(s)
+                kept_sounds.append(dict(s, gain=max(-40.0, min(0.0, voice - SFX_BELOW - _peak(ffmpeg, p)))))
         events["sounds"] = kept_sounds
 
         brand_graph, brand_tmp = "", []

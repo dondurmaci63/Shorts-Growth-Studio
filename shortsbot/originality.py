@@ -87,7 +87,7 @@ def variation_hint(result: dict, title: str = "") -> str:
 
 # ------------------------------------------------------------------ picture and sound
 def _flags() -> int:
-    return 0x08000000 if sys.platform == "win32" else 0
+    return (0x08000000 | 0x00004000) if sys.platform == "win32" else 0
 
 
 def dhash(ffmpeg: str, video: Path, at: float) -> str:

@@ -7,6 +7,7 @@ always gets structured data back.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import logging
 import re
@@ -40,7 +41,28 @@ class LLMError(RuntimeError):
 
 
 class LLMBusy(LLMError):
-    """Temporary: the AI service is overloaded, rate limited or unreachable. Try again later."""
+    """Temporary: the AI service is overloaded, rate limited or unreachable. Try again later (not before `until`)."""
+
+    def __init__(self, text: str, until: float = 0):
+        super().__init__(text)
+        self.until = until
+
+
+_resting: dict[str, float] = {}  # Gemini model -> not before this time (its free limit is used up)
+
+
+def _rest_until(answer: str) -> float:
+    """When a model may be asked again after "429": the daily share comes back at midnight in California."""
+    now = time.time()
+    if re.search(r"per_?day", answer, re.I):
+        try:
+            from zoneinfo import ZoneInfo
+            here = dt.datetime.now(ZoneInfo("America/Los_Angeles"))
+            return (here.replace(hour=0, minute=2, second=0) + dt.timedelta(days=1)).timestamp()
+        except Exception:  # noqa: BLE001 - no time zone data on this PC
+            return now + 3 * 3600
+    m = re.search(r'"retryDelay":\s*"(\d+)', answer)
+    return now + min(3600, int(m[1]) + 1 if m else 60)
 
 
 # Every provider the app can use. "openai"-kind providers speak the OpenAI
@@ -92,12 +114,13 @@ class LLM:
                                                           or self.provider == "custom"))
         return bool(self.key)
 
-    def json(self, system: str, prompt: str, schema: dict, max_tokens: int = 16000) -> dict:
+    def json(self, system: str, prompt: str, schema: dict, max_tokens: int = 16000, heavy: bool = False) -> dict:
+        """heavy: the video plan and its check use the strong model; small jobs use the light one (bigger free share)."""
         if not self.ready():
             raise LLMError(f"AI ({self.spec['name']}) is not set up. Add the API key in Settings.")
         kind = self.spec["kind"]
         if kind == "gemini":
-            return self._gemini(system, prompt, schema, max_tokens)
+            return self._gemini(system, prompt, schema, max_tokens, heavy)
         if kind == "claude":
             return self._claude(system, prompt, schema, max_tokens)
         return self._openai_compatible(system, prompt, schema, max_tokens)
@@ -122,8 +145,15 @@ class LLM:
             raise LLMError(f"Could not list models: {e}") from e
 
     # ------------------------------------------------------------------
-    def _gemini(self, system: str, prompt: str, schema: dict, max_tokens: int) -> dict:
-        key, model = self.key, self.model
+    def _gemini_chain(self, heavy: bool) -> list[str]:
+        """Models in the order to try. Google counts the free requests of every model separately."""
+        flash = [m for m in gemini_models(self.key) if m != self.model]
+        lite = [m for m in flash if "lite" in m][:2]
+        full = [m for m in flash if "lite" not in m][:3]
+        return [self.model, *full, *lite] if heavy else [*lite, self.model, *full]
+
+    def _gemini(self, system: str, prompt: str, schema: dict, max_tokens: int, heavy: bool = False) -> dict:
+        key = self.key
         body = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -133,32 +163,42 @@ class LLM:
                 "responseJsonSchema": schema,
             },
         }
-        r = self._gemini_post(model, key, body)
-        if r.status_code == 400 and re.search(r"schema|too many states|constraint", r.text, re.I):
-            # Older API versions, or a schema Gemini finds too big: describe it in the prompt instead.
-            body["generationConfig"].pop("responseJsonSchema")
-            body["contents"][0]["parts"][0]["text"] += (
-                "\n\nReply with ONLY a JSON object matching this JSON schema:\n" + json.dumps(schema))
-            r = self._gemini_post(model, key, body)
-        if r.status_code == 404:
-            # The model name was retired: switch to the best available Flash model.
-            new_model = best_gemini_model(key)
-            if new_model and new_model != model:
-                log.warning("Gemini model %s not found, using %s", model, new_model)
-                self.model = new_model
-                self.settings["model"] = new_model
-                r = self._gemini_post(new_model, key, body)
-        if r.status_code in BUSY:
-            # Still overloaded: try another free Flash model just for this request.
-            for alt in gemini_fallback_models(key, exclude=self.model):
-                log.warning("Gemini %s is busy (%s), trying %s", self.model, r.status_code, alt)
-                r = self._gemini_post(alt, key, body)
-                if r.status_code not in BUSY:
+        r = None
+        for round_ in range(2):
+            for name in self._gemini_chain(heavy):
+                if _resting.get(name, 0) > time.time():
+                    continue
+                r = self._gemini_post(name, key, body)
+                if r.status_code == 400 and "responseJsonSchema" in body["generationConfig"] and re.search(
+                        r"schema|too many states|constraint", r.text, re.I):
+                    # Older API versions, or a schema Gemini finds too big: describe it in the prompt instead.
+                    body["generationConfig"].pop("responseJsonSchema")
+                    body["contents"][0]["parts"][0]["text"] += (
+                        "\n\nReply with ONLY a JSON object matching this JSON schema:\n" + json.dumps(schema))
+                    r = self._gemini_post(name, key, body)
+                if r.status_code == 404:  # the model was retired
+                    _resting[name] = time.time() + 86400
+                    if name == self.model:
+                        self.model = self.settings["model"] = best_gemini_model(key) or self.model
+                elif r.status_code == 429:  # this model's free share is used up; every model has its own
+                    _resting[name] = _rest_until(r.text)
+                    log.info("Gemini %s: free limit reached until %s", name, time.strftime("%H:%M", time.localtime(_resting[name])))
+                elif r.status_code in BUSY:
+                    log.info("Gemini %s is busy (%s), trying the next model", name, r.status_code)
+                else:
                     break
+            if r is not None and r.status_code not in BUSY + (404,):
+                break
+            if round_ == 0:  # everything is busy: one more try after a pause
+                wait = min((_resting.get(m, 0) for m in self._gemini_chain(heavy)), default=0) - time.time()
+                if wait > 65:  # today's free share is used up: waiting here would only block the other jobs
+                    break
+                time.sleep(max(15, wait + 1))
+        if r is None or r.status_code == 429:
+            raise LLMBusy("Gemini free limit reached for now, will try again later.",
+                          min((_resting.get(m, 0) for m in self._gemini_chain(heavy)), default=0))
         if r.status_code in (401, 403) or (r.status_code == 400 and "API key" in r.text):
             raise LLMError("Gemini API key is invalid. Check it in Settings.")
-        if r.status_code == 429:
-            raise LLMBusy("Gemini free limit reached for now, will try again later.")
         if r.status_code in BUSY:
             raise LLMBusy(f"Gemini is overloaded right now ({r.status_code}); the job will run again later.")
         if r.status_code >= 400:
@@ -176,9 +216,8 @@ class LLM:
     @staticmethod
     def _gemini_post(model: str, key: str, body: dict) -> requests.Response:
         try:
-            return post_with_retry(lambda: requests.post(f"{GEMINI_BASE}/models/{model}:generateContent",
-                                                         headers={"x-goog-api-key": key}, json=body,
-                                                         timeout=300))
+            return requests.post(f"{GEMINI_BASE}/models/{model}:generateContent", headers={"x-goog-api-key": key},
+                                 json=body, timeout=300)
         except requests.RequestException as e:
             raise LLMBusy(f"Cannot reach the Gemini API: {e}") from e
 
@@ -264,47 +303,32 @@ def parse_json_loose(text: str) -> dict:
         return json.loads(m.group(0))
 
 
-def gemini_fallback_models(key: str, exclude: str = "", limit: int = 2) -> list[str]:
-    """Other usable Flash models (lite ones included), newest first."""
+_models: dict[str, tuple[float, list[str]]] = {}
+
+
+def gemini_models(key: str) -> list[str]:
+    """Usable stable Flash models (lite ones included), newest first; asked once in 12 hours."""
+    at, names = _models.get(key, (0, []))
+    if names and time.time() - at < 12 * 3600:
+        return names
     try:
         r = requests.get(f"{GEMINI_BASE}/models", headers={"x-goog-api-key": key},
                          params={"pageSize": 200}, timeout=30)
         r.raise_for_status()
     except requests.RequestException:
-        return []
-    names = []
-    for m in r.json().get("models", []):
-        name = m.get("name", "").removeprefix("models/")
-        if (name != exclude and "generateContent" in m.get("supportedGenerationMethods", [])
-                and "flash" in name and not any(x in name for x in ("image", "tts", "live", "audio", "exp",
-                                                                    "preview", "thinking"))):
-            names.append(name)
+        return names
+    names = [n for n in (m.get("name", "").removeprefix("models/") for m in r.json().get("models", [])
+                         if "generateContent" in m.get("supportedGenerationMethods", []))
+             if "flash" in n and not re.search(r"image|tts|live|audio|exp|preview|thinking|latest|-\d{3}$", n)]
 
     def version(n: str):
         m = re.search(r"gemini-(\d+(?:\.\d+)?)", n)
         return (float(m.group(1)) if m else 0.0, "lite" not in n)
-    return sorted(names, key=version, reverse=True)[:limit]
+    names = sorted(names, key=version, reverse=True)
+    _models[key] = (time.time(), names)
+    return names
 
 
 def best_gemini_model(key: str) -> str | None:
-    """Pick the newest stable 'flash' model this key can use."""
-    try:
-        r = requests.get(f"{GEMINI_BASE}/models", headers={"x-goog-api-key": key},
-                         params={"pageSize": 200}, timeout=30)
-        r.raise_for_status()
-    except requests.RequestException:
-        return None
-    names = []
-    for m in r.json().get("models", []):
-        name = m.get("name", "").removeprefix("models/")
-        if ("generateContent" in m.get("supportedGenerationMethods", [])
-                and "flash" in name and not any(x in name for x in ("lite", "image", "tts", "live",
-                                                                    "audio", "exp", "preview", "thinking"))):
-            names.append(name)
-    if not names:
-        return None
-
-    def version(n: str):
-        m = re.search(r"gemini-(\d+(?:\.\d+)?)", n)
-        return (float(m.group(1)) if m else 0.0, -len(n))
-    return max(names, key=version)
+    """The newest stable full 'flash' model this key can use."""
+    return next((n for n in gemini_models(key) if "lite" not in n), None)
