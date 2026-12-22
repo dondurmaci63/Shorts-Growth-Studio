@@ -18,7 +18,7 @@ LANGUAGE_NAMES_EN = {
 }
 
 _TABLE = r"""
-tab_dashboard|Dashboard|Panel|Übersicht|Panel|Tableau de bord|Painel|Pannello|Панель|ダッシュボード|仪表盘
+tab_dashboard|Home|Ana sayfa|Start|Inicio|Accueil|Início|Home|Главная|ホーム|主页
 tab_videos|Videos|Videolar|Videos|Vídeos|Vidéos|Vídeos|Video|Видео|動画|视频
 tab_trends|Trends|Trendler|Trends|Tendencias|Tendances|Tendências|Tendenze|Тренды|トレンド|趋势
 tab_reports|Reports|Raporlar|Berichte|Informes|Rapports|Relatórios|Report|Отчёты|レポート|报告
@@ -32,40 +32,27 @@ update_available|Update available|Güncelleme var|Update verfügbar|Actualizaci�
 autopilot|Autopilot|Otomatik pilot|Autopilot|Piloto automático|Pilote auto|Piloto automático|Pilota automatico|Автопилот|自動運転|自动驾驶
 report_bug|Report a bug|Hata bildir|Fehler melden|Informar de un error|Signaler un bug|Relatar erro|Segnala un bug|Сообщить об ошибке|不具合を報告|报告问题
 kpi_subs|Subscribers|Abone|Abonnenten|Suscriptores|Abonnés|Inscritos|Iscritti|Подписчики|登録者|订阅者
-kpi_views7|Views (7 days)|İzlenme (7 gün)|Aufrufe (7 Tage)|Vistas (7 días)|Vues (7 jours)|Visualizações (7 dias)|Visualizzazioni (7 giorni)|Просмотры (7 дн.)|視聴回数 (7日)|观看 (7天)
 kpi_total|Total views|Toplam izlenme|Aufrufe gesamt|Vistas totales|Vues totales|Total de visualizações|Visualizzazioni totali|Всего просмотров|総視聴回数|总观看
 kpi_retention|Avg. watched|Ort. izlenme oranı|Ø angesehen|Media vista|Taux de visionnage|Média assistida|Media vista|Досмотр (ср.)|平均視聴率|平均观看比例
-kpi_today|Uploaded today|Bugün yüklenen|Heute hochgeladen|Subidos hoy|Publiés aujourd'hui|Enviados hoje|Caricati oggi|Загружено сегодня|今日のアップロード|今日上传
 kpi_next|Next upload|Sonraki yükleme|Nächster Upload|Próxima subida|Prochaine publication|Próximo envio|Prossimo caricamento|Следующая загрузка|次のアップロード|下次上传
 btn_produce|🎬 Make a video now|🎬 Şimdi video üret|🎬 Jetzt Video erstellen|🎬 Crear vídeo ahora|🎬 Créer une vidéo|🎬 Criar vídeo agora|🎬 Crea video ora|🎬 Создать видео|🎬 今すぐ動画を作成|🎬 立即制作视频
-btn_trends|🔥 Scan trends|🔥 Trendleri tara|🔥 Trends scannen|🔥 Buscar tendencias|🔥 Analyser les tendances|🔥 Buscar tendências|🔥 Analizza tendenze|🔥 Сканировать тренды|🔥 トレンドを調べる|🔥 扫描趋势
-btn_stats|📊 Refresh stats|📊 İstatistikleri yenile|📊 Statistiken aktualisieren|📊 Actualizar estadísticas|📊 Actualiser les stats|📊 Atualizar estatísticas|📊 Aggiorna statistiche|📊 Обновить статистику|📊 統計を更新|📊 刷新统计
-btn_report|🧠 Write report|🧠 Rapor yaz|🧠 Bericht erstellen|🧠 Crear informe|🧠 Rédiger le rapport|🧠 Gerar relatório|🧠 Scrivi report|🧠 Написать отчёт|🧠 レポート作成|🧠 生成报告
 chart_title|Daily views (last 14 days)|Günlük izlenme (son 14 gün)|Tägliche Aufrufe (14 Tage)|Vistas diarias (14 días)|Vues par jour (14 jours)|Visualizações diárias (14 dias)|Visualizzazioni giornaliere (14 giorni)|Просмотры по дням (14 дн.)|日別視聴回数 (14日)|每日观看 (近14天)
-latest_analysis|Latest analysis|Son analiz|Neueste Analyse|Último análisis|Dernière analyse|Última análise|Ultima analisi|Последний анализ|最新の分析|最新分析
 recent_videos|Recent videos|Son videolar|Neueste Videos|Vídeos recientes|Vidéos récentes|Vídeos recentes|Video recenti|Последние видео|最近の動画|最近的视频
-growing_now|Growing fast right now|Şu an hızla büyüyenler|Wächst gerade schnell|Crecen rápido ahora|En forte croissance|Crescendo rápido agora|In rapida crescita|Быстро растут сейчас|今伸びている動画|正在快速增长
 col_date|Date|Tarih|Datum|Fecha|Date|Data|Data|Дата|日付|日期
 col_title|Title|Başlık|Titel|Título|Titre|Título|Titolo|Название|タイトル|标题
 col_status|Status|Durum|Status|Estado|Statut|Status|Stato|Статус|状態|状态
 col_views|Views|İzlenme|Aufrufe|Vistas|Vues|Visualiz.|Visualizz.|Просмотры|視聴|观看
 col_likes|Likes|Beğeni|Likes|Me gusta|J'aime|Curtidas|Mi piace|Лайки|高評価|点赞
 col_ret|Watched %|İzlenme %|Gesehen %|Visto %|Vu %|Assistido %|Visto %|Досмотр %|視聴率|观看率
-col_vph|Views/h|İzl./saat|Aufr./Std.|Vistas/h|Vues/h|Visualiz./h|Visualizz./h|Просм./ч|視聴/時|观看/时
-videos_hint|Double-click a video for its details.|Ayrıntılar için videoya çift tıkla.|Doppelklick auf ein Video zeigt Details.|Doble clic en un vídeo para ver detalles.|Double-cliquez sur une vidéo pour les détails.|Clique duas vezes em um vídeo para ver detalhes.|Doppio clic su un video per i dettagli.|Дважды щёлкните видео, чтобы открыть детали.|動画をダブルクリックで詳細を表示|双击视频查看详情
 open_videos_folder|📁 Open videos folder|📁 Video klasörünü aç|📁 Videoordner öffnen|📁 Abrir carpeta de vídeos|📁 Ouvrir le dossier vidéos|📁 Abrir pasta de vídeos|📁 Apri cartella video|📁 Открыть папку видео|📁 動画フォルダを開く|📁 打开视频文件夹
 col_topic|Topic|Konu|Thema|Tema|Sujet|Tema|Argomento|Тема|トピック|话题
 col_comments|Comments|Yorum|Kommentare|Comentarios|Commentaires|Comentários|Commenti|Комментарии|コメント|评论
-col_subs|Subs+|Abone+|Abos+|Subs+|Abonnés+|Inscritos+|Iscritti+|Подп.+|登録+|订阅+
 hook|Hook|Kanca|Hook|Gancho|Accroche|Gancho|Gancio|Хук|フック|开场钩子
 script|Script|Metin|Skript|Guion|Script|Roteiro|Copione|Сценарий|台本|脚本
 description|Description|Açıklama|Beschreibung|Descripción|Description|Descrição|Descrizione|Описание|説明|描述
 tags|Tags|Etiketler|Tags|Etiquetas|Tags|Tags|Tag|Теги|タグ|标签
 error|Error|Hata|Fehler|Error|Erreur|Erro|Errore|Ошибка|エラー|错误
-trends_title|Trending Shorts in your niche|Konundaki trend Shorts'lar|Trend-Shorts in deiner Nische|Shorts en tendencia en tu nicho|Shorts tendance dans votre niche|Shorts em alta no seu nicho|Shorts di tendenza nella tua nicchia|Трендовые Shorts в вашей нише|あなたのジャンルの人気Shorts|你所在领域的热门 Shorts
 col_channel|Channel|Kanal|Kanal|Canal|Chaîne|Canal|Canale|Канал|チャンネル|频道
-col_age|Age (h)|Yaş (saat)|Alter (Std.)|Edad (h)|Âge (h)|Idade (h)|Età (h)|Возраст (ч)|経過 (時間)|发布 (小时)
-trend_comment|AI trend analysis|Yapay zekâ trend yorumu|KI-Trendanalyse|Análisis de tendencias con IA|Analyse IA des tendances|Análise de tendências por IA|Analisi IA delle tendenze|ИИ-анализ трендов|AIのトレンド分析|AI 趋势分析
 col_kind|Type|Tür|Art|Tipo|Type|Tipo|Tipo|Тип|種類|类型
 topics_hint|Add topic ideas here. The bot uses them first, one by one. Viewer requests from comments also land here automatically.|Buraya konu fikirleri ekle. Bot önce bunları sırayla kullanır. Yorumlardaki izleyici istekleri de buraya otomatik düşer.|Füge hier Themenideen hinzu. Der Bot nutzt sie zuerst, eine nach der anderen. Zuschauerwünsche aus Kommentaren landen automatisch hier.|Añade ideas de temas aquí. El bot las usa primero, una a una. Las peticiones de los comentarios también llegan aquí solas.|Ajoutez des idées de sujets ici. Le bot les utilise en premier, une par une. Les demandes des spectateurs dans les commentaires arrivent aussi ici.|Adicione ideias de temas aqui. O bot as usa primeiro, uma por uma. Pedidos dos comentários também chegam aqui automaticamente.|Aggiungi qui idee per gli argomenti. Il bot le usa per prime, una alla volta. Le richieste dai commenti arrivano qui in automatico.|Добавьте сюда идеи тем. Бот использует их первыми, по очереди. Запросы зрителей из комментариев тоже попадают сюда.|ここにトピック案を追加すると、ボットが順番に優先して使います。コメントの視聴者リクエストも自動で追加されます。|在这里添加话题想法，机器人会优先依次使用。评论里的观众请求也会自动加入。
 topic_placeholder|e.g. 5 phone settings you should turn off|ör. Kapatman gereken 5 telefon ayarı|z. B. 5 Handy-Einstellungen, die du ausschalten solltest|p. ej. 5 ajustes del móvil que deberías desactivar|ex. 5 réglages du téléphone à désactiver|ex.: 5 configurações do celular para desligar|es. 5 impostazioni del telefono da disattivare|напр. 5 настроек телефона, которые стоит отключить|例: オフにすべきスマホ設定5つ|例如：你应该关闭的5个手机设置
@@ -209,10 +196,10 @@ new_version|New version|Yeni sürüm|Neue Version|Nueva versión|Nouvelle versio
 update_confirm|Update now? Your data, keys and channels are kept. The app restarts by itself.|Şimdi güncellensin mi? Verilerin, anahtarların ve kanalların korunur. Uygulama kendini yeniden başlatır.|Jetzt aktualisieren? Daten, Schlüssel und Kanäle bleiben erhalten. Die App startet neu.|¿Actualizar ahora? Se conservan tus datos, claves y canales. La app se reinicia sola.|Mettre à jour maintenant ? Vos données, clés et chaînes sont conservées. L'app redémarre seule.|Atualizar agora? Seus dados, chaves e canais são mantidos. O app reinicia sozinho.|Aggiornare ora? Dati, chiavi e canali restano. L'app si riavvia da sola.|Обновить сейчас? Данные, ключи и каналы сохранятся. Приложение перезапустится само.|今すぐ更新しますか？データ・キー・チャンネルはそのまま残り、アプリは自動で再起動します。|立即更新？你的数据、密钥和频道都会保留，应用会自动重启。
 downloading_update|Downloading the update…|Güncelleme indiriliyor…|Update wird heruntergeladen…|Descargando la actualización…|Téléchargement de la mise à jour…|Baixando a atualização…|Download dell'aggiornamento…|Загрузка обновления…|アップデートをダウンロード中…|正在下载更新…
 updated_to|Updated to|Güncellendi:|Aktualisiert auf|Actualizado a|Mis à jour vers|Atualizado para|Aggiornato a|Обновлено до|更新しました:|已更新至
-hint_ai|Settings → AI: paste a free Gemini key (aistudio.google.com/apikey).|Ayarlar → Yapay zekâ: ücretsiz Gemini anahtarını yapıştır (aistudio.google.com/apikey).|Einstellungen → KI: kostenlosen Gemini-Schlüssel einfügen (aistudio.google.com/apikey).|Ajustes → IA: pega una clave gratis de Gemini (aistudio.google.com/apikey).|Paramètres → IA : collez une clé Gemini gratuite (aistudio.google.com/apikey).|Configurações → IA: cole uma chave grátis do Gemini (aistudio.google.com/apikey).|Impostazioni → IA: incolla una chiave Gemini gratuita (aistudio.google.com/apikey).|Настройки → ИИ: вставьте бесплатный ключ Gemini (aistudio.google.com/apikey).|設定 → AI: 無料のGeminiキーを貼り付け (aistudio.google.com/apikey)|设置 → AI：粘贴免费的 Gemini 密钥 (aistudio.google.com/apikey)
-hint_stock|Settings → Stock video: paste a free Pixabay key.|Ayarlar → Stok video: ücretsiz Pixabay anahtarını yapıştır.|Einstellungen → Stockvideos: kostenlosen Pixabay-Schlüssel einfügen.|Ajustes → Vídeo de archivo: pega una clave gratis de Pixabay.|Paramètres → Vidéos libres : collez une clé Pixabay gratuite.|Configurações → Vídeos de banco: cole uma chave grátis do Pixabay.|Impostazioni → Video stock: incolla una chiave Pixabay gratuita.|Настройки → Стоковое видео: вставьте бесплатный ключ Pixabay.|設定 → ストック動画: 無料のPixabayキーを貼り付け|设置 → 素材视频：粘贴免费的 Pixabay 密钥
-hint_client_secret|Settings → Google: pick your client_secret.json.|Ayarlar → Google: client_secret.json dosyanı seç.|Einstellungen → Google: client_secret.json wählen.|Ajustes → Google: elige tu client_secret.json.|Paramètres → Google : choisissez votre client_secret.json.|Configurações → Google: escolha seu client_secret.json.|Impostazioni → Google: scegli il tuo client_secret.json.|Настройки → Google: выберите client_secret.json.|設定 → Google: client_secret.json を選択|设置 → Google：选择你的 client_secret.json
-hint_connect|Channels → press "Connect YouTube".|Kanallar → "YouTube'a bağlan"a bas.|Kanäle → "YouTube verbinden" klicken.|Canales → pulsa "Conectar YouTube".|Chaînes → cliquez sur « Connecter YouTube ».|Canais → clique em "Conectar YouTube".|Canali → premi "Collega YouTube".|Каналы → нажмите «Подключить YouTube».|チャンネル → 「YouTubeに接続」を押す|频道 → 点击“连接 YouTube”
+hint_ai|Settings → Free or best: paste a free Gemini key (button "Get a key").|Ayarlar → Ücretsiz mi, en iyisi mi: ücretsiz Gemini anahtarını yapıştır ("Anahtar al" düğmesi).
+hint_stock|Settings → Advanced → App settings → Media: paste a free Pixabay key (for real footage).|Ayarlar → Gelişmiş → Uygulama ayarları → Medya: ücretsiz Pixabay anahtarını yapıştır (gerçek görüntüler için).
+hint_client_secret|Settings → Channel: pick your client_secret.json.|Ayarlar → Kanal: client_secret.json dosyanı seç.
+hint_connect|Settings → Channel: press "Connect YouTube".|Ayarlar → Kanal: "YouTube'a bağlan"a bas.
 welcome|Welcome!|Hoş geldin!|Willkommen!|¡Bienvenido!|Bienvenue !|Bem-vindo!|Benvenuto!|Добро пожаловать!|ようこそ！|欢迎！
 welcome_text|A few steps are left before the first video:|İlk videodan önce birkaç adım kaldı:|Vor dem ersten Video fehlen noch ein paar Schritte:|Faltan unos pasos antes del primer vídeo:|Il reste quelques étapes avant la première vidéo :|Faltam alguns passos antes do primeiro vídeo:|Mancano pochi passi al primo video:|До первого видео осталось несколько шагов:|最初の動画まであと少しです:|发布第一个视频前还差几步：
 quit|Quit|Çıkış|Beenden|Salir|Quitter|Sair|Esci|Выход|終了|退出
@@ -230,7 +217,6 @@ status_failed|Failed|Başarısız|Fehlgeschlagen|Falló|Échec|Falhou|Fallito|О
 no_trends_yet|No trend data yet. Press "Scan trends".|Henüz trend verisi yok. "Trendleri tara"ya bas.|Noch keine Trenddaten. Klicke "Trends scannen".|Aún no hay tendencias. Pulsa "Buscar tendencias".|Pas encore de tendances. Cliquez sur « Analyser les tendances ».|Ainda sem tendências. Clique em "Buscar tendências".|Ancora nessuna tendenza. Premi "Analizza tendenze".|Пока нет данных о трендах. Нажмите «Сканировать тренды».|トレンドデータはまだありません。「トレンドを調べる」を押してください。|暂无趋势数据，请点击“扫描趋势”。
 kind_daily|Daily report|Günlük rapor|Tagesbericht|Informe diario|Rapport quotidien|Relatório diário|Report giornaliero|Ежедневный отчёт|日次レポート|每日报告
 kind_trend|Trend analysis|Trend analizi|Trendanalyse|Análisis de tendencias|Analyse des tendances|Análise de tendências|Analisi tendenze|Анализ трендов|トレンド分析|趋势分析
-no_report_yet|No report yet. The first one is written in the evening, or press "Write report".|Henüz rapor yok. İlki akşam yazılır ya da "Rapor yaz"a bas.|Noch kein Bericht. Der erste kommt am Abend, oder klicke "Bericht erstellen".|Aún no hay informes. El primero se crea por la tarde, o pulsa "Crear informe".|Pas encore de rapport. Le premier arrive le soir, ou cliquez sur « Rédiger le rapport ».|Ainda sem relatório. O primeiro sai à noite, ou clique em "Gerar relatório".|Ancora nessun report. Il primo arriva la sera, oppure premi "Scrivi report".|Отчётов пока нет. Первый появится вечером, или нажмите «Написать отчёт».|レポートはまだありません。夜に自動作成されるか「レポート作成」を押してください。|暂无报告。第一份会在晚上生成，或点击“生成报告”。
 src_comment|Comment|Yorum|Kommentar|Comentario|Commentaire|Comentário|Commento|Комментарий|コメント|评论
 src_you|You|Sen|Du|Tú|Vous|Você|Tu|Вы|あなた|你
 used|Used|Kullanıldı|Verwendet|Usado|Utilisé|Usado|Usato|Использовано|使用済み|已使用
@@ -241,15 +227,11 @@ job_stats|stats refresh|istatistik yenileme|Statistik-Update|actualización de e
 job_report|report|rapor|Bericht|informe|rapport|relatório|report|отчёт|レポート|报告
 st_checking|Checking the video engine…|Video motoru kontrol ediliyor…|Video-Engine wird geprüft…|Comprobando el motor de vídeo…|Vérification du moteur vidéo…|Verificando o motor de vídeo…|Controllo del motore video…|Проверка видеодвижка…|動画エンジンを確認中…|正在检查视频引擎…
 err_no_ai|No AI key yet. Add one in Settings → AI.|Henüz yapay zekâ anahtarı yok. Ayarlar → Yapay zekâ kısmından ekle.|Noch kein KI-Schlüssel. Füge einen unter Einstellungen → KI hinzu.|Aún no hay clave de IA. Añádela en Ajustes → IA.|Pas encore de clé IA. Ajoutez-en une dans Paramètres → IA.|Ainda sem chave de IA. Adicione em Configurações → IA.|Nessuna chiave IA. Aggiungila in Impostazioni → IA.|Нет ключа ИИ. Добавьте его в Настройки → ИИ.|AIキーがありません。設定 → AI で追加してください。|还没有 AI 密钥，请在设置 → AI 中添加。
-st_long_plan|Planning the long video…|Uzun video planlanıyor…|Langes Video wird geplant…|Planificando el vídeo largo…|Préparation de la vidéo longue…|Planejando o vídeo longo…|Pianificazione del video lungo…|Планирование длинного видео…|長尺動画を企画中…|正在策划长视频…
-st_long_render|Rendering chapter|Bölüm hazırlanıyor|Kapitel wird erstellt|Creando capítulo|Création du chapitre|Criando capítulo|Creazione capitolo|Создание главы|チャプターを作成中|正在制作章节
-st_long_join|Joining the chapters…|Bölümler birleştiriliyor…|Kapitel werden zusammengefügt…|Uniendo capítulos…|Assemblage des chapitres…|Juntando capítulos…|Unione dei capitoli…|Склейка глав…|チャプターを結合中…|正在合并章节…
 st_clips_find|Finding the best moments…|En iyi anlar aranıyor…|Beste Momente werden gesucht…|Buscando los mejores momentos…|Recherche des meilleurs moments…|Procurando os melhores momentos…|Ricerca dei momenti migliori…|Поиск лучших моментов…|ベストシーンを検索中…|正在寻找精彩片段…
 st_clips_cut|Cutting clip|Klip kesiliyor|Clip wird geschnitten|Cortando clip|Découpe du clip|Cortando clipe|Taglio clip|Нарезка клипа|クリップを切り出し中|正在剪辑片段
 st_clips_done|{n} clips ready for review|{n} klip onaya hazır|{n} Clips zur Prüfung bereit|{n} clips listos para revisar|{n} clips prêts à valider|{n} clipes prontos para revisão|{n} clip pronti da approvare|{n} клипов ждут проверки|{n}本のクリップが確認待ち|{n} 个片段待审核
 st_news|Checking the news…|Haberler taranıyor…|Nachrichten werden geprüft…|Revisando noticias…|Vérification des actualités…|Verificando notícias…|Controllo delle notizie…|Проверка новостей…|ニュースを確認中…|正在查看新闻…
 st_news_done|{n} verified stories found|{n} doğrulanmış haber bulundu|{n} geprüfte Meldungen gefunden|{n} noticias verificadas|{n} actualités vérifiées|{n} notícias verificadas|{n} notizie verificate|Найдено проверенных новостей: {n}|確認済みニュース {n} 件|找到 {n} 条已核实新闻
-st_posts_done|Other platforms checked|Diğer platformlar kontrol edildi|Andere Plattformen geprüft|Otras plataformas revisadas|Autres plateformes vérifiées|Outras plataformas verificadas|Altre piattaforme controllate|Другие платформы проверены|他のプラットフォームを確認済み|已检查其他平台
 st_thumbs_done|{n} thumbnails uploaded|{n} kapak görseli yüklendi|{n} Thumbnails hochgeladen|{n} miniaturas subidas|{n} miniatures envoyées|{n} miniaturas enviadas|{n} miniature caricate|Загружено обложек: {n}|サムネイル {n} 件をアップロード|已上传 {n} 个封面
 warn_quota_high|YouTube quota is 80% used today; only uploads continue.|YouTube kotasının %80'i bugün kullanıldı; sadece yüklemeler sürüyor.|80 % des YouTube-Kontingents heute verbraucht; nur Uploads laufen weiter.|Se usó el 80 % de la cuota de YouTube hoy; solo siguen las subidas.|80 % du quota YouTube utilisé aujourd'hui ; seuls les envois continuent.|80% da cota do YouTube usada hoje; só os envios continuam.|L'80% della quota YouTube è stato usato oggi; continuano solo i caricamenti.|Квота YouTube на сегодня использована на 80 %; работают только загрузки.|本日のYouTube割り当ての80%を使用。アップロードのみ続行します。|今日已用 80% YouTube 配额，仅继续上传。
 warn_quota_full|YouTube quota is used up for today; work continues after midnight (Pacific time).|YouTube kotası bugün doldu; iş gece yarısından (Pasifik saati) sonra devam eder.|YouTube-Kontingent für heute aufgebraucht; weiter nach Mitternacht (Pazifikzeit).|Cuota de YouTube agotada hoy; se sigue tras la medianoche (hora del Pacífico).|Quota YouTube épuisé pour aujourd'hui ; reprise après minuit (heure du Pacifique).|Cota do YouTube esgotada hoje; continua após a meia-noite (horário do Pacífico).|Quota YouTube esaurita oggi; si riprende dopo mezzanotte (ora del Pacifico).|Квота YouTube на сегодня исчерпана; работа продолжится после полуночи (тихоокеанское время).|本日のYouTube割り当てを使い切りました。太平洋時間の深夜0時以降に再開します。|今日 YouTube 配额已用完；太平洋时间午夜后继续。
@@ -285,15 +267,12 @@ rep_hooks|Hook styles|Kanca tarzları|Hook-Stile|Estilos de gancho|Styles d'accr
 made_by|Made by|Yapımcı|Entwickelt von|Creado por|Créé par|Criado por|Creato da|Автор|制作|制作者
 pause_all|Pause all|Tümünü duraklat|Alle pausieren|Pausar todo|Tout mettre en pause|Pausar tudo|Metti tutto in pausa|Приостановить всё|すべて一時停止|全部暂停
 resume_all|Resume all|Tümünü sürdür|Alle fortsetzen|Reanudar todo|Tout reprendre|Retomar tudo|Riprendi tutto|Возобновить всё|すべて再開|全部恢复
-paused_all|All channels paused|Tüm kanallar duraklatıldı|Alle Kanäle pausiert|Todos los canales en pausa|Toutes les chaînes en pause|Todos os canais pausados|Tutti i canali in pausa|Все каналы на паузе|全チャンネル一時停止中|所有频道已暂停
 on_battery|On battery: waiting for the charger|Pilde: şarj bekleniyor|Akkubetrieb: wartet auf Netzteil|Con batería: esperando el cargador|Sur batterie : en attente du chargeur|Na bateria: aguardando o carregador|A batteria: in attesa del caricatore|От батареи: ждём зарядку|バッテリー駆動: 充電待ち|使用电池：等待接通电源
-autopilot_on|Autopilot on|Otomatik pilot açık|Autopilot an|Piloto automático activo|Pilote auto activé|Piloto automático ligado|Pilota automatico attivo|Автопилот включён|自動運転オン|自动驾驶已开启
 h_ai|AI|Yapay zekâ|KI|IA|IA|IA|IA|ИИ|AI|AI
 h_stock|Stock|Stok|Stock|Archivo|Vidéos|Banco|Stock|Сток|素材|素材
 h_engine|Engine|Motor|Engine|Motor|Moteur|Motor|Motore|Движок|エンジン|引擎
 h_quota|YouTube quota|YouTube kotası|YouTube-Kontingent|Cuota de YouTube|Quota YouTube|Cota do YouTube|Quota YouTube|Квота YouTube|YouTubeクォータ|YouTube 配额
 running|running|çalışıyor|läuft|activo|actif|ativo|attivo|работает|稼働中|运行中
-sleeping|sleeping (starts when needed)|uykuda (gerekince açılır)|ruht (startet bei Bedarf)|en reposo (se inicia si hace falta)|en veille (démarre au besoin)|em repouso (inicia quando preciso)|in pausa (si avvia quando serve)|спит (запустится при необходимости)|休止中 (必要時に起動)|休眠 (需要时启动)
 f_theme|Color theme|Renk teması|Farbschema|Tema de color|Thème de couleur|Tema de cores|Tema colori|Цветовая тема|カラーテーマ|配色主题
 theme_classic|Classic|Klasik|Klassisch|Clásico|Classique|Clássico|Classico|Классика|クラシック|经典
 theme_midnight|Midnight|Gece mavisi|Mitternacht|Medianoche|Minuit|Meia-noite|Mezzanotte|Полночь|ミッドナイト|午夜
@@ -351,8 +330,6 @@ h_auto_report|Needs the GitHub token above. New errors are sent as GitHub issues
 err_ai_busy|The AI service is very busy right now (not a problem on your side).|Yapay zekâ servisi şu an çok yoğun (senden kaynaklı bir sorun yok).|Der KI-Dienst ist gerade stark ausgelastet (kein Problem auf deiner Seite).|El servicio de IA está muy saturado ahora mismo (no es un problema tuyo).|Le service d'IA est très sollicité en ce moment (rien à voir avec vous).|O serviço de IA está muito ocupado agora (não é um problema seu).|Il servizio IA è molto occupato in questo momento (non è un problema tuo).|Сервис ИИ сейчас сильно перегружен (проблема не на вашей стороне).|AIサービスが現在とても混雑しています (あなた側の問題ではありません)。|AI 服务当前非常繁忙（不是你这边的问题）。
 best_settings|Best settings|En iyi ayarlar|Beste Einstellungen|Mejores ajustes|Meilleurs réglages|Melhores configurações|Impostazioni migliori|Лучшие настройки|おすすめ設定|最佳设置
 h_best_settings|One click: time zone, upload times, language and voice for the selected target country.|Tek tık: seçili hedef ülkeye göre saat dilimi, yükleme saatleri, dil ve ses.|Ein Klick: Zeitzone, Upload-Zeiten, Sprache und Stimme für das gewählte Zielland.|Un clic: zona horaria, horas de subida, idioma y voz para el país objetivo.|Un clic : fuseau horaire, heures de publication, langue et voix pour le pays cible.|Um clique: fuso horário, horários, idioma e voz para o país-alvo.|Un clic: fuso orario, orari, lingua e voce per il paese scelto.|Один клик: часовой пояс, время загрузки, язык и голос для выбранной страны.|ワンクリックで対象国に合わせたタイムゾーン、投稿時間、言語、声を設定。|一键设置目标国家的时区、上传时间、语言和声音。
-confirm_best_settings|Apply the recommended settings for {region}? Your niche, name and keys stay as they are.|{region} için önerilen ayarlar uygulansın mı? Konu, isim ve anahtarların değişmez.|Empfohlene Einstellungen für {region} übernehmen? Thema, Name und Schlüssel bleiben.|¿Aplicar los ajustes recomendados para {region}? Tu tema, nombre y claves no cambian.|Appliquer les réglages recommandés pour {region} ? Thème, nom et clés restent inchangés.|Aplicar as configurações recomendadas para {region}? Tema, nome e chaves continuam iguais.|Applicare le impostazioni consigliate per {region}? Tema, nome e chiavi restano invariati.|Применить рекомендуемые настройки для {region}? Тема, название и ключи не изменятся.|{region} 向けのおすすめ設定を適用しますか？テーマ、名前、キーはそのままです。|应用 {region} 的推荐设置？主题、名称和密钥保持不变。
-best_settings_done|Done for {region}: time zone {tz}, video language {lang}, upload times {times} (on this PC: {local}). Lively voice, short captions, logo, fact check and quality loop are on.|{region} için hazır: saat dilimi {tz}, video dili {lang}, yükleme saatleri {times} (bu bilgisayarda: {local}). Canlı ses, kısa altyazı, logo, bilgi kontrolü ve kalite döngüsü açık.|Fertig für {region}: Zeitzone {tz}, Videosprache {lang}, Upload-Zeiten {times} (auf diesem PC: {local}). Lebhafte Stimme, kurze Untertitel, Logo, Faktencheck und Qualitätsschleife sind an.|Listo para {region}: zona {tz}, idioma {lang}, horas {times} (en este PC: {local}). Voz animada, subtítulos cortos, logo, verificación y bucle de calidad activados.|Fait pour {region} : fuseau {tz}, langue {lang}, heures {times} (sur ce PC : {local}). Voix vive, sous-titres courts, logo, vérification et boucle qualité activés.|Pronto para {region}: fuso {tz}, idioma {lang}, horários {times} (neste PC: {local}). Voz animada, legendas curtas, logo, verificação e ciclo de qualidade ativados.|Fatto per {region}: fuso {tz}, lingua {lang}, orari {times} (su questo PC: {local}). Voce vivace, sottotitoli brevi, logo, verifica e ciclo qualità attivi.|Готово для {region}: пояс {tz}, язык {lang}, время {times} (на этом ПК: {local}). Живой голос, короткие субтитры, логотип, проверка фактов и цикл качества включены.|{region} 向けに設定しました：タイムゾーン {tz}、言語 {lang}、投稿時間 {times}（このPC: {local}）。元気な声、短い字幕、ロゴ、事実確認、品質ループがオンです。|已为 {region} 设置：时区 {tz}，视频语言 {lang}，上传时间 {times}（本机：{local}）。已开启活泼声音、短字幕、标志、事实核查和质量循环。
 sec_host|Host and voice|Sunucu ve ses|Moderator und Stimme|Presentador y voz|Présentateur et voix|Apresentador e voz|Presentatore e voce|Ведущий и голос|ホストと声|主持人与声音
 f_host_name|Host name|Sunucu adı|Name des Moderators|Nombre del presentador|Nom du présentateur|Nome do apresentador|Nome del presentatore|Имя ведущего|ホストの名前|主持人名字
 h_host_name|Optional. The host can introduce themselves with this name.|İsteğe bağlı. Sunucu kendini bu isimle tanıtabilir.|Optional. Der Moderator kann sich so vorstellen.|Opcional. El presentador puede presentarse con este nombre.|Facultatif. Le présentateur peut se présenter avec ce nom.|Opcional. O apresentador pode se apresentar com esse nome.|Facoltativo. Il presentatore può presentarsi con questo nome.|Необязательно. Ведущий может так представляться.|任意。ホストがこの名前で自己紹介できます。|可选。主持人可以用这个名字介绍自己。
@@ -384,8 +361,6 @@ f_outro|End card (subscribe)|Kapanış kartı (abone ol)|Abspann (Abonnieren)|Ta
 h_outro|The last 2.5 seconds show your logo, channel name and a subscribe line.|Son 2,5 saniyede logon, kanal adın ve abone ol yazısı görünür.|Die letzten 2,5 Sekunden zeigen Logo, Kanalname und Abo-Hinweis.|Los últimos 2,5 s muestran tu logo, nombre y "suscríbete".|Les 2,5 dernières secondes montrent logo, nom et « abonne-toi ».|Os últimos 2,5 s mostram logo, nome e "inscreva-se".|Gli ultimi 2,5 s mostrano logo, nome e "iscriviti".|Последние 2,5 с: логотип, название и призыв подписаться.|最後の2.5秒にロゴ、チャンネル名、登録の一言を表示。|最后 2.5 秒显示标志、频道名和订阅提示。
 f_timezone|Audience time zone|İzleyici saat dilimi|Zeitzone des Publikums|Zona horaria del público|Fuseau horaire du public|Fuso horário do público|Fuso orario del pubblico|Часовой пояс зрителей|視聴者のタイムゾーン|观众时区
 h_timezone|Upload and report times are in this time zone (e.g. America/New_York for a US audience).|Yükleme ve rapor saatleri bu saat dilimindedir (ör. ABD için America/New_York).|Upload- und Berichtszeiten gelten in dieser Zone (z. B. America/New_York für die USA).|Las horas de subida e informe son de esta zona (p. ej. America/New_York para EE. UU.).|Les heures de publication et de rapport suivent ce fuseau (ex. America/New_York pour les USA).|Horários de envio e relatório seguem este fuso (ex.: America/New_York para os EUA).|Orari di caricamento e report in questo fuso (es. America/New_York per gli USA).|Время загрузки и отчёта в этом поясе (напр. America/New_York для США).|投稿・レポート時間はこのタイムゾーンです (米国向けは America/New_York)。|上传和报告时间按此时区（如美国观众用 America/New_York）。
-tz_local|This PC's time|Bu bilgisayarın saati|Zeit dieses PCs|Hora de este PC|Heure de ce PC|Hora deste PC|Ora di questo PC|Время этого ПК|このPCの時刻|本机时间
-local_equiv|On this PC: {times}|Bu bilgisayarda: {times}|Auf diesem PC: {times}|En este PC: {times}|Sur ce PC : {times}|Neste PC: {times}|Su questo PC: {times}|На этом ПК: {times}|このPCでは: {times}|本机时间：{times}
 f_auto_times|Learn the best upload hours|En iyi yükleme saatini öğren|Beste Upload-Zeiten lernen|Aprender las mejores horas|Apprendre les meilleures heures|Aprender os melhores horários|Impara gli orari migliori|Подбирать лучшее время|最適な投稿時間を学習|学习最佳上传时间
 h_auto_times|Once a week, upload times move to the 3 hours where your videos grew fastest (needs ~6 videos).|Haftada bir, yükleme saatleri videolarının en hızlı büyüdüğü 3 saate kayar (~6 video gerekir).|Einmal pro Woche wandern die Zeiten zu den 3 besten Stunden (ca. 6 Videos nötig).|Una vez por semana, las horas pasan a las 3 mejores (hacen falta ~6 vídeos).|Une fois par semaine, les heures passent aux 3 meilleures (~6 vidéos nécessaires).|Uma vez por semana, os horários vão para as 3 melhores horas (~6 vídeos).|Una volta a settimana gli orari passano alle 3 ore migliori (servono ~6 video).|Раз в неделю время переносится на 3 лучших часа (нужно ~6 видео).|週1回、最も伸びた3つの時間帯に投稿時間を移動 (約6本必要)。|每周一次，把上传时间调到增长最快的 3 个小时（约需 6 个视频）。
 f_quality_loop|Quality score and rewrite|Kalite puanı ve yeniden yazma|Qualitätswertung und Überarbeitung|Puntuación de calidad y reescritura|Note de qualité et réécriture|Nota de qualidade e reescrita|Punteggio qualità e riscrittura|Оценка качества и доработка|品質スコアと書き直し|质量评分与改写
@@ -487,7 +462,6 @@ f_gif_folder|My stickers folder|Çıkartma klasörüm|Mein Sticker-Ordner|Mi car
 h_gif_folder|GIF or PNG files you may use. A word in the file name helps the match (e.g. money.gif).|Kullanma iznin olan GIF veya PNG dosyaları. Dosya adındaki kelime eşleşmeye yardım eder (ör. money.gif).|GIF- oder PNG-Dateien, die du nutzen darfst. Ein Wort im Dateinamen hilft (z. B. money.gif).|Archivos GIF o PNG que puedas usar. Una palabra en el nombre ayuda (p. ej. money.gif).|Fichiers GIF ou PNG autorisés. Un mot dans le nom aide (ex. money.gif).|Arquivos GIF ou PNG que você pode usar. Uma palavra no nome ajuda (ex. money.gif).|File GIF o PNG che puoi usare. Una parola nel nome aiuta (es. money.gif).|GIF или PNG, которые можно использовать. Слово в имени помогает (напр. money.gif).|使用許可のある GIF/PNG。ファイル名の単語でマッチします(例: money.gif)。|你有权使用的 GIF 或 PNG。文件名中的词有助匹配（如 money.gif）。
 f_send_reports|Send daily stats to the developer|Günlük istatistikleri geliştiriciye gönder|Tägliche Statistik an den Entwickler senden|Enviar estadísticas diarias al desarrollador|Envoyer les stats quotidiennes au développeur|Enviar estatísticas diárias ao desenvolvedor|Invia statistiche giornaliere allo sviluppatore|Отправлять дневную статистику разработчику|毎日の統計を開発者に送る|每天向开发者发送统计
 h_send_reports|With a GitHub token: after each daily report, a stats summary (numbers and settings only, no keys or comments) goes to the repo's Issues with the label "report". Note: Issues of a public repo are public.|GitHub token ile: her günlük rapordan sonra bir istatistik özeti (sadece sayılar ve ayarlar, anahtar veya yorum yok) repodaki Issues'a "report" etiketiyle gider. Not: herkese açık repodaki Issues herkese açıktır.|Mit GitHub-Token: nach jedem Tagesbericht geht eine Statistik-Zusammenfassung (nur Zahlen und Einstellungen) mit dem Label „report“ an die Issues. Hinweis: Issues eines öffentlichen Repos sind öffentlich.|Con token de GitHub: tras cada informe diario se envía un resumen (solo números y ajustes) a Issues con la etiqueta "report". Nota: los Issues de un repo público son públicos.|Avec un jeton GitHub : après chaque rapport, un résumé (chiffres et réglages seulement) part dans les Issues avec le label « report ». Note : les Issues d'un dépôt public sont publiques.|Com token do GitHub: após cada relatório diário, um resumo (só números e configurações) vai para Issues com a etiqueta "report". Obs.: Issues de repositório público são públicas.|Con token GitHub: dopo ogni report un riepilogo (solo numeri e impostazioni) va negli Issues con l'etichetta "report". Nota: gli Issues di un repo pubblico sono pubblici.|С токеном GitHub: после каждого отчёта сводка (только цифры и настройки) уходит в Issues с меткой «report». Важно: Issues публичного репозитория видны всем.|GitHub トークンがあれば、毎日のレポート後に統計の要約(数値と設定のみ)を "report" ラベルで Issues に送ります。公開リポジトリの Issues は公開されます。|有 GitHub 令牌时：每次日报后把统计摘要（仅数字和设置）以 "report" 标签发到 Issues。注意：公开仓库的 Issues 是公开的。
-best_thinking|Thinking…|Düşünüyorum…|Denke nach…|Pensando…|Réflexion…|Pensando…|Ci penso…|Думаю…|考え中…|思考中…
 best_already|Your settings already match the best settings. 👍|Ayarların zaten en iyi ayarlarla aynı. 👍|Deine Einstellungen sind schon optimal. 👍|Tus ajustes ya son los mejores. 👍|Tes réglages sont déjà optimaux. 👍|Suas configurações já são as melhores. 👍|Le tue impostazioni sono già le migliori. 👍|Ваши настройки уже лучшие. 👍|すでにベスト設定です。👍|你的设置已经是最佳。👍
 best_intro|Suggested changes for your country, niche, channel description and results so far. Untick a group to skip it, lock a group so it is never changed. You can still edit everything later.|Ülkene, konuna, kanal açıklamana ve şimdiye kadarki sonuçlara göre önerilen değişiklikler. Bir grubu atlamak için işaretini kaldır, hiç değişmesin istersen kilitle. Sonra her şeyi yine düzenleyebilirsin.|Vorschläge für dein Land, deine Nische, die Kanalbeschreibung und bisherige Ergebnisse. Haken entfernen zum Überspringen, sperren damit eine Gruppe nie geändert wird. Alles bleibt später änderbar.|Cambios sugeridos según tu país, nicho, descripción y resultados. Desmarca un grupo para omitirlo o bloquéalo para que nunca cambie. Luego puedes editar todo.|Changements suggérés selon ton pays, ta niche, la description et tes résultats. Décoche un groupe pour l'ignorer, verrouille-le pour qu'il ne change jamais. Tout reste modifiable.|Mudanças sugeridas para seu país, nicho, descrição e resultados. Desmarque um grupo para pular, bloqueie para nunca mudar. Tudo continua editável.|Modifiche suggerite per paese, nicchia, descrizione e risultati. Togli la spunta per saltare un gruppo, bloccalo perché non cambi mai. Puoi sempre modificare tutto.|Предложения по стране, теме, описанию канала и результатам. Снимите галочку, чтобы пропустить группу, или заблокируйте её. Всё можно изменить позже.|国・ジャンル・チャンネル説明・これまでの結果に基づく提案です。グループのチェックを外すとスキップ、ロックすると今後変更されません。後で自由に編集できます。|根据你的国家、领域、频道简介和已有结果给出的建议。取消勾选可跳过某组，锁定则永不更改。之后仍可随时编辑。
 adv_g_schedule|Schedule|Zamanlama|Zeitplan|Horario|Planning|Agenda|Orari|Расписание|スケジュール|时间安排
@@ -539,30 +513,25 @@ r_first_comment|Starts the conversation.|Sohbeti başlatır.|Startet die Unterha
 r_ai|AI: {text}|Yapay zekâ: {text}|KI: {text}|IA: {text}|IA : {text}|IA: {text}|IA: {text}|ИИ: {text}|AI: {text}|AI：{text}
 tab_calendar|Calendar|Takvim|Kalender|Calendario|Calendrier|Calendário|Calendario|Календарь|カレンダー|日历
 tab_comments|Comments|Yorumlar|Kommentare|Comentarios|Commentaires|Comentários|Commenti|Комментарии|コメント|评论
-tab_analytics|Analytics|Analiz|Analyse|Análisis|Analyses|Análises|Analisi|Аналитика|分析|分析
+tab_analytics|Statistics|İstatistik|Statistiken|Estadísticas|Statistiques|Estatísticas|Statistiche|Статистика|統計|统计
 vg_all|All|Tümü|Alle|Todos|Tous|Todos|Tutti|Все|すべて|全部
 vg_public|Public|Herkese açık|Öffentlich|Públicos|Publiques|Públicos|Pubblici|Публичные|公開|公开
 vg_scheduled|Scheduled|Planlanmış|Geplant|Programados|Planifiées|Agendados|Programmati|Запланированные|予約済み|已预定
 vg_private|Private|Gizli|Privat|Privados|Privées|Privados|Privati|Скрытые|非公開|私享
 vg_review|Waiting for approval|Onay bekleyen|Warten auf Freigabe|Esperando aprobación|En attente|Aguardando aprovação|In attesa di approvazione|Ждут одобрения|承認待ち|待审核
 vg_other|Other|Diğer|Andere|Otros|Autres|Outros|Altri|Другие|その他|其他
-videos_hint14|Only public videos are analysed.|Sadece herkese açık videolar analiz edilir.|Nur öffentliche Videos werden analysiert.|Solo se analizan los vídeos públicos.|Seules les vidéos publiques sont analysées.|Só vídeos públicos são analisados.|Si analizzano solo i video pubblici.|Анализируются только публичные видео.|分析対象は公開動画のみです。|仅分析公开视频。
 edit|Edit|Düzenle|Bearbeiten|Editar|Modifier|Editar|Modifica|Изменить|編集|编辑
 retry|Retry|Tekrar dene|Erneut|Reintentar|Réessayer|Tentar de novo|Riprova|Повторить|再試行|重试
 delay_1h|+1 hour|+1 saat|+1 Stunde|+1 hora|+1 heure|+1 hora|+1 ora|+1 час|+1時間|+1 小时
 cal_cancel|Cancel|İptal|Abbrechen|Cancelar|Annuler|Cancelar|Annulla|Отменить|キャンセル|取消
 confirm_cancel|Cancel this? A scheduled YouTube video goes back to private.|İptal edilsin mi? Planlanmış YouTube videosu gizliye döner.|Abbrechen? Ein geplantes YouTube-Video wird wieder privat.|¿Cancelar? Un vídeo programado vuelve a privado.|Annuler ? Une vidéo planifiée redevient privée.|Cancelar? Um vídeo agendado volta a ser privado.|Annullare? Un video programmato torna privato.|Отменить? Запланированное видео станет скрытым.|キャンセルしますか？予約動画は非公開に戻ります。|确定取消？已预定的视频将改回私享。
-cal_hint|Next 7 days: upload slots, scheduled videos, approvals, other platforms and the job queue.|Önümüzdeki 7 gün: yükleme saatleri, planlanmış videolar, onaylar, diğer platformlar ve iş kuyruğu.|Nächste 7 Tage: Upload-Zeiten, geplante Videos, Freigaben, andere Plattformen und Warteschlange.|Próximos 7 días: horarios, vídeos programados, aprobaciones, otras plataformas y cola.|7 prochains jours : créneaux, vidéos planifiées, validations, autres plateformes et file.|Próximos 7 dias: horários, vídeos agendados, aprovações, outras plataformas e fila.|Prossimi 7 giorni: orari, video programmati, approvazioni, altre piattaforme e coda.|Ближайшие 7 дней: слоты, запланированные видео, одобрения, платформы и очередь.|今後7日間：投稿枠・予約動画・承認・他プラットフォーム・ジョブ。|未来 7 天：上传时段、预定视频、审核、其他平台和任务队列。
+cal_hint|Next 7 days: publishing times, scheduled videos, approvals and the work queue.|Önümüzdeki 7 gün: yayın saatleri, planlanmış videolar, onaylar ve iş sırası.
 cal_skip|Skip / resume slot|Saati atla / geri al|Termin aus / an|Saltar / reanudar|Sauter / reprendre|Pular / retomar|Salta / riprendi|Пропустить / вернуть|スキップ/再開|跳过/恢复
 minutes_short|min|dk|Min.|min|min|min|min|мин|分|分钟
 hours_short|h|sa|Std.|h|h|h|h|ч|時間|小时
 priority_up|Priority up|Öne al|Priorität hoch|Subir prioridad|Priorité +|Prioridade +|Priorità su|Повысить приоритет|優先度を上げる|提高优先级
-make_long_now|Make a long video|Uzun video yap|Langes Video erstellen|Crear vídeo largo|Créer une vidéo longue|Criar vídeo longo|Crea video lungo|Сделать длинное видео|長尺動画を作成|制作长视频
 clip_from_file|Clips from a long video…|Uzun videodan klip…|Clips aus langem Video…|Clips de un vídeo largo…|Clips depuis une vidéo longue…|Clipes de um vídeo longo…|Clip da un video lungo…|Клипы из длинного видео…|長尺動画からクリップ…|从长视频剪辑…
 clips_started|Started. The clips will wait in Videos for your approval.|Başladı. Klipler Videolar sekmesinde onayını bekleyecek.|Gestartet. Die Clips warten unter Videos auf Freigabe.|Iniciado. Los clips esperarán tu aprobación en Vídeos.|Lancé. Les clips attendront ta validation dans Vidéos.|Iniciado. Os clipes aguardarão sua aprovação em Vídeos.|Avviato. Le clip attendono l'approvazione in Video.|Запущено. Клипы будут ждать одобрения во вкладке Видео.|開始しました。クリップは動画タブで承認待ちになります。|已开始。片段会在视频页等待审核。
-news_now|Check news|Haberleri tara|Nachrichten prüfen|Revisar noticias|Vérifier l'actu|Ver notícias|Controlla notizie|Проверить новости|ニュース確認|查看新闻
-cal_when_aud|Time (audience)|Saat (izleyici)|Zeit (Publikum)|Hora (audiencia)|Heure (public)|Hora (público)|Ora (pubblico)|Время (зрители)|時刻（視聴者）|时间（观众）
-cal_when_local|Time (this PC)|Saat (bu PC)|Zeit (dieser PC)|Hora (este PC)|Heure (ce PC)|Hora (este PC)|Ora (questo PC)|Время (этот ПК)|時刻（このPC）|时间（本机）
 cal_in|Opens in|Açılmasına|Öffnet in|Se abre en|Ouvre dans|Abre em|Apre tra|Откроется через|公開まで|距公开
 cal_kind|Type|Tür|Art|Tipo|Type|Tipo|Tipo|Тип|種類|类型
 cal_slot|Upload slot|Yükleme saati|Upload-Termin|Horario|Créneau|Horário|Orario|Слот загрузки|投稿枠|上传时段
@@ -574,14 +543,11 @@ cal_queued|in queue|sırada|in Warteschlange|en cola|en file|na fila|in coda|в 
 yt_scheduled|scheduled on YouTube|YouTube'da planlandı|auf YouTube geplant|programado en YouTube|planifiée sur YouTube|agendado no YouTube|programmato su YouTube|запланировано на YouTube|YouTubeで予約済み|已在 YouTube 预定
 select_row|Select a row first.|Önce bir satır seç.|Wähle zuerst eine Zeile.|Selecciona una fila.|Sélectionne une ligne.|Selecione uma linha.|Seleziona una riga.|Сначала выбери строку.|先に行を選んでください。|请先选择一行。
 only_slots|This works on upload slots and scheduled videos.|Bu, yükleme saatlerinde ve planlanmış videolarda çalışır.|Das geht bei Upload-Terminen und geplanten Videos.|Funciona con horarios y vídeos programados.|Fonctionne sur les créneaux et vidéos planifiées.|Funciona em horários e vídeos agendados.|Funziona con orari e video programmati.|Работает для слотов и запланированных видео.|投稿枠と予約動画で使えます。|适用于上传时段和预定视频。
-kind_long|Long|Uzun|Lang|Largo|Long|Longo|Lungo|Длинное|長尺|长视频
-kind_teaser|Teaser|Teaser|Teaser|Teaser|Teaser|Teaser|Teaser|Тизер|ティーザー|预告
 kind_thumb|Thumbnail|Kapak|Thumbnail|Miniatura|Miniature|Miniatura|Miniatura|Обложка|サムネ|封面
 kind_clip|Clip|Klip|Clip|Clip|Clip|Clipe|Clip|Клип|クリップ|片段
 status_interrupted|Interrupted (will resume)|Yarıda kaldı (devam edecek)|Unterbrochen (geht weiter)|Interrumpido (seguirá)|Interrompu (reprendra)|Interrompido (vai continuar)|Interrotto (riprenderà)|Прервано (продолжится)|中断（再開します）|已中断（将继续）
 status_waiting|Waits for the long video|Uzun videoyu bekliyor|Wartet auf langes Video|Espera al vídeo largo|Attend la vidéo longue|Aguarda o vídeo longo|Attende il video lungo|Ждёт длинное видео|長尺動画待ち|等待长视频
 status_cancelled|Cancelled|İptal edildi|Abgebrochen|Cancelado|Annulé|Cancelado|Annullato|Отменено|キャンセル済み|已取消
-job_longform|long video|uzun video|langes Video|vídeo largo|vidéo longue|vídeo longo|video lungo|длинное видео|長尺動画|长视频
 job_news|news|haber|Nachrichten|noticias|actualités|notícias|notizie|новости|ニュース|新闻
 job_clips|clips|klipler|Clips|clips|clips|clipes|clip|клипы|クリップ|片段
 job_publish|other platforms|diğer platformlar|andere Plattformen|otras plataformas|autres plateformes|outras plataformas|altre piattaforme|другие платформы|他のプラットフォーム|其他平台
@@ -631,22 +597,12 @@ an_competitors|Competitors (public data)|Rakipler (açık veri)|Konkurrenz (öff
 an_avg_views|Typical views|Tipik izlenme|Typische Aufrufe|Vistas típicas|Vues typiques|Views típicas|Visual. tipiche|Типичные просмотры|典型的な再生数|典型观看
 an_top_video|Top video|En iyi video|Top-Video|Mejor vídeo|Meilleure vidéo|Melhor vídeo|Video migliore|Лучшее видео|トップ動画|最佳视频
 an_competitors_hint|Add channel ids or @handles in the channel settings.|Kanal ayarlarına kanal kimliği veya @kullanıcı adı ekle.|Kanal-IDs oder @Handles in den Kanaleinstellungen eintragen.|Añade ids o @handles en los ajustes del canal.|Ajoute des id ou @handles dans les réglages de la chaîne.|Adicione ids ou @handles nas configurações do canal.|Aggiungi id o @handle nelle impostazioni del canale.|Добавь id или @handle в настройках канала.|チャンネル設定にIDか@ハンドルを追加。|在频道设置中添加频道 ID 或 @handle。
-an_platforms|Other platforms|Diğer platformlar|Andere Plattformen|Otras plataformas|Autres plateformes|Outras plataformas|Altre piattaforme|Другие платформы|他のプラットフォーム|其他平台
-an_platform|Platform|Platform|Plattform|Plataforma|Plateforme|Plataforma|Piattaforma|Платформа|プラットフォーム|平台
 hp_growth|Growth|Büyüme|Wachstum|Crecimiento|Croissance|Crescimento|Crescita|Рост|成長|增长
 hp_retention|Retention|İzlenme süresi|Bindung|Retención|Rétention|Retenção|Fidelizzazione|Удержание|維持率|留存
 hp_consistency|Consistency|Düzen|Regelmäßigkeit|Constancia|Régularité|Constância|Costanza|Регулярность|継続性|稳定性
 hp_engagement|Engagement|Etkileşim|Interaktion|Interacción|Engagement|Engajamento|Coinvolgimento|Вовлечённость|エンゲージメント|互动
 hp_subscribers|Subscribers|Abone|Abonnenten|Suscriptores|Abonnés|Inscritos|Iscritti|Подписчики|登録者|订阅
 hp_reliability|Reliability|Güvenilirlik|Zuverlässigkeit|Fiabilidad|Fiabilité|Confiabilidade|Affidabilità|Надёжность|安定稼働|可靠性
-pub_queued|queued|sırada|wartet|en cola|en file|na fila|in coda|в очереди|待機|排队
-pub_uploading|uploading|yükleniyor|lädt hoch|subiendo|envoi|enviando|caricamento|загрузка|アップロード中|上传中
-pub_processing|processing|işleniyor|Verarbeitung|procesando|traitement|processando|elaborazione|обработка|処理中|处理中
-pub_scheduled|scheduled|planlandı|geplant|programado|planifié|agendado|programmato|запланировано|予約済み|已预定
-pub_live|live|yayında|online|publicado|en ligne|no ar|online|опубликовано|公開中|已发布
-pub_rejected|not posted|gönderilmedi|nicht gepostet|no publicado|non publié|não publicado|non pubblicato|не опубликовано|投稿されず|未发布
-pub_failed|failed|başarısız|fehlgeschlagen|falló|échec|falhou|fallito|ошибка|失敗|失败
-pub_cancelled|cancelled|iptal|abgebrochen|cancelado|annulé|cancelado|annullato|отменено|キャンセル|已取消
 ed_terms|Stock search words|Stok arama kelimeleri|Stock-Suchwörter|Palabras de búsqueda|Mots de recherche|Palavras de busca|Parole di ricerca|Слова для поиска|素材検索ワード|素材搜索词
 ed_keep|(keep)|(aynı kalsın)|(beibehalten)|(mantener)|(garder)|(manter)|(mantieni)|(как есть)|（変更なし）|（保持）
 ed_length|Length|Süre|Länge|Duración|Durée|Duração|Durata|Длина|長さ|时长
@@ -692,12 +648,6 @@ h_approve_first|The first N videos of a new channel always wait for you; 0 = off
 f_ab_titles|A/B title test|A/B başlık testi|A/B-Titeltest|Prueba A/B de título|Test A/B du titre|Teste A/B de título|Test A/B titolo|A/B-тест заголовка|タイトルA/Bテスト|标题 A/B 测试
 f_ab_thumbs|A/B thumbnail test|A/B kapak testi|A/B-Thumbnailtest|Prueba A/B de miniatura|Test A/B de miniature|Teste A/B de miniatura|Test A/B miniatura|A/B-тест обложки|サムネA/Bテスト|封面 A/B 测试
 h_ab|If version A is below your average after the test time, B is tried; the better one stays.|A sürümü test süresinde ortalamanın altındaysa B denenir; iyi olan kalır.|Liegt A unter dem Schnitt, wird B probiert; das bessere bleibt.|Si A queda bajo tu media se prueba B; queda el mejor.|Si A est sous ta moyenne, B est testé ; le meilleur reste.|Se A ficar abaixo da média, B é testado; fica o melhor.|Se A è sotto la media si prova B; resta il migliore.|Если A ниже среднего, пробуется B; остаётся лучший.|Aが平均未満ならBを試し、良い方を残します。|若 A 低于平均则试 B，保留更好的。
-sec_long|Long videos|Uzun videolar|Lange Videos|Vídeos largos|Vidéos longues|Vídeos longos|Video lunghi|Длинные видео|長尺動画|长视频
-f_longform|Weekly long video|Haftalık uzun video|Wöchentliches langes Video|Vídeo largo semanal|Vidéo longue hebdo|Vídeo longo semanal|Video lungo settimanale|Длинное видео раз в неделю|毎週の長尺動画|每周长视频
-h_longform|Chaptered 16:9 video with transitions, chapters and its own thumbnail.|Bölümlü 16:9 video: geçişler, bölüm zamanları ve kendi kapağı.|Kapitel-Video 16:9 mit Übergängen und Thumbnail.|Vídeo 16:9 con capítulos, transiciones y miniatura.|Vidéo 16:9 à chapitres, transitions et miniature.|Vídeo 16:9 com capítulos, transições e miniatura.|Video 16:9 a capitoli con transizioni e miniatura.|Видео 16:9 с главами, переходами и обложкой.|チャプター付き16:9動画（トランジション・サムネ付き）。|分章节 16:9 视频，含转场和封面。
-f_long_minutes|Length (minutes)|Süre (dakika)|Länge (Minuten)|Duración (min)|Durée (min)|Duração (min)|Durata (min)|Длина (мин)|長さ（分）|时长（分钟）
-f_long_day|Day|Gün|Tag|Día|Jour|Dia|Giorno|День|曜日|日期
-f_long_time|Time|Saat|Uhrzeit|Hora|Heure|Hora|Ora|Время|時刻|时间
 day_mon|Monday|Pazartesi|Montag|Lunes|Lundi|Segunda|Lunedì|Понедельник|月曜|周一
 day_tue|Tuesday|Salı|Dienstag|Martes|Mardi|Terça|Martedì|Вторник|火曜|周二
 day_wed|Wednesday|Çarşamba|Mittwoch|Miércoles|Mercredi|Quarta|Mercoledì|Среда|水曜|周三
@@ -705,9 +655,6 @@ day_thu|Thursday|Perşembe|Donnerstag|Jueves|Jeudi|Quinta|Giovedì|Четвер�
 day_fri|Friday|Cuma|Freitag|Viernes|Vendredi|Sexta|Venerdì|Пятница|金曜|周五
 day_sat|Saturday|Cumartesi|Samstag|Sábado|Samedi|Sábado|Sabato|Суббота|土曜|周六
 day_sun|Sunday|Pazar|Sonntag|Domingo|Dimanche|Domingo|Domenica|Воскресенье|日曜|周日
-f_teaser|Teaser Short|Teaser Short|Teaser-Short|Short de avance|Short teaser|Short teaser|Short teaser|Тизер-Short|ティーザーShort|预告短片
-h_teaser|A 30-60 s cut with its own hook that points to the full video.|Tam videoya yönlendiren kendi kancalı 30-60 sn kesit.|30-60 s Ausschnitt mit eigenem Hook und Link.|Corte de 30-60 s con gancho propio y enlace.|Extrait de 30-60 s avec accroche et lien.|Corte de 30-60 s com gancho e link.|Estratto di 30-60 s con gancio e link.|Отрывок 30-60 с со своим крючком и ссылкой.|独自フック付き30〜60秒の切り抜き（本編へ誘導）。|30-60 秒带钩子的片段，引导看完整视频。
-f_clips_per_long|Clips from each long video|Her uzun videodan klip|Clips pro langem Video|Clips por vídeo largo|Clips par vidéo longue|Clipes por vídeo longo|Clip per video lungo|Клипов из длинного видео|長尺動画ごとのクリップ|每个长视频的片段
 sec_news|News|Haberler|Nachrichten|Noticias|Actualités|Notícias|Notizie|Новости|ニュース|新闻
 f_news|News Shorts|Haber Shorts|News-Shorts|Shorts de noticias|Shorts d'actu|Shorts de notícias|Shorts di notizie|Новостные Shorts|ニュースShorts|新闻短片
 h_news|Only stories confirmed by 2+ reliable sources, in your own words, with sources; you always approve.|Sadece 2+ güvenilir kaynağın doğruladığı haberler, kendi cümlelerinle ve kaynaklı; hep sen onaylarsın.|Nur von 2+ seriösen Quellen bestätigt, eigene Worte, mit Quellen; Freigabe nötig.|Solo noticias confirmadas por 2+ fuentes fiables, con tus palabras y fuentes; siempre apruebas.|Seulement confirmées par 2+ sources fiables, avec sources ; toujours validées.|Só notícias confirmadas por 2+ fontes confiáveis, com fontes; você aprova.|Solo notizie confermate da 2+ fonti affidabili, con fonti; approvi tu.|Только подтверждённые 2+ источниками, своими словами, с источниками; одобряешь ты.|信頼できる2つ以上の情報源で確認済みのみ。出典付き、必ず承認。|仅限 2 个以上可靠来源证实的新闻，自述并注明来源；须你审核。
@@ -717,15 +664,6 @@ h_news_feeds|Optional, comma separated feed URLs.|İsteğe bağlı, virgülle ay
 f_news_per_day|News videos per day|Günlük haber videosu|News-Videos pro Tag|Noticias por día|Vidéos d'actu par jour|Notícias por dia|Notizie al giorno|Новостей в день|1日のニュース動画|每天新闻视频
 f_news_hot|Hot news fast lane|Sıcak haber hızlı kuyruk|Eilmeldungen zuerst|Vía rápida de última hora|Voie rapide actu chaude|Fila rápida de urgentes|Corsia veloce per notizie calde|Срочные новости вне очереди|速報優先レーン|热点快速通道
 h_news_hot|Big stories (3+ trusted sources in 3 hours) are made right away, then wait for approval.|Büyük haberler (3 saatte 3+ güvenilir kaynak) hemen hazırlanır, sonra onay bekler.|Große Meldungen (3+ Quellen in 3 h) sofort, dann Freigabe.|Grandes noticias (3+ fuentes en 3 h) se crean ya y esperan aprobación.|Grosses actus (3+ sources en 3 h) faites tout de suite, puis validation.|Grandes notícias (3+ fontes em 3 h) feitas já, depois aprovação.|Notizie grosse (3+ fonti in 3 ore) subito, poi approvazione.|Крупные новости (3+ источника за 3 ч) делаются сразу и ждут одобрения.|大ニュース（3時間で3つ以上）は即作成し承認待ちに。|重大新闻（3 小时内 3+ 来源）立即制作，再待审核。
-sec_platforms|Other platforms|Diğer platformlar|Andere Plattformen|Otras plataformas|Autres plateformes|Outras plataformas|Altre piattaforme|Другие платформы|他のプラットフォーム|其他平台
-h_tiktok|Needs a TikTok developer app (keys in Settings). Until TikTok audits it, posts are private.|TikTok geliştirici uygulaması gerekir (anahtarlar Ayarlar'da). TikTok onaylayana kadar paylaşımlar gizli olur.|Braucht eine TikTok-Entwickler-App; bis zur Prüfung privat.|Requiere app de desarrollador TikTok; privado hasta la auditoría.|Nécessite une app TikTok ; privé jusqu'à l'audit.|Requer app de desenvolvedor TikTok; privado até a auditoria.|Serve un'app sviluppatore TikTok; privato fino all'audit.|Нужно приложение TikTok для разработчиков; до проверки посты скрыты.|TikTok開発者アプリが必要。審査まで非公開投稿。|需要 TikTok 开发者应用；审核前帖子为私密。
-h_instagram|Needs an Instagram professional (business/creator) account and a Meta app.|Instagram profesyonel (işletme/üretici) hesap ve Meta uygulaması gerekir.|Braucht ein Instagram-Profikonto und eine Meta-App.|Requiere cuenta profesional de Instagram y app de Meta.|Nécessite un compte Instagram pro et une app Meta.|Requer conta profissional do Instagram e app da Meta.|Serve un account Instagram professionale e un'app Meta.|Нужен профессиональный аккаунт Instagram и приложение Meta.|Instagramプロアカウントとメタアプリが必要。|需要 Instagram 专业账号和 Meta 应用。
-f_delay_tiktok|TikTok delay (min after YouTube)|TikTok gecikmesi (YouTube'dan sonra dk)|TikTok-Verzögerung (Min.)|Retraso TikTok (min)|Délai TikTok (min)|Atraso TikTok (min)|Ritardo TikTok (min)|Задержка TikTok (мин)|TikTok遅延（分）|TikTok 延迟（分钟）
-f_delay_instagram|Instagram delay (min after YouTube)|Instagram gecikmesi (YouTube'dan sonra dk)|Instagram-Verzögerung (Min.)|Retraso Instagram (min)|Délai Instagram (min)|Atraso Instagram (min)|Ritardo Instagram (min)|Задержка Instagram (мин)|Instagram遅延（分）|Instagram 延迟（分钟）
-connect_tiktok|Connect TikTok|TikTok'u bağla|TikTok verbinden|Conectar TikTok|Connecter TikTok|Conectar TikTok|Collega TikTok|Подключить TikTok|TikTokを接続|连接 TikTok
-connect_instagram|Connect Instagram|Instagram'ı bağla|Instagram verbinden|Conectar Instagram|Connecter Instagram|Conectar Instagram|Collega Instagram|Подключить Instagram|Instagramを接続|连接 Instagram
-tiktok_setup|First add these in Settings → Other platform keys: {keys}|Önce Ayarlar → Diğer platform anahtarları kısmına şunları ekle: {keys}|Zuerst in Einstellungen eintragen: {keys}|Primero añade en Ajustes: {keys}|Ajoute d'abord dans Paramètres : {keys}|Primeiro adicione em Configurações: {keys}|Prima aggiungi in Impostazioni: {keys}|Сначала добавь в Настройках: {keys}|まず設定に追加してください：{keys}|请先在设置中添加：{keys}
-ig_paste_token|Paste your Instagram access token (from your Meta app, Instagram login):|Instagram erişim token'ını yapıştır (Meta uygulamandan, Instagram girişi):|Instagram-Zugriffstoken einfügen (Meta-App):|Pega tu token de acceso de Instagram (app de Meta):|Colle ton jeton d'accès Instagram (app Meta) :|Cole seu token de acesso do Instagram (app Meta):|Incolla il token di accesso Instagram (app Meta):|Вставь токен доступа Instagram (из приложения Meta):|Instagramアクセストークンを貼り付け（メタアプリ）：|粘贴 Instagram 访问令牌（来自 Meta 应用）：
 sec_comments14|Comment management|Yorum yönetimi|Kommentarverwaltung|Gestión de comentarios|Gestion des commentaires|Gestão de comentários|Gestione commenti|Управление комментариями|コメント管理|评论管理
 f_classify|Sort comments|Yorumları sınıflandır|Kommentare sortieren|Clasificar comentarios|Trier les commentaires|Classificar comentários|Classifica commenti|Сортировать комментарии|コメントを分類|评论分类
 h_classify|Question / praise / criticism / spam / abuse / suggestion, plus reply drafts and video ideas.|Soru / övgü / eleştiri / spam / hakaret / öneri; ayrıca cevap taslağı ve video fikri.|Frage/Lob/Kritik/Spam/Beleidigung/Vorschlag + Entwürfe und Ideen.|Pregunta/elogio/crítica/spam/insulto/sugerencia + borradores e ideas.|Question/éloge/critique/spam/insulte/suggestion + brouillons et idées.|Pergunta/elogio/crítica/spam/ofensa/sugestão + rascunhos e ideias.|Domanda/elogio/critica/spam/insulto/suggerimento + bozze e idee.|Вопрос/похвала/критика/спам/оскорбление/предложение + черновики и идеи.|質問/称賛/批判/スパム/誹謗/提案＋返信案とアイデア。|提问/称赞/批评/垃圾/辱骂/建议，并生成草稿和点子。
@@ -751,7 +689,6 @@ tray_pause|Pause / resume|Duraklat / devam|Pause / weiter|Pausar / seguir|Pause 
 tray_quit|Quit (stops the autopilot)|Çık (otomatik pilot durur)|Beenden (Autopilot stoppt)|Salir (se detiene el piloto)|Quitter (arrête le pilote)|Sair (para o piloto)|Esci (ferma il pilota)|Выйти (автопилот остановится)|終了（自動運転停止）|退出（停止自动驾驶）
 tray_hint|Still running in the tray: videos keep being made and uploaded.|Tepside çalışmaya devam ediyor: videolar üretilip yüklenmeye devam eder.|Läuft im Infobereich weiter.|Sigue en la bandeja: los vídeos se siguen creando y subiendo.|Toujours actif dans la zone de notification.|Continua na bandeja: vídeos seguem sendo feitos e enviados.|Ancora attivo nell'area notifiche.|Работает в трее: видео продолжают создаваться и загружаться.|トレイで動作中：動画の作成と投稿は続きます。|仍在托盘运行：继续制作和上传视频。
 sec_drive|Reports to Google Drive|Google Drive'a raporlar|Berichte in Google Drive|Informes a Google Drive|Rapports vers Google Drive|Relatórios no Google Drive|Report su Google Drive|Отчёты в Google Drive|Googleドライブにレポート|报告保存到 Google Drive
-drive_connect|Connect Google Drive|Google Drive'ı bağla|Google Drive verbinden|Conectar Google Drive|Connecter Google Drive|Conectar Google Drive|Collega Google Drive|Подключить Google Drive|Googleドライブを接続|连接 Google Drive
 h_drive|Daily reports go to a private "SG Studio Reports" folder in your Drive. The app can only see files it made (drive.file). Turn on the Google Drive API in your Cloud project once. YouTube does not need to be reconnected.|Günlük raporlar Drive'ındaki gizli "SG Studio Reports" klasörüne gider. Uygulama sadece kendi oluşturduğu dosyaları görebilir (drive.file). Cloud projende Google Drive API'yi bir kez aç. YouTube'u yeniden bağlamana gerek yok.|Tagesberichte gehen in einen privaten Ordner "SG Studio Reports". Die App sieht nur eigene Dateien. Google Drive API einmal aktivieren. YouTube muss nicht neu verbunden werden.|Los informes van a la carpeta privada "SG Studio Reports". La app solo ve sus archivos. Activa la API de Google Drive una vez. No hace falta reconectar YouTube.|Les rapports vont dans un dossier privé « SG Studio Reports ». L'app ne voit que ses fichiers. Active l'API Google Drive une fois. Pas besoin de reconnecter YouTube.|Os relatórios vão para a pasta privada "SG Studio Reports". O app só vê seus arquivos. Ative a API do Google Drive uma vez. Não precisa reconectar o YouTube.|I report vanno nella cartella privata "SG Studio Reports". L'app vede solo i suoi file. Attiva una volta la API di Google Drive. Non serve ricollegare YouTube.|Отчёты идут в личную папку «SG Studio Reports». Приложение видит только свои файлы. Один раз включи Google Drive API. Переподключать YouTube не нужно.|日次レポートはドライブの非公開フォルダ「SG Studio Reports」へ。アプリは自分のファイルのみ参照。Drive APIを一度有効化。YouTubeの再接続は不要。|每日报告存入 Drive 私密文件夹“SG Studio Reports”。应用只能看到自己创建的文件。请启用一次 Google Drive API。无需重新连接 YouTube。
 f_drive_reports|Daily report to Drive|Günlük raporu Drive'a gönder|Tagesbericht in Drive|Informe diario a Drive|Rapport quotidien vers Drive|Relatório diário no Drive|Report giornaliero su Drive|Ежедневный отчёт в Drive|日次レポートをドライブへ|每日报告存 Drive
 sec_notify|Notifications|Bildirimler|Benachrichtigungen|Notificaciones|Notifications|Notificações|Notifiche|Уведомления|通知|通知
@@ -760,9 +697,6 @@ f_smtp_user|E-mail user|E-posta kullanıcısı|E-Mail-Benutzer|Usuario de correo
 f_smtp_pass|E-mail app password|E-posta uygulama şifresi|E-Mail-App-Passwort|Contraseña de aplicación|Mot de passe d'application|Senha de app|Password per app|Пароль приложения|アプリパスワード|应用专用密码
 h_smtp|For Gmail use an app password (Google account → Security), not your normal password. Stored encrypted.|Gmail için normal şifren değil, uygulama şifresi kullan (Google hesabı → Güvenlik). Şifreli saklanır.|Für Gmail ein App-Passwort nutzen. Verschlüsselt gespeichert.|En Gmail usa una contraseña de aplicación. Se guarda cifrada.|Pour Gmail, un mot de passe d'application. Stocké chiffré.|No Gmail use senha de app. Guardada criptografada.|Per Gmail usa una password per app. Salvata cifrata.|Для Gmail — пароль приложения. Хранится зашифрованным.|Gmailはアプリパスワードを使用。暗号化保存。|Gmail 请用应用专用密码。加密保存。
 f_email_to|Send reports to|Raporların gideceği adres|Berichte senden an|Enviar informes a|Envoyer les rapports à|Enviar relatórios para|Invia report a|Отправлять отчёты на|レポート送信先|报告发送至
-sec_platform_keys|Other platform keys|Diğer platform anahtarları|Schlüssel anderer Plattformen|Claves de otras plataformas|Clés des autres plateformes|Chaves de outras plataformas|Chiavi altre piattaforme|Ключи других платформ|他のプラットフォームのキー|其他平台密钥
-h_tiktok_keys|developers.tiktok.com → your app → Content Posting API. Redirect URI: http://127.0.0.1:8899/callback/|developers.tiktok.com → uygulaman → Content Posting API. Yönlendirme adresi: http://127.0.0.1:8899/callback/|developers.tiktok.com → App → Content Posting API. Redirect: http://127.0.0.1:8899/callback/|developers.tiktok.com → app → Content Posting API. Redirect: http://127.0.0.1:8899/callback/|developers.tiktok.com → app → Content Posting API. Redirect : http://127.0.0.1:8899/callback/|developers.tiktok.com → app → Content Posting API. Redirect: http://127.0.0.1:8899/callback/|developers.tiktok.com → app → Content Posting API. Redirect: http://127.0.0.1:8899/callback/|developers.tiktok.com → приложение → Content Posting API. Redirect: http://127.0.0.1:8899/callback/|developers.tiktok.com → アプリ → Content Posting API。リダイレクト: http://127.0.0.1:8899/callback/|developers.tiktok.com → 应用 → Content Posting API。回调: http://127.0.0.1:8899/callback/
-h_instagram_keys|developers.facebook.com → your app → Instagram API with Instagram login. Optional: lets the app make 60-day tokens.|developers.facebook.com → uygulaman → Instagram girişli Instagram API. İsteğe bağlı: 60 günlük token yapar.|developers.facebook.com → App → Instagram API. Optional: 60-Tage-Token.|developers.facebook.com → app → API de Instagram. Opcional: tokens de 60 días.|developers.facebook.com → app → API Instagram. Optionnel : jetons 60 jours.|developers.facebook.com → app → API do Instagram. Opcional: tokens de 60 dias.|developers.facebook.com → app → API Instagram. Opzionale: token 60 giorni.|developers.facebook.com → приложение → Instagram API. Необязательно: токены на 60 дней.|developers.facebook.com → アプリ → Instagram API。任意：60日トークン。|developers.facebook.com → 应用 → Instagram API。可选：60 天令牌。
 sec_web|Web panel|Web panel|Web-Panel|Panel web|Panneau web|Painel web|Pannello web|Веб-панель|Webパネル|网页面板
 f_web_enabled|Web panel on|Web paneli açık|Web-Panel an|Panel web activo|Panneau web actif|Painel web ligado|Pannello web attivo|Веб-панель вкл.|Webパネルを有効化|启用网页面板
 h_web|Queue, calendar, approvals, comments and stats in your browser.|Kuyruk, takvim, onaylar, yorumlar ve istatistikler tarayıcıda.|Warteschlange, Kalender, Freigaben, Kommentare im Browser.|Cola, calendario, aprobaciones y comentarios en el navegador.|File, calendrier, validations et commentaires dans le navigateur.|Fila, calendário, aprovações e comentários no navegador.|Coda, calendario, approvazioni e commenti nel browser.|Очередь, календарь, одобрения и комментарии в браузере.|キュー・カレンダー・承認・コメントをブラウザで。|在浏览器中查看队列、日历、审核和评论。
@@ -782,10 +716,6 @@ schema_problems|Settings to check|Kontrol edilmesi gereken ayarlar|Zu prüfende 
 # ---- 1.5 (en|tr; other languages fall back to English) — later rows replace earlier ones
 tab_inbox|Inbox|Gelen kutusu
 tab_account|Account|Hesap yönetimi
-g_create|Create|Üretim
-g_manage|Manage|Yönetim
-g_ideas|Ideas|Fikirler
-g_setup|Setup|Kurulum
 theme_aurora|Aurora (vivid)|Aurora (canlı)
 color_aurora|Aurora violet|Aurora moru
 color_cyan|Cyan|Turkuaz
@@ -854,37 +784,7 @@ f_refresh_auto|Apply refreshes without asking|Yenilemeleri sormadan uygula
 h_refresh_auto|Off = you approve each one in Account → Growth.|Kapalı = her birini Hesap → Büyüme'de sen onaylarsın.
 f_community_drafts|Community post drafts|Topluluk gönderisi taslakları
 h_community_drafts|3 drafts every week (poll, question, teaser). YouTube doesn't let apps post them: copy with one click.|Her hafta 3 taslak (anket, soru, tanıtım). YouTube uygulamaların paylaşmasına izin vermiyor: tek tıkla kopyala.
-an_overview|📊 Overview|📊 Genel bakış
-an_details|🔍 Details & A/B|🔍 Ayrıntılar & A/B
-an_days|days|gün
-an_nodata|Not enough data yet. Numbers appear after your first public videos (and once the YouTube Analytics API is on).|Henüz yeterli veri yok. İlk herkese açık videolardan sonra (ve YouTube Analytics API açıkken) görünür.
 an_vs_prev|vs. previous period|önceki döneme göre
-an_avg7|7-day average|7 günlük ortalama
-ak_views|Views|İzlenme
-ak_per_video|Views per video|Video başına izlenme
-ak_retention|Avg. watched|Ort. izlenme oranı
-ak_likes|Like rate|Beğeni oranı
-ak_subs|New subscribers|Yeni abone
-ak_videos|Videos published|Yayınlanan video
-ac_views_daily|📈 Daily views|📈 Günlük izlenme
-ac_per_video|🎯 Views of your latest videos|🎯 Son videolarının izlenmesi
-ac_heatmap|⏰ Best publishing times (views/hour)|⏰ En iyi yayın saatleri (izlenme/saat)
-ac_formats|🏆 Formats that work|🏆 İşe yarayan formatlar
-ac_retention_mix|⏱ How much of each video is watched|⏱ Videoların ne kadarı izleniyor
-ac_scatter|🔬 Watch rate vs views|🔬 İzlenme oranı ve izlenme
-ac_subs_videos|👥 Videos that bring subscribers|👥 Abone kazandıran videolar
-ac_top|Top videos|En iyi videolar
-ac_insights|What the numbers say|Rakamlar ne diyor
-in_few|At least 3 public videos with numbers are needed for insights.|Yorum için sayıları olan en az 3 herkese açık video gerekiyor.
-in_trend|Views are {dir} {p} compared with the previous period.|İzlenmeler önceki döneme göre {p} {dir}.
-in_up|up|arttı
-in_down|down|azaldı
-in_format|"{name}" is your strongest format ({x}× the weakest). Make more of it.|"{name}" en güçlü formatın (en zayıfın {x} katı). Bundan daha çok yap.
-in_time|Videos published on {day} around {hour} grow fastest.|{day} günü {hour} civarında yayınlanan videolar en hızlı büyüyor.
-in_ret_good|Viewers watch {p} of a video on average: great hooks, keep going.|İzleyiciler bir videonun ortalama {p} kadarını izliyor: kancalar çok iyi, böyle devam.
-in_ret_bad|Viewers watch {p} of a video on average. Shorter videos and a stronger first 2 seconds will help.|İzleyiciler bir videonun ortalama {p} kadarını izliyor. Daha kısa video ve daha güçlü ilk 2 saniye yardımcı olur.
-in_best|Best video: "{title}" ({v} views).|En iyi video: "{title}" ({v} izlenme).
-in_refresh|{n} old videos are far below your normal: new titles are suggested in Account → Growth.|{n} eski video normalinin çok altında: Hesap → Büyüme'de yeni başlıklar öneriliyor.
 acp_today|☀ Today|☀ Bugün
 acp_growth|🚀 Growth|🚀 Büyüme
 acp_fans|⭐ Fans|⭐ Hayranlar
@@ -1074,6 +974,127 @@ h_sfx_source|Built-in always works. Pixabay sounds: download them into your soun
 h_music_genre|Used to pick online music and files from your folder (put the genre in the file name, e.g. lofi_1.mp3).|Çevrim içi müzik ve klasöründen dosya seçerken kullanılır (dosya adına türü yaz, ör. lofi_1.mp3).
 h_smtp|For Gmail use an app password, not your normal password. Stored encrypted.|Gmail için normal şifreni değil uygulama şifresi kullan. Şifreli saklanır.
 h_send_reports|With a GitHub token: a numbers-only summary goes to the repo's Issues with the "report" label. The repo is public, so it is off by default.|GitHub token ile: sadece sayılardan oluşan özet repodaki Issues'a "report" etiketiyle gider. Repo herkese açık olduğu için varsayılan kapalı.
+st_drawing|Drawing the animation|Animasyon çiziliyor
+tab_ideas|Ideas|Fikirler
+vd_list|My videos|Videolarım
+st_numbers|Numbers|Sayılar
+st_videos|Video by video|Tek tek videolar
+set_simple|Settings|Ayarlar
+set_advanced|Advanced|Gelişmiş
+tab_app|App settings|Uygulama ayarları
+adv_details|Detailed analysis|Ayrıntılı analiz
+adv_hint|You don't need anything here for daily use. It is for those who want to fine-tune.|Günlük kullanımda buraya ihtiyacın yok. İnce ayar yapmak isteyenler için.
+today|Today|Bugün
+days_short|days|gün
+best|Best|En iyi
+more|More|Daha fazla
+col_look|Look|Tarz
+cal_when|Time|Saat
+look_auto|Automatic: best look for the topic|Otomatik: konuya en uygun tarz
+look_pixel|Pixel animation|Piksel animasyon
+look_vector|Vector drawing|Vektör çizim
+look_paper|Paper cut-out|Kağıt animasyon
+look_stock|Real footage|Gerçek görüntü
+hm_next|Next video|Sıradaki video
+hm_today|{n} of {of} videos published today|Bugün {of} videodan {n} tanesi yayında
+hm_week|Last 7 days|Son 7 gün
+hm_working|Working on it|Hazırlanıyor
+nt_fix|Fix it|Düzelt
+nt_look|Take a look|Bak
+nt_ai|The AI key is missing, so videos can't be written. The Gemini key is free.|Yapay zekâ anahtarı eksik, bu yüzden video metni yazılamıyor. Gemini anahtarı ücretsiz.
+nt_youtube|Your YouTube channel is not connected yet.|YouTube kanalın henüz bağlı değil.
+nt_paused|Everything is paused. No new videos are made.|Her şey duraklatıldı. Yeni video hazırlanmıyor.
+nt_review|{n} videos are waiting for your approval.|{n} video senin onayını bekliyor.
+nt_failed|The last video could not be made: {e}|Son video yapılamadı: {e}
+nt_hit|"{t}" got {x}× your usual views. A follow-up now is a good idea.|"{t}" normalinin {x} katı izlendi. Şimdi devamını yapmak iyi fikir.
+nt_followup|Make the follow-up|Devamını yap
+nt_manual|Autopilot is off. Videos are only made when you press the button.|Otomatik pilot kapalı. Video sadece sen düğmeye basınca yapılır.
+nt_fine|Everything is running fine.|Her şey yolunda.
+nm_days|{n} days|{n} gün
+nm_total|All views of the channel so far|Kanalın bugüne kadarki tüm izlenmesi
+nm_period|In this period|Bu dönemde
+nm_no_compare|Too early to compare|Karşılaştırmak için henüz erken
+nm_in_period|in this period|bu dönemde
+nm_per_video|Typical video|Sıradan bir video
+nm_per_sub|Middle value of {n} videos|{n} videonun orta değeri
+nm_watched|How much of a video people watch|İzleyenler videonun ne kadarını izliyor
+nm_watched_few|Only {n} of {of} videos have data, not reliable yet|{of} videodan sadece {n} tanesinin verisi var, henüz güvenilir değil
+nm_watched_none|YouTube has no watch data yet|YouTube'da henüz izleme verisi yok
+nm_daily|Views per day|Gün gün izlenme
+nm_estimate|YouTube finishes counting a day after 2–3 days. The last days are measured by the app.|YouTube bir günün sayımını 2–3 günde bitirir. Son günler uygulamanın kendi ölçümüdür.
+nm_refresh|Refresh|Yenile
+nm_updated|Updated {t}|Güncelleme: {t}
+nm_meaning|What does this mean?|Bu ne demek?
+nm_better|What works better?|Hangisi daha çok tutuyor?
+nm_by_look|Look|Tarz
+nm_by_format|Format|Anlatım
+nm_by_day|Day|Gün
+nm_first48|Views in 48 h|İlk 48 saat
+nm_enough|★ = the best with enough videos (at least {n}).|★ = yeterli videosu (en az {n}) olanların en iyisi.
+nm_not_enough|Too early to decide: every group needs at least {n} videos.|Karar vermek için erken: her grupta en az {n} video gerekiyor.
+mn_up|📈 Views went up {p} compared with the period before. Keep going like this.|📈 İzlenme önceki döneme göre {p} arttı. Böyle devam.
+mn_down|📉 Views went down {p} compared with the period before.|📉 İzlenme önceki döneme göre {p} düştü.
+mn_same|➡ Views are about the same as in the period before.|➡ İzlenme önceki dönemle hemen hemen aynı.
+mn_watch_good|⏱ People watch {p} of a video on average. That is strong for Shorts.|⏱ İzleyenler ortalama {p} izliyor. Shorts için güçlü bir oran.
+mn_watch_mid|⏱ People watch {p} of a video on average. A stronger first 3 seconds can lift it.|⏱ İzleyenler ortalama {p} izliyor. İlk 3 saniye güçlenirse artar.
+mn_watch_low|⏱ People watch only {p} of a video on average. The opening needs to grab faster.|⏱ İzleyenler ortalama sadece {p} izliyor. Açılış daha çabuk yakalamalı.
+mn_best|🚀 Your best one: "{t}", {x}× your usual result.|🚀 En iyi videon: "{t}", normalinin {x} katı.
+mn_hours|⏰ Your best publishing hours: {h}|⏰ Sana en çok izlenme getiren saatler: {h}
+mn_few|There is not enough data for a sure comment yet. It appears here as videos are published.|Kesin bir yorum için henüz yeterli veri yok. Videolar yayınlandıkça burada görünecek.
+vs_hint|Each video is compared with your own usual result in its first 48 hours. Click one to see why.|Her video, ilk 48 saatte senin normal sonucunla karşılaştırılır. Nedenini görmek için birine tıkla.
+vs_result|Result|Sonuç
+vs_why|Why?|Neden?
+vs_pick|Pick a video from the list|Listeden bir video seç
+vd_hit|Hit|Patladı
+vd_good|Good|İyi
+vd_normal|Normal|Normal
+vd_low|Weak|Zayıf
+vd_new|Too new|Çok yeni
+vx_hit|🚀 This one took off: {x}× your usual views in the first 48 hours. Make more on this subject.|🚀 Bu video patladı: ilk 48 saatte normalinin {x} katı izlendi. Bu konudan devam et.
+vx_good|👍 Better than usual ({x}×).|👍 Normalinden iyi ({x} katı).
+vx_normal|A usual result for your channel ({x}×).|Kanalın için normal bir sonuç ({x} katı).
+vx_low|👎 Below your usual result ({x}×). Usually the subject or the first seconds are the reason.|👎 Normalinin altında ({x} katı). Sebep genelde konu ya da ilk saniyelerdir.
+vx_new|⏳ Too early: a result needs 48 hours and at least 4 earlier videos to compare with.|⏳ Henüz erken: sonuç için 48 saat ve karşılaştıracak en az 4 eski video gerekiyor.
+vx_watch_good|⏱ Viewers watched {p} of it on average: strong.|⏱ İzleyenler ortalama {p} izledi: güçlü.
+vx_watch_mid|⏱ Viewers watched {p} of it on average: fine.|⏱ İzleyenler ortalama {p} izledi: fena değil.
+vx_watch_low|⏱ Viewers watched {p} of it on average: low.|⏱ İzleyenler ortalama {p} izledi: düşük.
+vx_start|After the first 3 seconds {p} were still watching.|İlk 3 saniyeden sonra izleyenlerin {p} kadarı hâlâ videodaydı.
+vx_drop|Most people left around second {s} ({p} at once). Something there was slow or unclear.|En çok kişi {s}. saniye civarında çıktı (bir anda {p}). Orada bir şey yavaş ya da anlaşılmaz kalmış.
+vx_no_curve|YouTube shows the second-by-second curve once a video has enough views.|YouTube saniye saniye grafiği, video yeterince izlenince gösterir.
+vx_still|Still watching|Hâlâ izleyen
+tr_title|What is taking off now|Şu an ne patlıyor
+tr_hint|× = how many times this Short beats its own channel's normal. High × means the subject worked, not the size of the channel.|× = bu Short kendi kanalının normalini kaça katladı. Yüksek ×, kanalın büyüklüğünün değil konunun tuttuğunu gösterir.
+tr_add|Add to my ideas|Fikirlerime ekle
+tr_added|Added. The next video uses it.|Eklendi. Sıradaki video bunu kullanacak.
+tr_scan|Search now|Şimdi ara
+tr_times|× normal|Kaç kat
+tr_age|Age|Yaşı
+tr_themes|Subjects that work on several channels|Birden fazla kanalda tutan konular
+tr_channels|{n} channels|{n} kanal
+ss_channel|Channel|Kanal
+ss_video|Video|Video
+ss_publish|Publishing|Yayın
+ss_quality|Free or best|Ücretsiz mi, en iyisi mi
+ss_topic|Subject|Konu
+ss_topic_h|What are the videos about?|Videolar ne hakkında?
+ss_lang|Video language|Video dili
+ss_look|Look of the videos|Video tarzı
+ss_look_h|Automatic picks pixel, vector, paper or real footage for each subject.|Otomatik; her konuya göre piksel, vektör, kağıt ya da gerçek görüntü seçer.
+ss_voice|Voice|Ses
+ss_count|Videos per day|Günde kaç video
+ss_times|Publishing times|Yayın saatleri
+ss_times_h|In your own local time.|Senin kendi saatinle.
+ss_review|Ask me before publishing|Yayından önce bana sor
+ss_review_h|Finished videos wait on the Videos page.|Biten videolar Videolar sayfasında bekler.
+ss_ai|Writer (AI)|Metin yazarı (yapay zekâ)
+ss_ai_h|Gemini: free, daily limit. Claude: best scripts, you pay per use.|Gemini: ücretsiz, günlük sınırı var. Claude: en iyi metinler, kullandıkça ödersin.
+ss_ai_key|AI key|Yapay zekâ anahtarı
+ss_engine|Narrator|Seslendirme
+ss_engine_h|Built-in voices are free. ElevenLabs sounds more human; it needs a key and a paid plan for bigger use.|Hazır sesler ücretsiz. ElevenLabs daha insansı; anahtar ister, çok kullanımda ücretlidir.
+ss_voice_free|Free: built-in voices|Ücretsiz: hazır sesler
+ss_voice_key|ElevenLabs key|ElevenLabs anahtarı
+src_followup|Follow-up|Devam videosu
+src_trend|Trend|Trend
 """
 
 

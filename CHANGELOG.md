@@ -1,5 +1,19 @@
 # Yenilikler
 
+## 2.0.0
+- 🎯 **Tek iş, çok iyi:** SG Studio artık sadece YouTube Shorts yapıyor. Uzun video, TikTok ve Instagram paylaşımı çıktı.
+- 🎬 **Animasyonlu videolar:** stok resim üstüne yazı yerine uygulamanın kendi çizdiği animasyonlar: **piksel**, **vektör çizim** ve **kağıt animasyon**. Gerçek görüntü de duruyor. Uygulama her konuya en uygun tarzı kendisi seçiyor, istersen tek tarz da seçebilirsin.
+- 🎙 **Çizim konuşmayı takip ediyor:** önce ses hazırlanıyor, sahneler cümlelere göre değişiyor.
+- 🔁 **Döngü:** videonun sonu başına bağlanıyor, tekrar başladığı belli olmuyor.
+- 🏠 **13 sayfa yerine 5 sayfa:** Ana sayfa, Videolar, Fikirler, İstatistik, Ayarlar. Ana sayfa, ilgilenmen gereken tek şeyi ve sıradaki videoyu gösteriyor. Az kullanılan her şey Ayarlar → **Gelişmiş**'te.
+- ⚙ **Tek sayfalık ayarlar:** konu, dil, tarz, süre, ses, günde kaç video, saatler, onay.
+- ✨ **Ücretsiz ya da en iyisi:** metin için Gemini (ücretsiz) veya Claude, seslendirme için hazır sesler (ücretsiz) veya ElevenLabs. Paralı olan çalışmazsa ses ücretsize geçiyor, video kaybolmuyor.
+- 🕒 **Sadece senin saatin:** uygulamanın hiçbir yerinde ABD saati yok. Eski saatlerin kendiliğinden senin saatine çevriliyor.
+- 📈 **Doğru ve anlaşılır istatistik:** bütün sayılar tek yerden hesaplanıyor, iki ekran artık farklı sayı göstermiyor. Her videonun sonucu tek kelime: Patladı / İyi / Normal / Zayıf / Çok yeni. Videoya tıklayınca izleyenlerin nerede çıktığı grafikte. Yeterli veri yoksa tahmin yürütmek yerine "henüz erken" yazıyor.
+- 🔥 **Yeni trend araması:** bir Short'un kendi kanalının normalini kaça katladığına bakıyor. Büyük kanalların zaten çok izlenen videoları değil, gerçekten tutan **konular** öne çıkıyor. Beğendiğini tek tıkla fikirlerine ekliyorsun.
+- 🚀 **Patlayan videoya devam:** bir video normalinin 2 katını geçince ana sayfa devamını önerir, tek tıkla yapılır.
+- 🪝 **Daha güçlü açılış:** her video için birkaç giriş cümlesi yazılıyor, en güçlüsü seçiliyor. Yakında yapılmış bir konu tekrar gelirse onayını bekliyor.
+
 ## 1.5.0
 - 🎬 **Yepyeni arayüz:** canlı renkler, yumuşak animasyonlar, kayan sayfa geçişleri, sol menüde gruplar (Üretim / Yönetim / Fikirler / Kurulum) ve bekleyen işler için rozetler. Sayfalar sade, sadece açık olan sayfa yenileniyor, uygulama daha hızlı.
 - 📊 **Ayrı Analiz sekmesi, çok detaylı grafikler:** Genel bakış ve Ayrıntılar & A/B. Günlük izlenme, abone büyümesi, gün-saat ısı haritası, format/tür karşılaştırması, izlenme oranı dağılımı, en iyi videolar ve otomatik yorumlar. Grafiklerin üstüne gelince değerler görünüyor. 7 / 30 / 90 gün seçimi.

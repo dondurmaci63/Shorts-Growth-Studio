@@ -14,11 +14,13 @@ from pathlib import Path
 from typing import Callable
 
 from . import (advisor, brain, brand, config, db, edit, errors, languages, media, originality, policy, power, quota,
-               reports, safety, stock, style, trends, updater, visuals)
+               reports, safety, stock, style, trends, tts, updater, visuals)
+from .drive import DriveError
 from .engine14 import Engine14
 from .engine15 import Engine15
 from .i18n import pct
 from .i18n import t
+from .inbox import InboxError
 from .llm import LLM, LLMBusy
 from .mpt import MoneyPrinter
 from .youtube import AnalyticsDisabled, YouTube, YouTubeError
@@ -48,7 +50,7 @@ def _parse_utc(text: str | None) -> dt.datetime | None:
 
 def is_temporary(e: Exception) -> bool:
     import requests
-    return isinstance(e, (LLMBusy, requests.ConnectionError, requests.Timeout))
+    return isinstance(e, (LLMBusy, tts.VoiceBusy, requests.ConnectionError, requests.Timeout))
 
 
 _yt_cache: dict[str, YouTube] = {}
@@ -204,7 +206,7 @@ class Engine(Engine15, Engine14):
             except Exception as e:
                 temporary = is_temporary(e)
                 log.error("[%s] %s failed: %s\n%s", ch["name"], name, e, traceback.format_exc())
-                if not temporary and not isinstance(e, SetupError):  # only real bugs go to the bug report
+                if not temporary and not isinstance(e, (SetupError, DriveError, InboxError)):  # only real bugs go to the bug report
                     errors.record(f"job:{base}", e)
                 reason = t("err_ai_busy", self.lang) if isinstance(e, LLMBusy) else e
                 msg = f"{t('error', self.lang)} ({t('job_' + base, self.lang)}): {reason}"
@@ -464,14 +466,15 @@ class Engine(Engine15, Engine14):
             if drawn:
                 base, narration, srt = drawn
             else:
-                task = self.mpt.make_video(plan["topic"], plan["script"], terms, ch, self.cfg["stock"]["source"],
-                                           self.cfg["moneyprinter"].get("max_generation_minutes", 30),
-                                           on_progress=progress, plain=True, materials=clips)
+                task = tts.with_voice(ch, lambda c: self.mpt.make_video(
+                    plan["topic"], plan["script"], terms, c, self.cfg["stock"]["source"],
+                    self.cfg["moneyprinter"].get("max_generation_minutes", 30),
+                    on_progress=progress, plain=True, materials=clips))
                 base = self.mpt.download(task["videos"][0], vdir / f"{stamp}.base.mp4")
             try:
                 self._set(ch, t("st_editing", L), 68)
                 if not drawn:
-                    narration, srt = self.mpt.narration(ch, plan["script"], vdir / f"{stamp}.parts")
+                    narration, srt = tts.narration(self.cfg, self.mpt, ch, plan["script"], vdir / f"{stamp}.parts")
                 music = (media.music(self.cfg, ch, st["music"], avoid=originality.recent_music(d))
                          if ch.get("music", "none") != "none" else None)
                 edited = edit.render(self.cfg, ch, base, narration, srt, plan, path, title,
@@ -509,9 +512,10 @@ class Engine(Engine15, Engine14):
                 (vdir / f"{stamp}.base.mp4").unlink(missing_ok=True)
                 style_note += " · engine captions"
             music = None
-            task = self.mpt.make_video(plan["topic"], plan["script"], terms, ch, self.cfg["stock"]["source"],
-                                       self.cfg["moneyprinter"].get("max_generation_minutes", 30),
-                                       music=self._music_for(ch), on_progress=progress, materials=clips)
+            task = tts.with_voice(ch, lambda c: self.mpt.make_video(
+                    plan["topic"], plan["script"], terms, c, self.cfg["stock"]["source"],
+                    self.cfg["moneyprinter"].get("max_generation_minutes", 30),
+                    music=self._music_for(ch), on_progress=progress, materials=clips))
             path = self.mpt.download(task["videos"][0], path)
             if not path.exists() or path.stat().st_size < 10_000:
                 raise RuntimeError("The rendered video file is empty or broken.")
@@ -539,9 +543,11 @@ class Engine(Engine15, Engine14):
         parts, base = vdir / f"{stamp}.parts", vdir / f"{stamp}.base.mp4"
         try:
             self._set(ch, t("st_drawing", L), 12)
-            narration, srt = self.mpt.narration(ch, plan["script"], parts)
+            began = time.time()
+            narration, srt = tts.narration(self.cfg, self.mpt, ch, plan["script"], parts)
             visuals.draw(self.cfg, ch, plan, narration, srt, base,
                          on_progress=lambda p: self._set(ch, f"{t('st_drawing', L)}: {pct(p, L)}", 15 + int(p * .5)))
+            log.info("Animation (%s) drawn in %.0f s", plan["visual_style"], time.time() - began)
             return base, narration, srt
         except Exception as e:  # never lose the video: real footage instead
             if is_temporary(e):

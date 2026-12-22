@@ -10,7 +10,6 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
-import statistics
 import queue
 import threading
 import time
@@ -20,31 +19,24 @@ from tkinter import messagebox
 
 import customtkinter as ctk
 
-from . import account, advisor, brain, charts, config, db, drive, inbox, storage
+from . import account, advisor, charts, config, db, drive, inbox, storage
 from .gui14 import APP_NAME, Studio14, open_path
-from .i18n import LANGUAGE_NAMES_EN, num, pct
+from .i18n import LANGUAGE_NAMES_EN, num
 
 log = logging.getLogger("shortsbot")
 MUTED = ("#5F6368", "#9AA0A6")
 ACCENT2 = "#FF4D9D"
 VIVID = ["#7C4DFF", "#FF4D9D", "#22D3EE", "#FFB020", "#34D399", "#F97316", "#60A5FA", "#E879F9"]
 
-# sidebar: (tab key, icon); None = a gap with a small heading
-NAV = [("g_create", None), ("tab_dashboard", "🏠"), ("tab_videos", "🎞"), ("tab_calendar", "🗓"),
-       ("tab_analytics", "📈"),
-       ("g_manage", None), ("tab_account", "💼"), ("tab_inbox", "✉"), ("tab_comments", "💬"),
-       ("g_ideas", None), ("tab_trends", "🔥"), ("tab_reports", "🧠"), ("tab_topics", "📝"),
-       ("g_setup", None), ("tab_channels", "📺"), ("tab_settings", "⚙"), ("tab_logs", "📜")]
-
 # settings sub-tabs: page key -> section keys shown on it
 CHANNEL_PAGES = [("cp_channel", ["sec_content", "sec_profile"]), ("cp_voice", ["sec_host"]),
                  ("cp_look", ["sec_style", "sec_captions"]), ("cp_video", ["sec_video"]),
-                 ("cp_publish", ["sec_publish", "sec_long", "sec_news", "sec_platforms"]),
+                 ("cp_publish", ["sec_publish", "sec_news"]),
                  ("cp_quality", ["sec_quality", "sec_policy"]),
                  ("cp_community", ["sec_community", "sec_comments14"]), ("cp_account", ["sec_account15"])]
 SETTINGS_PAGES = [("sp_general", ["sec_interface", "sec_background", "sec_updates", "sec_versions"]),
                   ("sp_ai", ["sec_ai"]), ("sp_media", ["sec_stock", "sec_media"]),
-                  ("sp_accounts", ["sec_google", "sec_drive", "sec_platform_keys"]),
+                  ("sp_accounts", ["sec_google", "sec_drive"]),
                   ("sp_notify", ["sec_notify", "sec_web"]), ("sp_engine", ["sec_engine", "sec_eco"])]
 
 
@@ -57,7 +49,8 @@ class NavView(ctk.CTkFrame):
         self.app = app
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
-        self.side = ctk.CTkScrollableFrame(self, width=196, fg_color=app.card_color, corner_radius=18)
+        self.side = ctk.CTkFrame(self, width=196, fg_color=app.card_color, corner_radius=18)
+        self.side.pack_propagate(False)
         self.side.grid(row=0, column=0, sticky="ns", padx=(0, 8))
         self.body = ctk.CTkFrame(self, fg_color="transparent")
         self.body.grid(row=0, column=1, sticky="nsew")
@@ -68,18 +61,14 @@ class NavView(ctk.CTkFrame):
         self.on_change = None
         self._anim = None
 
-    def heading(self, text: str) -> None:
-        ctk.CTkLabel(self.side, text=text.upper(), text_color=MUTED, anchor="w",
-                     font=ctk.CTkFont(size=10, weight="bold")).pack(fill="x", padx=14, pady=(12, 2))
-
     def add(self, name: str, icon: str = "") -> ctk.CTkFrame:
         page = ctk.CTkFrame(self.body, fg_color="transparent")
         self.pages[name] = page
         self.labels[name] = f"{icon}  {name}" if icon else name
-        b = ctk.CTkButton(self.side, text=self.labels[name], anchor="w", height=38, corner_radius=12,
+        b = ctk.CTkButton(self.side, text=self.labels[name], anchor="w", height=44, corner_radius=12,
                           fg_color="transparent", hover_color=self.app.hover_color, text_color=("#1F2430", "#DCE1F2"),
                           font=ctk.CTkFont(size=13), command=lambda n=name: self.set(n))
-        b.pack(fill="x", padx=8, pady=1)
+        b.pack(fill="x", padx=10, pady=(10 if len(self.pages) == 1 else 2, 2))
         self.buttons[name] = b
         if not self.current:
             self.set(name, animate=False)
@@ -295,216 +284,10 @@ class Studio15(Studio14):
         if self._poll15_n % 20 == 1 and isinstance(self.tabs, NavView):
             try:
                 d = self.d
-                self.tabs.badge(self.tab_names["tab_inbox"], account.inbox_counts(d).get("important", 0))
-                self.tabs.badge(self.tab_names["tab_account"], len(account.open_alerts(d)))
                 self.tabs.badge(self.tab_names["tab_videos"],
                                 d.one("SELECT COUNT(*) n FROM videos WHERE status='review'")["n"])
             except Exception as e:  # noqa: BLE001
                 log.debug("badges: %s", e)
-
-    # ------------------------------------------------------------ dashboard: today card
-    def _refresh_morning15(self):
-        latest = self.d.kv_get("morning_latest") or {}
-        if latest.get("body") and time.time() - latest.get("at", 0) < 20 * 3600:
-            body = latest["body"]
-        else:
-            _title, body = account.morning(self.cfg, self.ch, self.d, self.L)
-        self.dash_report.delete("1.0", "end")
-        self.dash_report.insert("1.0", body)
-
-    # ============================================================ analytics (detailed)
-    def _build_analytics(self, tab):
-        top = ctk.CTkFrame(tab, fg_color="transparent")
-        top.pack(fill="x", padx=4, pady=(2, 4))
-        self.an_view = ctk.CTkSegmentedButton(top, values=[self.tr("an_overview"), self.tr("an_details")],
-                                              command=lambda v: self._an_show(v), height=32,
-                                              font=ctk.CTkFont(size=13, weight="bold"))
-        self.an_view.pack(side="left")
-        self.an_period = ctk.CTkSegmentedButton(top, values=["7", "30", "90"], width=150,
-                                                command=lambda _v: self._refresh_analytics15())
-        self.an_period.set("30")
-        self.an_period.pack(side="right")
-        ctk.CTkLabel(top, text=self.tr("an_days"), text_color=MUTED).pack(side="right", padx=6)
-        self.an_over = ctk.CTkScrollableFrame(tab, fg_color="transparent")
-        self.an_det = ctk.CTkFrame(tab, fg_color="transparent")
-        Studio14._build_analytics(self, self.an_det)
-        o = self.an_over
-        o.grid_columnconfigure((0, 1), weight=1, uniform="an")
-        # KPI strip
-        strip = ctk.CTkFrame(o, fg_color="transparent")
-        strip.grid(row=0, column=0, columnspan=2, sticky="ew")
-        self.an_kpi = {}
-        for i, (key, icon, color) in enumerate([("views", "👁", VIVID[0]), ("per_video", "🎯", VIVID[1]),
-                                                ("retention", "⏱", VIVID[2]), ("likes", "❤", VIVID[3]),
-                                                ("subs", "👥", VIVID[4]), ("videos", "📤", VIVID[5])]):
-            strip.grid_columnconfigure(i, weight=1, uniform="k")
-            c = ctk.CTkFrame(strip, fg_color=self.card_color, corner_radius=16)
-            c.grid(row=0, column=i, sticky="ew", padx=4, pady=4)
-            ctk.CTkLabel(c, text=f"{icon}  {self.tr('ak_' + key)}", text_color=MUTED,
-                         font=ctk.CTkFont(size=11)).pack(anchor="w", padx=12, pady=(8, 0))
-            v = ctk.CTkLabel(c, text="–", font=ctk.CTkFont(size=22, weight="bold"), text_color=color)
-            v.pack(anchor="w", padx=12)
-            delta = ctk.CTkLabel(c, text="", font=ctk.CTkFont(size=11), text_color=MUTED)
-            delta.pack(anchor="w", padx=12)
-            spark = tk.Canvas(c, width=150, height=28, bg=self.card_color[1] if ctk.get_appearance_mode() == "Dark"
-                              else self.card_color[0], highlightthickness=0)
-            spark.pack(anchor="w", padx=10, pady=(0, 8))
-            self.an_kpi[key] = (v, delta, spark, color)
-        cards = [("views_daily", 1, 0, 2, 260), ("per_video", 2, 0, 1, 230), ("heatmap", 2, 1, 1, 230),
-                 ("formats", 3, 0, 1, 230), ("retention_mix", 3, 1, 1, 230), ("scatter", 4, 0, 1, 240),
-                 ("subs_videos", 4, 1, 1, 240)]
-        self.an_charts = {}
-        for key, row, col, span, h in cards:
-            card = self._card(o, self.tr("ac_" + key), row=row, column=col, columnspan=span, sticky="nsew",
-                              padx=4, pady=4)
-            self.an_charts[key] = self._canvas(card, h)
-        tcard = self._card(o, "🏆 " + self.tr("ac_top"), row=5, column=0, sticky="nsew", padx=4, pady=4)
-        self.an_top = self._tree(tcard, [("n", "#", 36), ("title", self.tr("col_title"), 300),
-                                         ("views", self.tr("col_views"), 70), ("vph", self.tr("col_vph"), 70),
-                                         ("ret", self.tr("col_ret"), 70), ("like", "❤ %", 60),
-                                         ("subs", self.tr("col_subs"), 60)], height=10)
-        self.an_top.bind("<Double-1>", lambda e: self._open_video(self.an_top))
-        icard = self._card(o, "💡 " + self.tr("ac_insights"), row=5, column=1, sticky="nsew", padx=4, pady=4)
-        self.an_insights = ctk.CTkTextbox(icard, wrap="word", fg_color="transparent", font=ctk.CTkFont(size=13),
-                                          height=260)
-        self.an_insights.pack(fill="both", expand=True, padx=8, pady=8)
-        self._an_show(self.tr("an_overview"))
-
-    def _an_show(self, label):
-        self.an_view.set(label)
-        if label == self.tr("an_overview"):
-            self.an_det.pack_forget()
-            self.an_over.pack(fill="both", expand=True)
-            self._refresh_analytics15()
-        else:
-            self.an_over.pack_forget()
-            self.an_det.pack(fill="both", expand=True)
-            Studio14._refresh_analytics(self)
-
-    def _refresh_analytics(self):
-        if getattr(self, "an_view", None) is not None and self.an_view.get() == self.tr("an_details"):
-            Studio14._refresh_analytics(self)
-        else:
-            self._refresh_analytics15()
-
-    def _refresh_analytics15(self):
-        d, L, th = self.d, self.L, self.chart_theme()
-        days = int(self.an_period.get() or 30)
-        nodata = self.tr("an_nodata")
-        fmt_n = lambda v: num(v, L, short=True)  # noqa: E731
-        fmt_p = lambda v: pct(v, L)  # noqa: E731
-        daily = account.daily_views(d, days * 2)
-        cur, prev = daily[-days:], daily[:-days]
-        rows = brain.performance_table(d, days)
-        rows_prev = [r for r in brain.performance_table(d, days * 2) if r not in rows]
-        withv = [r for r in rows if r.get("views") is not None]
-
-        def kpi(key, value, old, fmt, spark):
-            v, delta, canvas, color = self.an_kpi[key]
-            self._count_up(v, value, fmt)
-            if value is not None and old:
-                ch = 100 * (value - old) / old
-                delta.configure(text=("▲ " if ch >= 0 else "▼ ") + f"{abs(ch):.0f}% " + self.tr("an_vs_prev"),
-                                text_color="#34D399" if ch >= 0 else "#F87171")
-            else:
-                delta.configure(text="")
-            charts.sparkline(canvas, spark, color, canvas.cget("bg"))
-        v_now, v_old = sum(x for _, x in cur), sum(x for _, x in prev)
-        kpi("views", v_now, v_old, fmt_n, [x for _, x in cur])
-        per = statistics.median([r["views"] or 0 for r in withv]) if withv else None
-        per_old = [r["views"] or 0 for r in rows_prev if r.get("views") is not None]
-        kpi("per_video", per, statistics.median(per_old) if per_old else None, fmt_n,
-            [r["views"] or 0 for r in reversed(withv)][-20:])
-        rets = [r["avg_view_pct"] for r in withv if r.get("avg_view_pct")]
-        rets_old = [r["avg_view_pct"] for r in rows_prev if r.get("avg_view_pct")]
-        kpi("retention", statistics.mean(rets) if rets else None, statistics.mean(rets_old) if rets_old else None,
-            fmt_p, [r["avg_view_pct"] or 0 for r in reversed(withv)][-20:])
-        likes = [r["like_rate_pct"] for r in withv if r.get("like_rate_pct") is not None]
-        kpi("likes", statistics.mean(likes) if likes else None, None, lambda v: f"{v:.1f}%",
-            [r.get("like_rate_pct") or 0 for r in reversed(withv)][-20:])
-        subs = [v for _, v in account.subs_series(d, days)]
-        known = [v for v in subs if v is not None]
-        gained = sum((r.get("subs_gained") or 0) for r in withv) or (known[-1] - known[0] if len(known) > 1 else None)
-        kpi("subs", gained, None, lambda v: ("+" if v >= 0 else "") + num(v, L, True),
-            [v or 0 for v in subs])
-        kpi("videos", len(rows), len(rows_prev) or None, lambda v: num(v, L),
-            [sum(1 for r in rows if dt.date.fromtimestamp(r["live_at"]).isoformat() == day) for day, _ in cur])
-
-        # big daily chart: views + 7-day average
-        labels = [f"{day[8:10]}.{day[5:7]}" for day, _ in cur]
-        vals = [x for _, x in cur]
-        avg7 = [sum(vals[max(0, i - 6):i + 1]) / len(vals[max(0, i - 6):i + 1]) for i in range(len(vals))]
-        self.an_charts["views_daily"].show(*charts.area(labels, [(self.tr("col_views"), vals, self.accent),
-                                                                (self.tr("an_avg7"), avg7, "#22D3EE")], th, fmt_n, nodata))
-        last = list(reversed(withv))[-24:]
-        self.an_charts["per_video"].show(*charts.bars([f"#{i + 1}" for i in range(len(last))],
-                                                      [r["views"] or 0 for r in last], th, fmt_n, nodata))
-        # heatmap weekday x hour (views per hour of videos published then)
-        zone = config.zone(self.ch.get("timezone"))
-        grid: list[list[list[float]]] = [[[] for _ in range(24)] for _ in range(7)]
-        for r in brain.performance_table(d, max(days, 60)):
-            if r.get("views") is None:
-                continue
-            t0 = dt.datetime.fromtimestamp(r["live_at"], zone)
-            grid[t0.weekday()][t0.hour].append(r["views_per_hour"])
-        matrix = [[(sum(c) / len(c)) if c else None for c in row] for row in grid]
-        days_lbl = [self.tr("day_" + k)[:3] for k in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")]
-        self.an_charts["heatmap"].show(*charts.heatmap(days_lbl, [f"{h:02d}" for h in range(24)], matrix, th,
-                                                       lambda v: num(v, L, True) + "/h", nodata))
-        from . import analytics
-        comp = analytics.compare(d, "format")[:8]
-        self.an_charts["formats"].show(*charts.bars([c["group"] or "–" for c in comp],
-                                                    [c["median_vph"] or 0 for c in comp], th,
-                                                    lambda v: num(v, L, True) + "/h", nodata, colors=VIVID,
-                                                    horizontal=True))
-        buckets = [("<30%", 0, 30), ("30–50%", 30, 50), ("50–70%", 50, 70), ("70–90%", 70, 90), ("90%+", 90, 1000)]
-        parts = [(lab, sum(1 for x in rets if lo <= x < hi), VIVID[i]) for i, (lab, lo, hi) in enumerate(buckets)]
-        self.an_charts["retention_mix"].show(*charts.donut(parts, th, fmt_p(statistics.mean(rets)) if rets else "–",
-                                                           nodata))
-        pts = [(r["avg_view_pct"], r["views"] or 0, r["title"] or "") for r in withv if r.get("avg_view_pct")]
-        self.an_charts["scatter"].show(*charts.scatter(pts, th, self.tr("col_ret"), self.tr("col_views"),
-                                                       fmt_p, fmt_n, nodata))
-        top_subs = sorted([r for r in withv if r.get("subs_gained")], key=lambda r: -(r["subs_gained"] or 0))[:8]
-        self.an_charts["subs_videos"].show(*charts.bars([(r["title"] or "")[:30] for r in top_subs],
-                                                        [r["subs_gained"] for r in top_subs], th,
-                                                        lambda v: "+" + num(v, L), nodata, colors=VIVID[2:] + VIVID[:2],
-                                                        horizontal=True))
-        best = sorted(withv, key=lambda r: -(r["views"] or 0))[:30]
-        self._fill(self.an_top, [(f"t{i}:{r['youtube_id']}", (i + 1, r["title"], fmt_n(r["views"]),
-                                                             fmt_n(r["views_per_hour"]),
-                                                             fmt_p(r["avg_view_pct"]) if r.get("avg_view_pct") else "–",
-                                                             f"{r['like_rate_pct']:.1f}" if r.get("like_rate_pct") is not None else "–",
-                                                             num(r.get("subs_gained"), L)))
-                                 for i, r in enumerate(best)])
-        self.an_insights.delete("1.0", "end")
-        self.an_insights.insert("1.0", "\n\n".join(self._insights(rows, withv, comp, matrix, days_lbl, v_now, v_old)))
-
-    def _insights(self, rows, withv, comp, matrix, days_lbl, v_now, v_old) -> list[str]:
-        tr, L = self.tr, self.L
-        out = []
-        if len(withv) < 3:
-            return ["📭 " + tr("in_few")]
-        if v_old:
-            ch = 100 * (v_now - v_old) / v_old
-            out.append(("📈 " if ch >= 0 else "📉 ") + tr("in_trend").format(p=f"{abs(ch):.0f}%",
-                                                                             dir=tr("in_up") if ch >= 0 else tr("in_down")))
-        if comp and len(comp) > 1 and comp[0].get("median_vph"):
-            out.append("🏆 " + tr("in_format").format(name=comp[0]["group"], x=f"{comp[0]['median_vph'] / max(comp[-1]['median_vph'] or 1, 1):.1f}"))
-        cells = [(v, i, j) for i, row in enumerate(matrix) for j, v in enumerate(row) if v]
-        if len(cells) >= 4:
-            v, i, j = max(cells)
-            out.append("⏰ " + tr("in_time").format(day=days_lbl[i], hour=f"{j:02d}:00"))
-        rets = [r["avg_view_pct"] for r in withv if r.get("avg_view_pct")]
-        if rets:
-            m = statistics.mean(rets)
-            out.append("⏱ " + tr("in_ret_good" if m >= 70 else "in_ret_bad").format(p=pct(m, L)))
-        if withv:
-            top = max(withv, key=lambda r: r["views"] or 0)
-            out.append("⭐ " + tr("in_best").format(title=(top["title"] or "")[:60], v=num(top["views"], L, True)))
-        weak = account.refresh_candidates(self.d)
-        if weak:
-            out.append("🔄 " + tr("in_refresh").format(n=len(weak)))
-        return out
 
     # ============================================================ account management
     def _build_account(self, tab):
@@ -575,7 +358,7 @@ class Studio15(Studio14):
         if a and a.get("link"):
             webbrowser.open(a["link"])
         elif a and a["kind"] == "mail":
-            self.tabs.set(self.tab_names["tab_inbox"])
+            self._goto("tab_inbox")
 
     def _alert_done(self):
         for s in self.acc_alerts.selection():
@@ -679,7 +462,7 @@ class Studio15(Studio14):
                 for s in self.fan_tree.selection())
         if n:
             self.toast("❤ " + self.tr("fan_thanked").format(n=n), actions=[(self.tr("tab_comments"),
-                       lambda: self.tabs.set(self.tab_names["tab_comments"]))])
+                       lambda: self._goto("tab_comments"))])
 
     # --- sponsor
     def _acc_build_sponsor(self, f):
@@ -702,7 +485,7 @@ class Studio15(Studio14):
         self.sp_offers = self._tree(o, [("date", self.tr("col_date"), 90), ("name", self.tr("ib_from"), 180),
                                         ("title", self.tr("ib_subject"), 300), ("amount", self.tr("ib_amount"), 100),
                                         ("risk", "⚠", 40)], height=8)
-        self.sp_offers.bind("<Double-1>", lambda e: self.tabs.set(self.tab_names["tab_inbox"]))
+        self.sp_offers.bind("<Double-1>", lambda e: self._goto("tab_inbox"))
 
     def _make_media_kit(self):
         ch = self.ch
@@ -870,7 +653,7 @@ class Studio15(Studio14):
         f.grid_columnconfigure(0, weight=1)
         f.grid_rowconfigure(0, weight=1)
         self.sec_tree = self._tree(c, [("name", self.tr("col_name"), 180), ("yt", "YouTube", 140),
-                                       ("gm", "Gmail", 70), ("dr", "Drive", 70), ("pl", self.tr("an_platform"), 140),
+                                       ("gm", "Gmail", 70), ("dr", "Drive", 70), 
                                        ("last", self.tr("sec_last_upload"), 110), ("al", "🚨", 50),
                                        ("ap", self.tr("autopilot"), 90)], height=10)
         self.sec_info = ctk.CTkLabel(c, text="", justify="left", anchor="w", wraplength=1100)
@@ -957,9 +740,8 @@ class Studio15(Studio14):
         out = []
         for r in rows:
             last = dt.datetime.fromtimestamp(r["last_upload"]).strftime("%d.%m %H:%M") if r["last_upload"] else "–"
-            plat = ", ".join(f"{k} {'✓' if v else '⚠'}" for k, v in r["platforms"].items()) or "–"
             out.append((r["id"], (r["name"], names.get(r["youtube"], r["youtube"]), "✓" if r["gmail"] else "–",
-                                  "✓" if r["drive"] else "–", plat, last, r["alerts"] or "",
+                                  "✓" if r["drive"] else "–", last, r["alerts"] or "",
                                   "✓" if r["autopilot"] else "–")))
         self._fill(self.sec_tree, out)
         if rows:
@@ -1226,8 +1008,8 @@ class Studio15(Studio14):
                  "sticker_source": "sticker_map", "music": "music_map", "voice_gender": "gender_map",
                  "voice_energy": "energy_map", "video_length": "length_map", "captions": "captions_map",
                  "subtitle_position": "subpos_map", "privacy_status": "privacy_map", "category_id": "cat_map",
-                 "timezone": "tz_map", "tone": "tone_map", "caption_highlight": "hl_map", "caption_pos": "pos_map",
-                 "comment_moderation": "mod_map", "longform_day": "day_map"}
+                 "tone": "tone_map", "caption_highlight": "hl_map", "caption_pos": "pos_map",
+                 "comment_moderation": "mod_map"}
 
     def _set_form_value(self, key: str, value) -> None:
         w = self.cf.get(key)
@@ -1257,7 +1039,8 @@ class Studio15(Studio14):
 
     def _best_settings_fast(self):
         """One click: every setting gets its best value in about a second; AI fine-tuning follows quietly."""
-        self._save_channel(quiet=True)
+        if self.cf:
+            self._save_channel(quiet=True)
         ch, d = self.ch, self.d
         t0 = time.time()
         items = advisor.suggest(self.cfg, ch, d, llm=None)
@@ -1347,32 +1130,7 @@ class Studio15(Studio14):
             self._ui(done)
         threading.Thread(target=work, daemon=True, name="best-ai").start()
 
-    # ============================================================ smart refresh (only the visible page)
-    def _page_refreshers(self) -> dict:
-        return {
-            "tab_dashboard": [self._refresh_health, self._refresh_kpis, self._refresh_videos, self._refresh_trends,
-                              self._draw_chart, self._refresh_morning15],
-            "tab_videos": [self._refresh_videos], "tab_calendar": [self._refresh_calendar],
-            "tab_comments": [self._refresh_comments], "tab_analytics": [self._refresh_analytics],
-            "tab_trends": [self._refresh_trends], "tab_reports": [self._refresh_reports],
-            "tab_topics": [self._refresh_topics], "tab_channels": [self._refresh_channels_list, self._refresh_yt_state],
-            "tab_settings": [self._refresh_secret_state], "tab_inbox": [self._refresh_inbox15],
-            "tab_account": [self._refresh_account15], "tab_logs": [],
-        }
-
-    def _refresh_page(self, key: str) -> None:
-        for fn in self._page_refreshers().get(key, []):
-            try:
-                fn()
-            except Exception as e:  # one broken panel must not stop the others
-                log.error("UI refresh %s: %s", getattr(fn, "__name__", fn), e)
-
+    # ============================================================ pages
     def _current_key(self) -> str:
         cur = self.tabs.get()
         return next((k for k, v in self.tab_names.items() if v == cur), "tab_dashboard")
-
-    def _on_page(self, name: str) -> None:
-        key = next((k for k, v in self.tab_names.items() if v == name), "")
-        if key in getattr(self, "_stale", set()):
-            self._stale.discard(key)
-            self.after(30, lambda: self._refresh_page(key))

@@ -12,7 +12,7 @@ import sys
 log = logging.getLogger("shortsbot")
 PREFIX = "enc1:"
 SECRET_NAMES = ("api_key", "github_token", "pixabay_api_key", "pexels_api_key", "coverr_api_key",
-                "freesound_api_key", "telegram_token", "smtp_password", "client_secret", "app_secret",
+                "freesound_api_key", "elevenlabs_api_key", "telegram_token", "smtp_password", "client_secret", "app_secret",
                 "web_token")
 
 

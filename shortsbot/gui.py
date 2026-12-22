@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections
 import datetime as dt
 import json
 import logging
@@ -19,12 +20,13 @@ from tkinter import filedialog, messagebox, ttk
 
 import customtkinter as ctk
 
-from . import (__version__, account, actions, advisor, brain, charts, config, db, edit, errors, languages, media,
-               power, quota, schema, style, updater)
+from . import (__version__, actions, advisor, charts, config, db, edit, errors, languages, media, schema, style,
+               tts, updater)
 from .engine import Engine, forget_connection, is_connected, youtube_for
-from .gui14 import APP_NAME, video_row_times
-from .gui15 import CHANNEL_PAGES, NAV, SETTINGS_PAGES, NavView, Pager, Studio15
-from .i18n import LANGUAGE_NAMES_EN, UI_LANGUAGES, num, pct, t
+from .gui14 import APP_NAME
+from .gui15 import CHANNEL_PAGES, SETTINGS_PAGES, NavView, Pager
+from .gui20 import NAV, Studio20
+from .i18n import UI_LANGUAGES, num, pct, t
 from .llm import LLM, PROVIDERS
 
 log = logging.getLogger("shortsbot")
@@ -108,7 +110,7 @@ class QueueLogHandler(logging.Handler):
 sanitize = errors.sanitize
 
 
-class App(Studio15, ctk.CTk):
+class App(Studio20, ctk.CTk):
     def __init__(self, start_hidden: bool = False):
         self.cfg = config.load()
         self.L = self.cfg["ui"]["language"]
@@ -135,6 +137,8 @@ class App(Studio15, ctk.CTk):
         self.engine = Engine(self.cfg)
         self._init_tray()
         self.log_q: queue.Queue = queue.Queue()
+        self.log_lines: collections.deque = collections.deque(maxlen=2000)
+        self.log_box = None
         h = QueueLogHandler(self.log_q)
         h.setFormatter(logging.Formatter("%(asctime)s  %(message)s", "%H:%M:%S"))
         logging.getLogger("shortsbot").addHandler(h)
@@ -247,28 +251,11 @@ class App(Studio15, ctk.CTk):
         self.glow.grid(row=1, column=0, sticky="ew")
         self.tabs = NavView(self, self)  # 1.5: sidebar instead of a row of tabs
         self.tabs.grid(row=2, column=0, sticky="nsew", padx=10, pady=(8, 10))
-        self.tab_names = {k: self.tr(k) for k, icon in NAV if icon}
+        self.tab_names = {k: self.tr(k) for k, _icon in NAV}
         for k, icon in NAV:
-            if icon:
-                self.tabs.add(self.tab_names[k], icon)
-            else:
-                self.tabs.heading(self.tr(k))
-        self._stale: set[str] = set()
+            self.tabs.add(self.tab_names[k], icon)
         self.tabs.on_change = self._on_page
-        tab = lambda k: self.tabs.tab(self.tab_names[k])  # noqa: E731
-        self._build_dashboard(tab("tab_dashboard"))
-        self._build_videos(tab("tab_videos"))
-        self._build_calendar(tab("tab_calendar"))
-        self._build_comments(tab("tab_comments"))
-        self._build_analytics(tab("tab_analytics"))
-        self._build_account(tab("tab_account"))
-        self._build_inbox(tab("tab_inbox"))
-        self._build_trends(tab("tab_trends"))
-        self._build_reports(tab("tab_reports"))
-        self._build_topics(tab("tab_topics"))
-        self._build_channels(tab("tab_channels"))
-        self._build_settings(tab("tab_settings"))
-        self._build_logs(tab("tab_logs"))
+        self._build_pages()
 
     def _build_header(self):
         head = ctk.CTkFrame(self, fg_color=CARD, corner_radius=0)
@@ -325,79 +312,6 @@ class App(Studio15, ctk.CTk):
         self._bug_count = -1
         self._refresh_channel_menu()
 
-    # ----------------------------------------------------------- dashboard
-    def _build_dashboard(self, tab):
-        tab.grid_columnconfigure((0, 1, 2), weight=1)
-        tab.grid_rowconfigure((2, 3), weight=1)
-        kpis = ctk.CTkFrame(tab, fg_color="transparent")
-        kpis.grid(row=0, column=0, columnspan=3, sticky="ew")
-        self.kpi = {}
-        tiles = [("subs", "👥", "kpi_subs", "#7C4DFF"), ("views7", "👁", "kpi_views7", "#FF4D9D"),
-                 ("total", "📊", "kpi_total", "#22D3EE"), ("retention", "⏱", "kpi_retention", "#FFB020"),
-                 ("today", "📤", "kpi_today", "#34D399"), ("next", "⏰", "kpi_next", "#F97316")]
-        for i, (key, icon, label, color) in enumerate(tiles):
-            kpis.grid_columnconfigure(i, weight=1, uniform="kpi")
-            c = ctk.CTkFrame(kpis, fg_color=CARD, corner_radius=18)
-            c.grid(row=0, column=i, sticky="ew", padx=4, pady=4)
-            ctk.CTkFrame(c, height=4, corner_radius=2, fg_color=color).pack(fill="x", padx=14, pady=(10, 0))
-            ctk.CTkLabel(c, text=f"{icon}  {self.tr(label)}", text_color=MUTED,
-                         font=ctk.CTkFont(size=12)).pack(anchor="w", padx=14, pady=(6, 0))
-            v = ctk.CTkLabel(c, text="–", font=ctk.CTkFont(size=26, weight="bold"), text_color=color)
-            v.pack(anchor="w", padx=14, pady=(0, 10))
-            self.kpi[key] = v
-
-        acts = ctk.CTkFrame(tab, fg_color="transparent")
-        acts.grid(row=1, column=0, columnspan=3, sticky="ew", pady=4)
-        for i, (text, job, primary) in enumerate([(self.tr("btn_produce"), "produce", True),
-                                                  (self.tr("btn_trends"), "trends", False),
-                                                  (self.tr("btn_stats"), "stats", False),
-                                                  (self.tr("btn_report"), "report", False)]):
-            acts.grid_columnconfigure(i, weight=1)
-            self._btn(acts, text, lambda j=job: self._run(j), primary=primary, height=46,
-                      font=ctk.CTkFont(size=14, weight="bold")).grid(row=0, column=i, sticky="ew", padx=4)
-
-        hrow = ctk.CTkFrame(tab, fg_color=CARD, corner_radius=12)
-        hrow.grid(row=4, column=0, columnspan=3, sticky="ew", padx=4, pady=(4, 0))
-        self.health = {}
-        for i, key in enumerate(("mode", "ai", "stock", "yt", "engine", "quota")):
-            hrow.grid_columnconfigure(i, weight=1)
-            lbl = ctk.CTkLabel(hrow, text="●", font=ctk.CTkFont(size=12, weight="bold"))
-            lbl.grid(row=0, column=i, padx=10, pady=6)
-            self.health[key] = lbl
-        yrow = ctk.CTkFrame(tab, fg_color=CARD, corner_radius=12)
-        yrow.grid(row=5, column=0, columnspan=3, sticky="ew", padx=4, pady=(4, 0))
-        yrow.grid_columnconfigure((1, 3), weight=1)
-        self.ypp = {}
-        ctk.CTkLabel(yrow, text="💵 " + self.tr("ypp_title"), font=ctk.CTkFont(size=12, weight="bold"),
-                     text_color=self.accent).grid(row=0, column=0, rowspan=2, padx=(12, 8), pady=6)
-        for col, key in ((1, "subs"), (3, "views")):
-            lbl = ctk.CTkLabel(yrow, text="–", font=ctk.CTkFont(size=12), anchor="w")
-            lbl.grid(row=0, column=col, sticky="ew", padx=8, pady=(6, 0))
-            bar = ctk.CTkProgressBar(yrow, height=8, progress_color=self.accent)
-            bar.set(0)
-            bar.grid(row=1, column=col, sticky="ew", padx=8, pady=(0, 6))
-            self.ypp[key] = (lbl, bar)
-        self.best_hours_lbl = ctk.CTkLabel(yrow, text="", font=ctk.CTkFont(size=12), text_color=MUTED)
-        self.best_hours_lbl.grid(row=0, column=4, rowspan=2, padx=12)
-
-        chart = self._card(tab, "📈 " + self.tr("chart_title"), row=2, column=0, columnspan=2, sticky="nsew",
-                           padx=4, pady=4)
-        self.chart = self._canvas(chart, 200)  # 1.5: animated chart with hover values
-        rep = self._card(tab, "☀ " + self.tr("mo_card"), row=2, column=2, sticky="nsew", padx=4, pady=4)
-        self.dash_report = ctk.CTkTextbox(rep, wrap="word", fg_color="transparent", font=ctk.CTkFont(size=13))
-        self.dash_report.pack(fill="both", expand=True, padx=8, pady=8)
-        vids = self._card(tab, "🎞 " + self.tr("recent_videos"), row=3, column=0, columnspan=2, sticky="nsew",
-                          padx=4, pady=4)
-        self.dash_videos = self._tree(vids, [("date", self.tr("col_date"), 110), ("title", self.tr("col_title"), 380),
-                                             ("status", self.tr("col_status"), 90), ("views", self.tr("col_views"), 80),
-                                             ("likes", self.tr("col_likes"), 70), ("ret", self.tr("col_ret"), 80)],
-                                      height=6)
-        self.dash_videos.bind("<Double-1>", lambda e: self._open_video(self.dash_videos))
-        trs = self._card(tab, "🔥 " + self.tr("growing_now"), row=3, column=2, sticky="nsew", padx=4, pady=4)
-        self.dash_trends = self._tree(trs, [("title", self.tr("col_title"), 260), ("vph", self.tr("col_vph"), 70)],
-                                      height=6)
-        self.dash_trends.bind("<Double-1>", lambda e: self._open_video(self.dash_trends))
-
     # -------------------------------------------------------------- videos
     def _build_videos(self, tab):
         top = ctk.CTkFrame(tab, fg_color="transparent")
@@ -408,8 +322,6 @@ class App(Studio15, ctk.CTk):
                                                  command=lambda _v: self._refresh_videos())
         self.vid_filter.set(self.vid_groups["all"])
         self.vid_filter.pack(side="left")
-        ctk.CTkButton(top, text=self.tr("open_videos_folder"), width=160, fg_color="#444",
-                      command=lambda: self._open_folder(config.channel_dir(self.ch["id"]) / "videos")).pack(side="right")
         bar = ctk.CTkFrame(tab, fg_color="transparent")
         bar.pack(fill="x", padx=6, pady=(4, 0))
         self.review_bar = bar
@@ -418,17 +330,15 @@ class App(Studio15, ctk.CTk):
         self._btn(bar, "✓ " + self.tr("approve"), self._approve_selected, primary=True, width=120).pack(side="left", padx=3)
         ctk.CTkButton(bar, text="✗ " + self.tr("reject"), width=90, fg_color="#B71C1C",
                       hover_color="#7F0000", command=self._reject_selected).pack(side="left", padx=3)
-        for text, cmd in (("✏ " + self.tr("edit"), self._edit_selected), ("↻ " + self.tr("retry"), self._retry_selected),
-                          ("⏰ " + self.tr("delay_1h"), self._delay_selected),
-                          ("⏹ " + self.tr("cal_cancel"), self._cancel_selected)):
-            ctk.CTkButton(bar, text=text, width=90, fg_color="#444", command=cmd).pack(side="left", padx=3)
-        ctk.CTkLabel(bar, text=self.tr("videos_hint14"), text_color=MUTED, font=ctk.CTkFont(size=11)).pack(side="left", padx=8)
+        ctk.CTkButton(bar, text="✏ " + self.tr("edit"), width=90, fg_color="#444",
+                      command=self._edit_selected).pack(side="left", padx=3)
+        more = ctk.CTkButton(bar, text=self.tr("more") + " ▾", width=80, fg_color="#444")
+        more.configure(command=lambda: self._more_menu(more))
+        more.pack(side="left", padx=3)
         self.videos_tree = self._tree(tab, [
             ("date", self.tr("col_date"), 105), ("title", self.tr("col_title"), 330),
-            ("kind", self.tr("cal_kind"), 70), ("status", self.tr("col_status"), 120),
-            ("local", self.tr("cal_when_local"), 100), ("aud", self.tr("cal_when_aud"), 100),
-            ("in", self.tr("cal_in"), 75), ("views", self.tr("col_views"), 70), ("likes", self.tr("col_likes"), 60),
-            ("ret", self.tr("col_ret"), 70), ("subs", self.tr("col_subs"), 55)], height=16)
+            ("look", self.tr("col_look"), 80), ("status", self.tr("col_status"), 120),
+            ("local", self.tr("cal_when"), 100), ("in", self.tr("cal_in"), 85), ("views", self.tr("col_views"), 80), ("ret", self.tr("col_ret"), 80)], height=16)
         self.videos_tree.bind("<Double-1>", lambda e: self._open_video(self.videos_tree))
         self.videos_tree.bind("<<TreeviewSelect>>", lambda e: self._show_video_detail())
         self.video_detail = ctk.CTkTextbox(tab, height=150, wrap="word")
@@ -498,21 +408,6 @@ class App(Studio15, ctk.CTk):
             text = f"{self.tr('error').upper()}: {v['error']}\n\n" + text
         self.video_detail.delete("1.0", "end")
         self.video_detail.insert("1.0", text)
-
-    # -------------------------------------------------------------- trends
-    def _build_trends(self, tab):
-        tab.grid_columnconfigure(0, weight=3)
-        tab.grid_columnconfigure(1, weight=2)
-        tab.grid_rowconfigure(0, weight=1)
-        left = self._card(tab, "🔥 " + self.tr("trends_title"), row=0, column=0, sticky="nsew", padx=4, pady=4)
-        self.trends_tree = self._tree(left, [
-            ("title", self.tr("col_title"), 360), ("channel", self.tr("col_channel"), 140),
-            ("views", self.tr("col_views"), 80), ("vph", self.tr("col_vph"), 80),
-            ("age", self.tr("col_age"), 70)], height=22)
-        self.trends_tree.bind("<Double-1>", lambda e: self._open_video(self.trends_tree))
-        right = self._card(tab, "🧠 " + self.tr("trend_comment"), row=0, column=1, sticky="nsew", padx=4, pady=4)
-        self.trend_text = ctk.CTkTextbox(right, wrap="word", font=ctk.CTkFont(size=13))
-        self.trend_text.pack(fill="both", expand=True, padx=8, pady=8)
 
     # ------------------------------------------------------------- reports
     def _build_reports(self, tab):
@@ -630,7 +525,7 @@ class App(Studio15, ctk.CTk):
         self.yt_state.pack(side="left", padx=8)
         r += 1
         foot = sf.footer
-        self._btn(foot, "💾 " + self.tr("save_channel"), self._save_channel, primary=True, height=40).pack(side="left")
+        self._btn(foot, self.tr("save_channel"), self._save_channel, primary=True, height=40).pack(side="left")
         self.best_btn = ctk.CTkButton(foot, text="✨ " + self.tr("best_settings_one"), height=40, fg_color="#FF4D9D",
                                       hover_color="#E03E89", font=ctk.CTkFont(size=13, weight="bold"),
                                       command=self._best_settings)
@@ -755,16 +650,7 @@ class App(Studio15, ctk.CTk):
 
         self._section(sf, r, self.tr("sec_publish")); r += 1
         f(r, "autopilot", self.tr("autopilot"), ch["autopilot"], kind="switch"); r += 1
-        self.tz_map = {self.tr("tz_local"): ""}
-        self.tz_map.update({z: z for z in config.TIMEZONES if z})
-        invt = {v: k for k, v in self.tz_map.items()}
-        f(r, "timezone", self.tr("f_timezone"), invt.get(ch.get("timezone", ""), self.tr("tz_local")), kind="option",
-          options=list(self.tz_map), hint=self.tr("h_timezone")); r += 1
-        times_hint = self.tr("h_times")
-        if ch.get("timezone"):
-            times_hint += "\n" + self.tr("local_equiv").format(
-                times=", ".join(config.to_local(x, ch["timezone"]) for x in ch["upload_times"]))
-        f(r, "upload_times", self.tr("f_upload_times"), ", ".join(ch["upload_times"]), hint=times_hint); r += 1
+        f(r, "upload_times", self.tr("f_upload_times"), ", ".join(ch["upload_times"]), hint=self.tr("h_times")); r += 1
         f(r, "auto_times", self.tr("f_auto_times"), ch.get("auto_times", False), kind="switch",
           hint=self.tr("h_auto_times")); r += 1
         f(r, "schedule_publish", self.tr("f_schedule_publish"), ch.get("schedule_publish", True), kind="switch",
@@ -841,9 +727,8 @@ class App(Studio15, ctk.CTk):
         def work():
             err = None
             try:
-                self.engine.mpt.ensure_up()
                 dest = config.USER_DIR / "voice_preview.mp3"
-                self.engine.mpt.preview_voice(trial, text, dest)
+                tts.preview(self.cfg, self.engine.mpt, trial, text, dest)
                 if sys.platform == "win32":
                     os.startfile(str(dest))
                 else:
@@ -857,7 +742,7 @@ class App(Studio15, ctk.CTk):
 
     # field -> label key for the Best settings window
     ADVICE_LABELS = {
-        "timezone": "f_timezone", "upload_times": "f_upload_times", "schedule_publish": "f_schedule_publish",
+        "upload_times": "f_upload_times", "schedule_publish": "f_schedule_publish",
         "auto_times": "f_auto_times", "content_language": "f_content_lang", "video_length": "f_length",
         "audience": "f_audience", "trend_queries": "f_trend_queries", "voice_gender": "f_voice_gender",
         "voice_energy": "f_voice_energy", "voice_name": "f_voice", "host_personality": "f_host_personality",
@@ -883,7 +768,7 @@ class App(Studio15, ctk.CTk):
         if isinstance(value, list):
             return ", ".join(str(x) for x in value)
         if value in (None, ""):
-            return {"timezone": self.tr("tz_local"), "voice_name": self.tr("voice_auto")}.get(key, "—")
+            return {"voice_name": self.tr("voice_auto")}.get(key, "—")
         prefix = {"style_pack": "pack_", "fx_level": "fx_", "music_genre": "genre_", "sfx_source": "src_",
                   "sticker_source": "src_", "music": "music_", "voice_gender": "gender_", "voice_energy": "energy_",
                   "video_length": "len_", "captions": "captions_", "comment_moderation": "mod_", "tone": "tone_",
@@ -964,11 +849,7 @@ class App(Studio15, ctk.CTk):
             config.save(self.cfg)
             win.destroy()
             self._after_channel_change()
-            tz = ch.get("timezone") or ""
-            local = ", ".join(config.to_local(x, tz) for x in ch["upload_times"]) if tz else ""
             msg = self.tr("best_applied").format(n=len(changed))
-            if tz:
-                msg += "\n" + self.tr("local_equiv").format(times=local)
             messagebox.showinfo(self.tr("best_settings"), msg)
         self._btn(btns, self.tr("best_apply"), apply, primary=True, height=38).pack(side="left")
         ctk.CTkButton(btns, text=self.tr("cancel"), fg_color="#444", height=38, command=win.destroy).pack(
@@ -997,7 +878,6 @@ class App(Studio15, ctk.CTk):
             "match_visuals": bool(f["match_visuals"].get()),
             "watermark": bool(f["watermark"].get()),
             "outro": bool(f["outro"].get()),
-            "timezone": self.tz_map.get(f["timezone"].get(), ""),
             "auto_times": bool(f["auto_times"].get()),
             "schedule_publish": bool(f["schedule_publish"].get()),
             "quality_loop": bool(f["quality_loop"].get()),
@@ -1031,11 +911,10 @@ class App(Studio15, ctk.CTk):
         if problems:
             messagebox.showwarning(self.tr("error"), "\n".join(problems[:8]))
         config.save(self.cfg)
+        self._drop_forms("set_simple")
         self._refresh_channel_menu()
         self._mark_dirty()
         if not quiet:
-            if ch.get("timezone"):  # show the new local-time equivalents
-                self._render_channel_form()
             messagebox.showinfo(self.tr("saved"), self.tr("channel_saved"))
 
     def _form_style_settings(self) -> dict:
@@ -1073,9 +952,8 @@ class App(Studio15, ctk.CTk):
             try:
                 narration = None
                 try:
-                    self.engine.mpt.ensure_up()
-                    narration = self.engine.mpt.preview_voice(
-                        trial, languages.SAMPLES.get(trial["content_language"], languages.SAMPLES["en"]),
+                    narration = tts.preview(
+                        self.cfg, self.engine.mpt, trial, languages.SAMPLES.get(trial["content_language"], languages.SAMPLES["en"]),
                         out.parent / "voice.mp3")
                 except Exception as e:  # the preview still works without the engine (silent)
                     log.info("Style preview without voice: %s", e)
@@ -1106,7 +984,7 @@ class App(Studio15, ctk.CTk):
         self.cfg["active_channel"] = ch["id"]
         config.save(self.cfg)
         self._after_channel_change()
-        self.tabs.set(self.tab_names["tab_channels"])
+        self._goto("tab_channels")
 
     def _delete_channel(self):
         if len(self.cfg["channels"]) == 1:
@@ -1140,7 +1018,14 @@ class App(Studio15, ctk.CTk):
 
     def _after_channel_change(self):
         self._refresh_channel_menu()
-        self._render_channel_form()
+        if self.cf:
+            self._render_channel_form()
+        sub = self.subs.get("tab_settings")
+        if sub is not None:  # the simple settings belong to one channel too
+            here = sub.key == "set_simple"
+            sub.drop("set_simple")
+            if here:
+                sub.show("set_simple", refresh=False)
         self._mark_dirty()
 
     @staticmethod
@@ -1160,7 +1045,7 @@ class App(Studio15, ctk.CTk):
         cid = self.ch["id"]
         if not config.find_client_secret().exists():
             messagebox.showinfo("YouTube", self.tr("need_client_secret"))
-            self.tabs.set(self.tab_names["tab_settings"])
+            self._goto("set_simple")
             return
 
         def work():
@@ -1325,8 +1210,8 @@ class App(Studio15, ctk.CTk):
 
         r = self._settings14(sf, f, r)
         btns = sf.footer
-        self._btn(btns, "💾 " + self.tr("save"), self._save_settings, primary=True, height=40).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(btns, text="🔌 " + self.tr("test_connections"), height=40, command=self._test_all).pack(side="left")
+        self._btn(btns, self.tr("save"), self._save_settings, primary=True, height=40).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(btns, text=self.tr("test_connections"), height=40, command=self._test_all).pack(side="left")
 
     def _load_provider_fields(self, pid):
         spec = PROVIDERS[pid]
@@ -1433,6 +1318,7 @@ class App(Studio15, ctk.CTk):
         self._save_settings14(c, s)
         config.save(c)
         self.engine.reload(c)
+        self._drop_forms("set_simple")
         keys = {k: c["stock"].get(f"{k}_api_key", "") for k in ("pixabay", "pexels", "coverr")}
         threading.Thread(target=self.engine.mpt.write_material_keys, args=(keys,), daemon=True).start()
         self._mark_dirty()
@@ -1457,8 +1343,9 @@ class App(Studio15, ctk.CTk):
             w.delete(0, "end")
             w.insert(0, folder)
 
-    def _test_all(self):
-        self._save_settings(quiet=True)
+    def _test_all(self, save: bool = True):
+        if save:
+            self._save_settings(quiet=True)
 
         def work():
             lines = []
@@ -1502,12 +1389,14 @@ class App(Studio15, ctk.CTk):
     def _build_logs(self, tab):
         self.log_box = ctk.CTkTextbox(tab, wrap="none", font=ctk.CTkFont(family="Consolas", size=12))
         self.log_box.pack(fill="both", expand=True, padx=4, pady=4)
+        self.log_box.insert("end", "".join(self.log_lines))
+        self.log_box.see("end")
 
     # ============================================================ actions
     def _run(self, job):
         if job in ("produce", "trends", "stats", "report") and not is_connected(self.ch["id"], max_age=0):
             messagebox.showinfo("YouTube", self.tr("err_not_connected"))
-            self.tabs.set(self.tab_names["tab_channels"])
+            self._goto("set_simple")
             return
         if not self.engine.submit(self.ch["id"], job):
             messagebox.showinfo(self.tr("queued"), self.tr("already_queued"))
@@ -1766,7 +1655,7 @@ class App(Studio15, ctk.CTk):
         if not youtube_for(self.ch["id"]).is_connected():
             missing.append("• " + self.tr("hint_connect"))
         if missing:
-            self.tabs.set(self.tab_names["tab_settings"])
+            self._goto("tab_settings")
             messagebox.showinfo(self.tr("welcome"), self.tr("welcome_text") + "\n\n" + "\n".join(missing))
 
     def _on_close(self):
@@ -1784,8 +1673,11 @@ class App(Studio15, ctk.CTk):
             self._refresh_bug_badge()
             self._auto_report()
         while not self.log_q.empty():
-            self.log_box.insert("end", self.log_q.get() + "\n")
-            self.log_box.see("end")
+            line = self.log_q.get() + "\n"
+            self.log_lines.append(line)
+            if self.log_box is not None:
+                self.log_box.insert("end", line)
+                self.log_box.see("end")
         busy = self.engine.busy
         text = self.engine.status or self.tr("ready")
         if busy:
@@ -1811,37 +1703,9 @@ class App(Studio15, ctk.CTk):
                 log.error("UI refresh: %s", e)
         self.after(2000 if minimized else 500, self._poll)
 
-    def _refresh_health(self):
-        c, L = self.cfg, self.L
-        ok, bad, warn = "#43A047", "#E53935", "#FB8C00"
-        st = c["stock"]
-        q = quota.used()
-        limit = int(c["schedule"].get("quota_limit", 10000))
-        items = {
-            "ai": (LLM(c).ready(), f"{self.tr('h_ai')}: {PROVIDERS[c['llm']['provider']]['name']}"),
-            "stock": (bool(st.get(f"{st['source']}_api_key")), f"{self.tr('h_stock')}: {st['source'].capitalize()}"),
-            "yt": (is_connected(self.ch["id"]), "YouTube"),
-            "engine": (None if not self.engine.mpt.started_by_us else True,
-                       f"{self.tr('h_engine')}: {self.tr('running') if self.engine.mpt.started_by_us else self.tr('sleeping')}"),
-            "quota": (q["units"] < limit * 0.85, f"{self.tr('h_quota')}: {num(q['units'], L, True)} / {num(limit, L, True)}"),
-        }
-        if c["schedule"].get("paused"):
-            items["mode"] = (False, "⏸ " + self.tr("paused_all"))
-        elif c["schedule"].get("pause_on_battery", True) and power.on_battery():
-            items["mode"] = (None, "🔋 " + self.tr("on_battery"))
-        else:
-            items["mode"] = (True, "⚡ " + self.tr("autopilot_on") if self.ch.get("autopilot", True)
-                             else self.tr("autopilot") + ": " + self.tr("off"))
-        for key, (state, text) in items.items():
-            dot = "●"
-            color = ok if state else (warn if state is None else bad)
-            self.health[key].configure(text=f"{dot} {text}", text_color=color)
-
     def _refresh_all(self):
-        """1.5: only the page on screen is refreshed; the others when they are opened (fast on a weak PC)."""
-        key = self._current_key()
-        self._stale = set(self.tab_names) - {key}
-        self._refresh_page(key)
+        """Only the page on screen is refreshed; the others when they are opened (fast on a weak PC)."""
+        self._refresh_visible()
 
     def _refresh_yt_state(self):
         connected = is_connected(self.ch["id"])
@@ -1868,81 +1732,12 @@ class App(Studio15, ctk.CTk):
             "GROUP BY youtube_id) m ON m.youtube_id=s.youtube_id AND m.t=s.taken_at")
         return {r["youtube_id"]: r for r in rows}
 
-    def _refresh_ypp(self):
-        d, L = db.for_channel(self.ch["id"]), self.L
-        y = brain.ypp_progress(d)
-        if y:
-            self.ypp["subs"][0].configure(text=f"👥 {num(y.get('subs'), L)} / {num(1000, L)}  ·  "
-                                              + self.tr("ypp_lite").format(n=num(500, L)))
-            self.ypp["subs"][1].set(min(1.0, (y.get("subs") or 0) / 1000))
-            self.ypp["views"][0].configure(text=f"▶ {num(y.get('shorts_views'), L, short=True)} / "
-                                                f"{num(10_000_000, L, short=True)} {self.tr('ypp_views90')}")
-            self.ypp["views"][1].set(min(1.0, (y.get("shorts_views") or 0) / 10_000_000))
-        elif time.time() - (d.kv_get("analytics_off") or {}).get("at", 0) < 7 * 86400:
-            self.ypp["subs"][0].configure(text=self.tr("ypp_analytics_off"))
-        else:
-            self.ypp["subs"][0].configure(text=self.tr("ypp_waiting"))
-        tz = self.ch.get("timezone")
-        hours = brain.best_hours(d, tz=tz)
-
-        def fmt(h):
-            t = f"{h['hour']:02d}:00"
-            loc = config.to_local(t, tz) if tz else t
-            return t if loc == t else f"{t} ({loc})"
-        self.best_hours_lbl.configure(
-            text="⏰ " + self.tr("best_hours") + ": " + ", ".join(fmt(h) for h in hours[:3])
-            if hours else "")
-
-    def _refresh_kpis(self):
-        L, d = self.L, self.d
-        info = d.kv_get("channel") or {}
-        short = lambda v: num(v, L, short=True)  # noqa: E731
-        self._count_up(self.kpi["subs"], info.get("subscribers"), short)
-        self._count_up(self.kpi["total"], info.get("views"), short)
-        daily = self._daily_views(8)
-        self._count_up(self.kpi["views7"], sum(v for _, v in daily[-7:]) if daily else None, short)
-        rets = [s["avg_view_pct"] for s in self._latest_stats().values() if s.get("avg_view_pct")]
-        self.kpi["retention"].configure(text=pct(sum(rets) / len(rets), self.L) if rets else "–")
-        start = dt.datetime.combine(dt.date.today(), dt.time()).timestamp()
-        n = d.one("SELECT COUNT(*) AS n FROM videos WHERE status='uploaded' AND uploaded_at>=?", (start,))["n"]
-        self.kpi["today"].configure(text=f"{n} / {len(self.ch['upload_times'])}")
-        self.kpi["next"].configure(text=self._next_slot())
-        self._refresh_ypp()
-
-    def _next_slot(self) -> str:
-        ch = self.ch
-        if not ch.get("autopilot", True):
-            return self.tr("off")
-        now = config.channel_now(ch)  # slots are in the audience's time zone
-        done = self.d.kv_get("slots_done", {})
-        for day in (0, 1):
-            dd = now.date() + dt.timedelta(days=day)
-            for x in sorted(ch["upload_times"]):
-                h, m = (int(v) for v in x.split(":"))
-                slot = dt.datetime.combine(dd, dt.time(h, m))
-                if slot > now and f"{dd:%Y-%m-%d} {x}" not in done:
-                    shown = x if not ch.get("timezone") else f"{x} ({config.to_local(x, ch['timezone'])})"
-                    return shown if day == 0 else f"{self.tr('tomorrow')} {shown}"
-        return "–"
-
-    def _daily_views(self, days: int) -> list[tuple[str, int]]:
-        return account.daily_views(self.d, days)
-
-    def _draw_chart(self):
-        data = self._daily_views(14)
-        L = self.L
-        self.chart.show(*charts.area([d[8:10] + "." + d[5:7] for d, _ in data],
-                                     [(self.tr("col_views"), [v for _, v in data], self.accent)],
-                                     self.chart_theme(), lambda v: num(v, L, short=True), self.tr("no_chart_data")))
-
     def _refresh_videos(self):
         stats = self._latest_stats()
         groups = actions.video_groups(self.ch, self.d)
         want = next((k for k, v in self.vid_groups.items() if v == self.vid_filter.get()), "all")
-        counts = {k: len(v) for k, v in groups.items()}
-        kinds = {"long": self.tr("kind_long"), "teaser": self.tr("kind_teaser"), "clip": self.tr("kind_clip")}
         yt_state = {"public": self.tr("vg_public"), "scheduled": self.tr("vg_scheduled"), "private": self.tr("vg_private")}
-        rows, dash = [], []
+        rows = []
         for g, vids in groups.items():
             for v in vids:
                 s = stats.get(v["youtube_id"] or "", {})
@@ -1950,35 +1745,16 @@ class App(Studio15, ctk.CTk):
                 ret = pct(s["avg_view_pct"], self.L) if s.get("avg_view_pct") else "–"
                 status = yt_state.get(g, self.tr("status_" + v["status"])) if v["status"] == "uploaded" \
                     else self.tr("status_" + v["status"])
-                local, aud, left = video_row_times(self.ch, v)
+                times = v.get("times") or {}
+                look = (v.get("style") or "").split("/")[0]
                 row = (f"{v['id']}:{v['youtube_id'] or ''}",
-                       (date, v["title"] or v["topic"], kinds.get(v.get("kind") or "", "Short"), status, local, aud,
-                        left, num(s.get("views"), self.L, short=True), num(s.get("likes"), self.L, short=True), ret,
-                        num(s.get("subs_gained"), self.L, short=True)))
-                dash.append((v["id"], row))
+                       (date, v["title"] or v["topic"], self.tr("look_" + (look if look in ("pixel", "vector", "paper") else "stock")).split()[0], status,
+                        times.get("local", ""), self._left(times.get("in", "")), num(s.get("views"), self.L, short=True), ret))
                 if want in ("all", g):
-                    rows.append((v["id"], row))
+                    rows.append((v["uploaded_at"] or v["created_at"], row))
         if want != "scheduled":
             rows.sort(key=lambda x: -x[0])
         self._fill(self.videos_tree, [r for _, r in rows])
-        dash.sort(key=lambda x: -x[0])
-        self._fill(self.dash_videos, [(iid, (r[0], r[1], r[3], r[7], r[8], r[9])) for _, (iid, r) in dash[:20]])
-        self._video_counts = counts
-
-    def _refresh_trends(self):
-        d = self.d
-        last = d.one("SELECT MAX(scanned_at) AS t FROM trends")
-        rows = []
-        if last and last["t"]:
-            for i, x in enumerate(d.query("SELECT * FROM trends WHERE scanned_at=? ORDER BY views_per_hour DESC "
-                                          "LIMIT 100", (last["t"],))):
-                rows.append((f"{i}:{x['youtube_id']}", (x["title"], x["channel"], num(x["views"], self.L, short=True),
-                                                       num(x["views_per_hour"], self.L, short=True), x["age_hours"])))
-        self._fill(self.trends_tree, rows)
-        self._fill(self.dash_trends, [(iid, (r[0], r[3])) for iid, r in rows[:20]])
-        rep = d.one("SELECT * FROM reports WHERE kind='trend' ORDER BY id DESC LIMIT 1")
-        self.trend_text.delete("1.0", "end")
-        self.trend_text.insert("1.0", rep["body"] if rep else self.tr("no_trends_yet"))
 
     def _refresh_reports(self):
         d = self.d
@@ -1989,7 +1765,8 @@ class App(Studio15, ctk.CTk):
             for r in d.query("SELECT id, created_at, kind, title FROM reports ORDER BY id DESC LIMIT 200")])
 
     def _refresh_topics(self):
-        src = {"comment": self.tr("src_comment"), "you": self.tr("src_you"), "sen": self.tr("src_you")}
+        src = {"comment": self.tr("src_comment"), "you": self.tr("src_you"), "sen": self.tr("src_you"),
+               "followup": self.tr("src_followup"), "trend": self.tr("src_trend")}
         self._fill(self.topics_tree, [
             (str(r["id"]), (r["topic"], src.get(r["source"], r["source"]),
                             self.tr("used") if r["used"] else self.tr("waiting")))

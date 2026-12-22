@@ -178,5 +178,60 @@ class MoveTest(unittest.TestCase):
         self.assertEqual(Engine._stat_rows(d, {"x": {"views": 10, "likes": 1, "comments": 0}}, {}, time.time()), [])
 
 
+class VoiceTest(unittest.TestCase):
+    def test_letter_times_become_captions(self):
+        from shortsbot import edit, tts
+        text = "Your phone is wet. Now what happens inside it today?"
+        n = len(text)
+        srt = tts.to_srt({"characters": list(text), "character_start_times_seconds": [i * .1 for i in range(n)],
+                          "character_end_times_seconds": [(i + 1) * .1 for i in range(n)]})
+        cues = edit.parse_srt(srt)
+        self.assertEqual([c["text"] for c in cues], ["Your phone is wet.", "Now what happens inside it", "today?"])
+        self.assertAlmostEqual(cues[1]["start"], 1.9, places=2)
+        self.assertAlmostEqual(cues[-1]["end"], n * .1, places=2)
+
+    def test_free_voice_when_the_paid_one_fails(self):
+        from unittest import mock
+        from pathlib import Path
+        from shortsbot import tts
+        engine = mock.Mock()
+        engine.narration.return_value = (Path("a.mp3"), "srt")
+        cfg, ch = {"media": {"elevenlabs_api_key": "k"}}, {"voice_engine": "elevenlabs", "eleven_voice": "v"}
+        with mock.patch.object(tts, "speak", side_effect=RuntimeError("no credit")), \
+                mock.patch.object(tts.errors, "record"):
+            self.assertEqual(tts.narration(cfg, engine, ch, "x", Path("/tmp")), (Path("a.mp3"), "srt"))
+
+
+    def test_another_voice_when_one_is_refused(self):
+        from shortsbot import tts
+        ch, used = {"content_language": "en", "voice_gender": "male"}, []
+
+        def speak(c, ok_after):
+            used.append(c["voice_name"])
+            if len(used) <= ok_after:
+                raise RuntimeError("Rendering failed at audio: failed to synthesize audio")
+            return "ok"
+        self.assertEqual(tts.with_voice(ch, lambda c: speak(c, 2), wait=0), "ok")
+        self.assertEqual(used[0], used[1])
+        self.assertNotEqual(used[1], used[2])
+        with self.assertRaises(tts.VoiceBusy):
+            tts.with_voice(ch, lambda c: speak(c, 99), wait=0)
+        with self.assertRaisesRegex(RuntimeError, "disk"):
+            tts.with_voice(ch, lambda c: (_ for _ in ()).throw(RuntimeError("disk full")), wait=0)
+
+
+class TimesTest(unittest.TestCase):
+    def test_own_times_stay(self):
+        try:
+            from shortsbot.gui20 import fit_times
+        except ImportError:  # no window system on this machine
+            self.skipTest("tkinter missing")
+        self.assertEqual(fit_times(2, ["17:00", "20:00", "23:30"]), ["17:00", "20:00"])
+        for n in range(1, 7):
+            got = fit_times(n, ["17:15", "20:00"])
+            self.assertEqual((len(got), got), (n, sorted(set(got))))
+
+
+
 if __name__ == "__main__":
     unittest.main()

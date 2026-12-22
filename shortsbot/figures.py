@@ -183,4 +183,4 @@ def explain_retention(curve: list[tuple[float, float]], seconds: float) -> dict:
     step = max(1, len(pts) // 20)
     falls = [(pts[i][1] - pts[i + step][1], pts[i][0]) for i in range(len(pts) - step) if pts[i][0] >= 1]
     drop, when = max(falls, default=(0, 0))
-    return {"start": round(at3), "drop": round(drop), "drop_at": round(when, 1), "end": round(pts[-1][1])}
+    return {"start": min(100, round(at3)), "drop": round(drop), "drop_at": round(when, 1), "end": round(pts[-1][1])}

@@ -6,18 +6,17 @@ Reframing: follows the moving / detailed part of the picture (tiny frames analys
 
 from __future__ import annotations
 
-import json
 import logging
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from . import brand, edit, policy
+from . import brand, edit
 from .llm import LLM
 
 log = logging.getLogger("shortsbot")
+
 
 def _run(cmd: list[str], cwd: Path | None = None, timeout: int = 3600):
     return edit.run(cmd, cwd=cwd, timeout=timeout)

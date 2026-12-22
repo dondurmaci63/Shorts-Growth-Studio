@@ -318,6 +318,9 @@ def build_graph(n_inputs: dict, events: dict, dur: float, base_dur: float, music
     """n_inputs: indexes of base, narration, music, logo, stickers[], sounds[]."""
     chains = []
     v = "[0:v]"
+    slow = min(1.3, (dur + 0.1) / base_dur) if base_dur > 0 and not drawn else 1.0
+    if slow > 1.01:  # the voice is longer than the footage: play it slightly slower instead of a frozen picture
+        v, base_dur = f"{v}setpts={slow:.4f}*PTS,", base_dur * slow
     pad = max(0.0, dur - base_dur + 0.1)
     pre = f"{v}fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
     if pad > 0.15:

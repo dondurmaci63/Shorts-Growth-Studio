@@ -94,6 +94,8 @@ CHANNEL_DEFAULTS: dict = {
     "timezone": "",              # always "" since 2.0: every time in the app is this PC's own time
     "youtube_title": "",         # filled after connecting
     # 2.0: how the videos look. "auto" = the AI picks the look that explains each topic best
+    "voice_engine": "free",      # 2.0: free (built-in voices) / elevenlabs (own key)
+    "eleven_voice": "",          # ElevenLabs voice id; empty = picked by gender
     "visual_style": "auto",      # auto / pixel / vector / paper / stock
     "visual_styles": ["pixel", "vector", "paper", "stock"],  # what "auto" may choose from
     # 1.3: the app's own editor, style and sound
@@ -193,6 +195,7 @@ DEFAULTS: dict = {
         "freesound_api_key": "", # free key from freesound.org (sound effects and music, CC0 only)
         "sfx_folder": "",        # your own sound effects (e.g. downloaded from Pixabay)
         "gif_folder": "",        # your own GIF / PNG stickers
+        "elevenlabs_api_key": "",  # 2.0: the best (paid) voice; empty = the free voices
     },
     "moneyprinter": {
         "url": "http://127.0.0.1:8080",

@@ -579,7 +579,7 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
     lo, hi, secs = languages.LENGTHS.get(ch.get("video_length", "medium"), languages.LENGTHS["medium"])
     strategy = d.kv_get("strategy", {})
     insights = d.kv_get("trend_insights", {})
-    manual = d.one("SELECT * FROM topics_queue WHERE used=0 ORDER BY id LIMIT 1")
+    manual = d.one("SELECT * FROM topics_queue WHERE used=0 ORDER BY source='followup' DESC, id LIMIT 1")
 
     system = (
         f"You are the head of content for a fast-growing YouTube Shorts channel that publishes in "

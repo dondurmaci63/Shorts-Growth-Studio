@@ -1,3 +1,3 @@
-"""SG Studio (formerly Shorts Growth Studio): make, upload and analyse YouTube videos automatically."""
+"""SG Studio (formerly Shorts Growth Studio): make, upload and analyse YouTube Shorts automatically."""
 
-__version__ = "1.5.0"
+__version__ = "2.0.0"

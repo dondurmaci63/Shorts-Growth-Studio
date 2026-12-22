@@ -17,7 +17,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from . import actions, analytics, autostart, config, db, drive, updater
+from . import actions, analytics, autostart, config, db, updater, visuals
 from .i18n import num, pct
 
 log = logging.getLogger("shortsbot")
@@ -44,11 +44,8 @@ class Studio14:
         b("⏰ +1 " + self.tr("hours_short"), lambda: self._cal_delay(60), fg_color="#444")
         b("⬆ " + self.tr("priority_up"), self._cal_priority, fg_color="#444")
         b("✗ " + self.tr("cal_cancel"), self._cal_cancel, fg_color="#B71C1C", hover_color="#7F0000")
-        b("🎞 " + self.tr("make_long_now"), lambda: self._run("longform"))
-        b("✂ " + self.tr("clip_from_file"), self._clip_from_file)
-        b("📰 " + self.tr("news_now"), lambda: self._run("news"))
         self.cal_tree = self._tree(tab, [
-            ("when", self.tr("cal_when_aud"), 150), ("local", self.tr("cal_when_local"), 120),
+            ("when", self.tr("cal_when"), 150),
             ("in", self.tr("cal_in"), 90), ("kind", self.tr("cal_kind"), 120), ("title", self.tr("col_title"), 420),
             ("state", self.tr("col_status"), 130)], height=20)
 
@@ -98,8 +95,6 @@ class Studio14:
                 self._bg(lambda: actions.cancel(self.engine, self.ch, it["id"]))
         elif it["kind"] == "slot":
             actions.skip_slot(self.ch, it["key"], True)
-        elif it["kind"] in ("tiktok", "instagram"):
-            self.d.execute("UPDATE publications SET status='cancelled' WHERE id=? AND status='queued'", (it["id"],))
         self._mark_dirty()
 
     def _clip_from_file(self):
@@ -111,7 +106,7 @@ class Studio14:
 
     def _refresh_calendar(self):
         kinds = {"slot": "🕒 " + self.tr("cal_slot"), "scheduled": "📅 YouTube", "waiting": "👀 " + self.tr("status_review"),
-                 "job": "⚙ " + self.tr("cal_job"), "tiktok": "🎵 TikTok", "instagram": "📸 Instagram"}
+                 "job": "⚙ " + self.tr("cal_job")}
         states = {"planned": self.tr("cal_planned"), "skipped": self.tr("cal_skipped"), "delayed": self.tr("cal_delayed"),
                   "scheduled": self.tr("yt_scheduled"), "review": self.tr("status_review"),
                   "queued": self.tr("cal_queued")}
@@ -123,7 +118,7 @@ class Studio14:
             if it["kind"] == "job":
                 base = it["key"].partition(":")[0]
                 title = self.tr("job_" + base)
-            rows.append((iid, (it.get("when", ""), it.get("local", ""), it.get("in", ""), kinds.get(it["kind"], it["kind"]),
+            rows.append((iid, (it.get("when", ""), self._left(it.get("in", "")), kinds.get(it["kind"], it["kind"]),
                                title, states.get(it["state"], it["state"]) + (f" · {it['detail']}" if it.get("detail") else ""))))
         self._fill(self.cal_tree, rows)
 
@@ -255,20 +250,17 @@ class Studio14:
         c2 = self._card(tab, "🆎 " + self.tr("an_ab"), row=1, column=1, sticky="nsew", padx=4, pady=4)
         self.an_ab = self._tree(c2, [("title", self.tr("col_title"), 300), ("kind", self.tr("cal_kind"), 80),
                                      ("res", self.tr("an_result"), 120)], height=8)
-        c3 = self._card(tab, "🔭 " + self.tr("an_competitors"), row=2, column=0, sticky="nsew", padx=4, pady=4)
+        c3 = self._card(tab, "🔭 " + self.tr("an_competitors"), row=2, column=0, columnspan=2, sticky="nsew", padx=4, pady=4)
         self.an_comp = self._tree(c3, [("name", self.tr("col_name"), 150), ("subs", self.tr("kpi_subs"), 80),
                                        ("views", self.tr("an_avg_views"), 90), ("title", self.tr("an_top_video"), 220)],
                                   height=6)
         ctk.CTkLabel(c3, text=self.tr("an_competitors_hint"), text_color=MUTED,
                      font=ctk.CTkFont(size=11)).pack(anchor="w", padx=12, pady=(0, 8))
-        c4 = self._card(tab, "🌐 " + self.tr("an_platforms"), row=2, column=1, sticky="nsew", padx=4, pady=4)
-        self.an_pub = self._tree(c4, [("title", self.tr("col_title"), 260), ("pl", self.tr("an_platform"), 90),
-                                      ("state", self.tr("col_status"), 110), ("when", self.tr("col_date"), 100)], height=6)
 
     def _refresh_analytics(self):
         d, L = self.d, self.L
         h = analytics.health(d, self.ch)
-        self.an_score.configure(text=f"{h['score']}")
+        self.an_score.configure(text=f"{h['score']}" if h["score"] is not None else "–")
         self.an_parts.configure(text="   ".join(f"{self.tr('hp_' + k)}: {v}" for k, v in h["parts"].items())
                                 + (f"\n{h['tip']}" if h.get("tip") else ""))
         by = {self.tr("an_by_format"): "format", self.tr("an_by_weekday"): "weekday", self.tr("an_by_kind"): "kind",
@@ -276,7 +268,7 @@ class Studio14:
         def label(g):
             if by == "weekday":
                 return self.tr("day_" + g)
-            return {"long": self.tr("kind_long"), "teaser": self.tr("kind_teaser"), "clip": self.tr("kind_clip"),
+            return {"clip": self.tr("kind_clip"),
                     "short": "Short"}.get(g, g) if by == "kind" else g
         self._fill(self.an_cmp, [(f"g{i}", (label(r["group"]), r["videos"], num(r["median_vph"], L, True),
                                             pct(r["median_pct"], L) if r.get("median_pct") else "–"))
@@ -292,10 +284,6 @@ class Studio14:
         self._fill(self.an_comp, [(f"k{i}", (c["title"], num(c["subscribers"], L, True), num(c["median_views"], L, True),
                                              f"{c['top_video'][:50]} ({num(c['top_views'], L, True)})"))
                                   for i, c in enumerate(analytics.competitors(d))])
-        self._fill(self.an_pub, [(str(p["id"]), (p["title"] or "", {"tiktok": "TikTok", "instagram": "Instagram"}.get(p["platform"], p["platform"]), self.tr("pub_" + p["status"]) +
-                                                (f" · {p['detail']}" if p["detail"] else ""), _ts(p["due_at"])))
-                                 for p in d.query("SELECT p.*, v.title FROM publications p JOIN videos v ON v.id=p.video_id "
-                                                  "ORDER BY p.id DESC LIMIT 60")])
 
     # =========================================================== video editor
     def _edit_selected(self):
@@ -347,12 +335,19 @@ class Studio14:
         music.set(next((k for k, x in musics.items() if x and x == ed.get("music")), self.tr("ed_keep")))
         music.grid(row=r, column=1, sticky="w", padx=10, pady=4); r += 1
 
+        looks = {self.tr("ed_keep"): "", **{self.tr("look_" + k): k for k in visuals.STYLES}}
+        ctk.CTkLabel(win, text=self.tr("ss_look")).grid(row=r, column=0, sticky="w", padx=10, pady=4)
+        look = ctk.CTkOptionMenu(win, values=list(looks))
+        look.set(next((k for k, x in looks.items() if x and x == ed.get("visual_style")), self.tr("ed_keep")))
+        look.grid(row=r, column=1, sticky="w", padx=10, pady=4); r += 1
+
         def save():
             edits = {"title": title.get().strip(), "script": script.get("1.0", "end").strip(),
                      "description": desc.get("1.0", "end").strip(),
                      "search_terms": [x.strip() for x in terms.get().split(",") if x.strip()],
                      "voice_name": "" if voice.get() == self.tr("ed_keep") else voice.get(),
-                     "video_length": lengths.get(length.get(), ""), "music": musics.get(music.get(), "")}
+                     "video_length": lengths.get(length.get(), ""), "music": musics.get(music.get(), ""),
+                     "visual_style": looks.get(look.get(), "")}
             actions.save_edit(self.ch, v["id"], edits)
             self.engine.submit(self.ch["id"], f"rerender:{v['id']}")
             win.destroy()
@@ -421,17 +416,6 @@ class Studio14:
           options=["0", "3", "5", "10", "20"], hint=self.tr("h_approve_first")); r += 1
         f(r, "ab_titles", self.tr("f_ab_titles"), ch.get("ab_titles", True), kind="switch", hint=self.tr("h_ab")); r += 1
         f(r, "ab_thumbnails", self.tr("f_ab_thumbs"), ch.get("ab_thumbnails", True), kind="switch"); r += 1
-        self._section(sf, r, "🎞 " + self.tr("sec_long")); r += 1
-        f(r, "longform", self.tr("f_longform"), ch.get("longform", False), kind="switch", hint=self.tr("h_longform")); r += 1
-        f(r, "longform_minutes", self.tr("f_long_minutes"), str(ch.get("longform_minutes", 6)), kind="option",
-          options=["4", "6", "8", "10", "12"]); r += 1
-        self.day_map = {self.tr("day_" + k): k for k in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")}
-        f(r, "longform_day", self.tr("f_long_day"), {v: k for k, v in self.day_map.items()}.get(
-            ch.get("longform_day", "sat")), kind="option", options=list(self.day_map)); r += 1
-        f(r, "longform_time", self.tr("f_long_time"), ch.get("longform_time", "14:00")); r += 1
-        f(r, "teaser", self.tr("f_teaser"), ch.get("teaser", True), kind="switch", hint=self.tr("h_teaser")); r += 1
-        f(r, "clips_per_long", self.tr("f_clips_per_long"), str(ch.get("clips_per_long", 2)), kind="option",
-          options=["0", "1", "2", "3", "4"]); r += 1
         self._section(sf, r, "📰 " + self.tr("sec_news")); r += 1
         f(r, "news", self.tr("f_news"), ch.get("news", False), kind="switch", hint=self.tr("h_news")); r += 1
         f(r, "news_keywords", self.tr("f_news_keywords"), ", ".join(ch.get("news_keywords") or [])); r += 1
@@ -439,22 +423,6 @@ class Studio14:
         f(r, "news_per_day", self.tr("f_news_per_day"), str(ch.get("news_per_day", 1)), kind="option",
           options=["1", "2", "3"]); r += 1
         f(r, "news_hot", self.tr("f_news_hot"), ch.get("news_hot", True), kind="switch", hint=self.tr("h_news_hot")); r += 1
-        self._section(sf, r, "🌐 " + self.tr("sec_platforms")); r += 1
-        pl = ch.get("platforms") or []
-        f(r, "pl_tiktok", "TikTok", "tiktok" in pl, kind="switch", hint=self.tr("h_tiktok")); r += 1
-        f(r, "pl_instagram", "Instagram Reels", "instagram" in pl, kind="switch", hint=self.tr("h_instagram")); r += 1
-        dl = ch.get("platform_delay_minutes") or {}
-        f(r, "delay_tiktok", self.tr("f_delay_tiktok"), str(dl.get("tiktok", 60)), kind="option",
-          options=["0", "30", "60", "120", "240"]); r += 1
-        f(r, "delay_instagram", self.tr("f_delay_instagram"), str(dl.get("instagram", 120)), kind="option",
-          options=["0", "30", "60", "120", "240"]); r += 1
-        prow = ctk.CTkFrame(sf.cur, fg_color="transparent")
-        prow.grid(row=r, column=0, columnspan=3, sticky="w", padx=8, pady=4)
-        ctk.CTkButton(prow, text="🎵 " + self.tr("connect_tiktok"), command=self._connect_tiktok).pack(side="left", padx=(0, 6))
-        ctk.CTkButton(prow, text="📸 " + self.tr("connect_instagram"), command=self._connect_instagram).pack(side="left")
-        self.pl_state = ctk.CTkLabel(prow, text=self._platform_state(), text_color=MUTED)
-        self.pl_state.pack(side="left", padx=10)
-        r += 1
         self._section(sf, r, "💬 " + self.tr("sec_comments14")); r += 1
         f(r, "comment_classify", self.tr("f_classify"), ch.get("comment_classify", True), kind="switch",
           hint=self.tr("h_classify")); r += 1
@@ -470,7 +438,6 @@ class Studio14:
         f = self.cf
         lst = lambda k: [x.strip() for x in f[k].get().split(",") if x.strip()]  # noqa: E731
         size = f["caption_size"].get()
-        pl = [p for p in ("tiktok", "instagram") if f[f"pl_{p}"].get()]
         return {
             "tone": self.tone_map[f["tone"].get()], "custom_instructions": f["custom_instructions"].get().strip(),
             "banned_terms": lst("banned_terms"), "brand_color": f["brand_color"].get().strip(),
@@ -481,59 +448,14 @@ class Studio14:
             "caption_pos": self.pos_map[f["caption_pos"].get()],
             "originality": bool(f["originality"].get()), "sensitive_guard": bool(f["sensitive_guard"].get()),
             "approve_first": int(f["approve_first"].get()), "ab_titles": bool(f["ab_titles"].get()),
-            "ab_thumbnails": bool(f["ab_thumbnails"].get()), "longform": bool(f["longform"].get()),
-            "longform_minutes": int(f["longform_minutes"].get()), "longform_day": self.day_map[f["longform_day"].get()],
-            "longform_time": f["longform_time"].get().strip() or "14:00", "teaser": bool(f["teaser"].get()),
-            "clips_per_long": int(f["clips_per_long"].get()), "news": bool(f["news"].get()),
+            "ab_thumbnails": bool(f["ab_thumbnails"].get()), "news": bool(f["news"].get()),
             "news_keywords": lst("news_keywords")[:6], "news_feeds": lst("news_feeds")[:10],
             "news_per_day": int(f["news_per_day"].get()), "news_hot": bool(f["news_hot"].get()),
-            "platforms": pl, "platform_delay_minutes": {"tiktok": int(f["delay_tiktok"].get()),
-                                                        "instagram": int(f["delay_instagram"].get())},
             "comment_classify": bool(f["comment_classify"].get()),
             "comment_moderation": self.mod_map[f["comment_moderation"].get()],
             "reply_drafts": bool(f["reply_drafts"].get()), "competitors": lst("competitors")[:10],
             "weekly_report": bool(f["weekly_report"].get()),
         }
-
-    def _platform_state(self) -> str:
-        from . import platforms
-        out = []
-        for name in ("tiktok", "instagram"):
-            try:
-                ok = platforms.publisher(name, self.cfg, self.ch).ready()
-            except Exception:  # noqa: BLE001
-                ok = False
-            out.append(f"{name.capitalize()}: {'✓' if ok else '–'}")
-        return "   ".join(out)
-
-    def _connect_tiktok(self):
-        from . import platforms
-        pl = platforms.publisher("tiktok", self.cfg, self.ch)
-        missing = [m for m in pl.missing() if not m.endswith("_login")]
-        if missing:
-            messagebox.showinfo("TikTok", self.tr("tiktok_setup").format(keys=", ".join(missing)))
-            return
-
-        def work():
-            try:
-                pl.connect()
-                log.info("TikTok ✓")
-            except Exception as e:  # noqa: BLE001
-                log.error("TikTok: %s", e)
-            self._ui(lambda: self.pl_state.configure(text=self._platform_state()))
-        threading.Thread(target=work, daemon=True).start()
-
-    def _connect_instagram(self):
-        from . import platforms
-        token = ctk.CTkInputDialog(title="Instagram", text=self.tr("ig_paste_token")).get_input()
-        if not token:
-            return
-        try:
-            platforms.publisher("instagram", self.cfg, self.ch).connect(token.strip())
-            log.info("Instagram ✓")
-        except Exception as e:  # noqa: BLE001
-            messagebox.showerror("Instagram", str(e)[:400])
-        self.pl_state.configure(text=self._platform_state())
 
     # =========================================================== settings (v1.4 part)
     def _settings14(self, sf, f, r: int) -> int:
@@ -555,14 +477,6 @@ class Studio14:
         f(r, "notify.smtp_password", self.tr("f_smtp_pass"), n.get("smtp_password", ""), secret=True,
           hint=self.tr("h_smtp")); r += 1
         f(r, "notify.email_to", self.tr("f_email_to"), n.get("email_to", "")); r += 1
-        self._section(sf, r, "🌐 " + self.tr("sec_platform_keys")); r += 1
-        p = c.get("platforms", {})
-        f(r, "platforms.tiktok.client_key", "TikTok client key", p.get("tiktok", {}).get("client_key", "")); r += 1
-        f(r, "platforms.tiktok.client_secret", "TikTok client secret", p.get("tiktok", {}).get("client_secret", ""),
-          secret=True, hint=self.tr("h_tiktok_keys")); r += 1
-        f(r, "platforms.instagram.app_id", "Instagram app id", p.get("instagram", {}).get("app_id", "")); r += 1
-        f(r, "platforms.instagram.app_secret", "Instagram app secret", p.get("instagram", {}).get("app_secret", ""),
-          secret=True, hint=self.tr("h_instagram_keys")); r += 1
         self._section(sf, r, "🕸 " + self.tr("sec_web")); r += 1
         w = c.get("web", {})
         f(r, "web.enabled", self.tr("f_web_enabled"), w.get("enabled", False), kind="switch", hint=self.tr("h_web")); r += 1
@@ -601,12 +515,6 @@ class Studio14:
             c["notify"][k] = s[f"notify.{k}"].get().strip()
         port = s["notify.smtp_port"].get().strip()
         c["notify"]["smtp_port"] = int(port) if port.isdigit() else 587
-        c["platforms"].setdefault("tiktok", {})
-        c["platforms"].setdefault("instagram", {})
-        for k in ("client_key", "client_secret"):
-            c["platforms"]["tiktok"][k] = s[f"platforms.tiktok.{k}"].get().strip()
-        for k in ("app_id", "app_secret"):
-            c["platforms"]["instagram"][k] = s[f"platforms.instagram.{k}"].get().strip()
         was = dict(c["web"])
         c["web"]["enabled"] = bool(s["web.enabled"].get())
         c["web"]["lan"] = bool(s["web.lan"].get())
@@ -805,12 +713,6 @@ def open_path(path: str) -> None:
     else:
         import subprocess
         subprocess.Popen(["xdg-open", path])
-
-
-def video_row_times(ch: dict, v: dict) -> tuple[str, str, str]:
-    """(local, audience, countdown) for a scheduled video, else empty."""
-    t = v.get("times") or {}
-    return t.get("local", ""), t.get("audience", ""), t.get("in", "")
 
 
 __all__ = ["Studio14", "APP_NAME", "json"]

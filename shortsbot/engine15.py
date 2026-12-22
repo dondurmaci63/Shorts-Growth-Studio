@@ -50,6 +50,9 @@ class Engine15:
     def mail(self, ch: dict) -> None:
         """Read new mails and sort them."""
         d = db.for_channel(ch["id"])
+        if not inbox.connected(ch["id"]):
+            self._set(ch, "Gmail: " + t("not_connected", self.lang), 0)
+            return
         self._set(ch, t("st_mail", self.lang), 20)
         new = inbox.fetch(ch, d)
         n = inbox.analyze(self.cfg, ch, d, self._ui_lang_name())

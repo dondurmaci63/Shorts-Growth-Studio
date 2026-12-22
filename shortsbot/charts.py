@@ -118,7 +118,7 @@ def nice_top(v: float) -> float:
 
 
 def area(labels: list[str], series: list[tuple[str, list[float], str]], th: dict, fmt, empty_text: str):
-    """Smooth area/line chart for one or more series. Returns (draw, hover)."""
+    """Area/line chart (straight lines: the line passes through every real value) for one or more series. Returns (draw, hover)."""
     geo: dict = {}
 
     def draw(c, w, h, p):
@@ -129,12 +129,12 @@ def area(labels: list[str], series: list[tuple[str, list[float], str]], th: dict
         pad_l, pad_b = 46, 24
         _axis(c, w, h, th, top, pad_l, pad_b, fmt)
         n = len(labels)
-        step = (w - pad_l - 16) / max(n - 1, 1)
+        step = (w - pad_l - 24) / max(n - 1, 1)
         xs = [pad_l + 4 + i * step for i in range(n)]
         geo.update(xs=xs, top=top, h=h, pad_b=pad_b)
         every = max(1, n // 10)
         for i, lab in enumerate(labels):
-            if i % every == 0 or i == n - 1:
+            if (i % every == 0 and n - 1 - i >= every * 0.7) or i == n - 1:
                 c.create_text(xs[i], h - pad_b + 12, text=lab, fill=th["muted"], font=(FONT, 8))
         base = h - pad_b
         for name, vals, color in series:
@@ -143,8 +143,8 @@ def area(labels: list[str], series: list[tuple[str, list[float], str]], th: dict
             for k, shrink in ((0.80, 1.0), (0.86, 0.66), (0.92, 0.33)):
                 sp = [(x, base - (base - y) * shrink) for x, y in pts]
                 c.create_polygon([pad_l + 4, base] + [v for pt in sp for v in pt] + [xs[-1], base],
-                                 fill=mix(color, th["bg"], k), outline="", smooth=True)
-            c.create_line(*[v for pt in pts for v in pt], fill=color, width=3, smooth=True, capstyle="round")
+                                 fill=mix(color, th["bg"], k), outline="")
+            c.create_line(*[v for pt in pts for v in pt], fill=color, width=3, capstyle="round", joinstyle="round")
             if n <= 45:
                 for x, y in pts:
                     c.create_oval(x - 3, y - 3, x + 3, y + 3, fill=th["bg"], outline=color, width=2)
