@@ -266,7 +266,7 @@ def build_ass(cues: list[dict], st: dict, family: str, bold: bool, hook_text: st
     if hook_text:
         ht = _esc(hook_text.upper() if upper else hook_text)
         lines.append(f"Dialogue: 1,{_ass_time(0)},{_ass_time(hook_seconds)},Hook,,0,0,0,,"
-                     f"{{\\pos({W // 2},{int(H * 0.25)})\\fscx40\\fscy40\\t(0,180,\\fscx112\\fscy112)"
+                     f"{{\\pos({W // 2},{int(H * st.get("hook_pos", 0.25))})\\fscx40\\fscy40\\t(0,180,\\fscx112\\fscy112)"
                      f"\\t(180,300,\\fscx100\\fscy100)\\fad(0,220)}}{ht}")
     if captions_on:
         mode = st.get("highlight", "keyword")
@@ -298,6 +298,10 @@ def build_ass(cues: list[dict], st: dict, family: str, bold: bool, hook_text: st
 
 
 # ------------------------------------------------------------------ ffmpeg graph
+# Every video equally loud, at the level YouTube plays back (-14 LUFS), without clipping.
+LOUDNESS = "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000"
+
+
 def _zoom_expr(punches: list[float], shakes: list[float]) -> tuple[str, str]:
     z = ["0.10*max(0,1-it/0.45)"]
     z += [f"0.075*between(it,{t:.2f},{t + 0.35:.2f})*(1-(it-{t:.2f})/0.35)" for t in punches]
@@ -316,8 +320,11 @@ def build_graph(n_inputs: dict, events: dict, dur: float, base_dur: float, music
     if pad > 0.15:
         pre += f",tpad=stop_mode=clone:stop_duration={pad:.2f}"
     z, x = _zoom_expr(events["punches"], events["shakes"])
-    chains.append(f"{pre},zoompan=z='{z}':x='iw/2-(iw/zoom/2)+{x}':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS}"
-                  f",trim=duration={dur:.2f}[vz]")
+    if not events["punches"] and not events["shakes"]:
+        chains.append(f"{pre},trim=duration={dur:.2f}[vz]")
+    else:
+        chains.append(f"{pre},zoompan=z='{z}':x='iw/2-(iw/zoom/2)+{x}':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS}"
+                      f",trim=duration={dur:.2f}[vz]")
     v = "[vz]"
     for i, (idx, s) in enumerate(zip(n_inputs["stickers"], events["stickers"])):
         t = s["t"]
@@ -338,13 +345,13 @@ def build_graph(n_inputs: dict, events: dict, dur: float, base_dur: float, music
         chains.append(f"{v}null[vout]")
 
     # audio: narration (master) + ducked music + sound effects
-    a = f"[{n_inputs['narration']}:a]aresample=44100,aformat=channel_layouts=stereo,apad=whole_dur={dur:.2f}[nar]"
+    a = f"[{n_inputs['narration']}:a]aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur={dur:.2f}[nar]"
     chains.append(a)
     mix = ["[n1]"]
     if n_inputs.get("music") is not None:
         chains.append("[nar]asplit=2[n1][n2]")
         mi = n_inputs["music"]
-        chains.append(f"[{mi}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=duration={dur:.2f},"
+        chains.append(f"[{mi}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={dur:.2f},"
                       f"volume={music_vol:.3f},afade=t=in:d=0.6,afade=t=out:st={max(0.0, dur - 1.2):.2f}:d=1.2[mus]")
         chains.append("[mus][n2]sidechaincompress=threshold=0.04:ratio=6:attack=15:release=350[duck]")
         mix.append("[duck]")
@@ -352,15 +359,15 @@ def build_graph(n_inputs: dict, events: dict, dur: float, base_dur: float, music
         chains.append("[nar]anull[n1]")
     for i, (idx, s) in enumerate(zip(n_inputs["sounds"], events["sounds"])):
         ms = int(s["t"] * 1000)
-        vol = 0.45 if s["kind"] in ("boom", "rise") else 0.55
-        chains.append(f"[{idx}:a]aresample=44100,aformat=channel_layouts=stereo,volume={vol},"
+        vol = s.get("vol") or (0.45 if s["kind"] in ("boom", "rise") else 0.55)
+        chains.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,volume={vol},"
                       f"adelay={ms}|{ms}[x{i}]")
         mix.append(f"[x{i}]")
     if len(mix) > 1:
         chains.append(f"{''.join(mix)}amix=inputs={len(mix)}:normalize=0:duration=first,"
-                      f"alimiter=limit=0.95[aout]")
+                      f"{LOUDNESS}[aout]")
     else:
-        chains.append("[n1]alimiter=limit=0.95[aout]")
+        chains.append(f"[n1]{LOUDNESS}[aout]")
     return ";".join(chains)
 
 
@@ -376,6 +383,9 @@ def render(cfg: dict, ch: dict, base: Path, narration: Path, srt_text: str, plan
         return {"ok": False, "error": "ffmpeg not found"}
     st = style.resolve(ch)
     fx = st["fx"]
+    drawn = plan.get("_drawn")
+    if drawn and (ch.get("caption_pos") or "auto") == "auto":
+        st = dict(st, pos=0.735, hook_pos=0.16)  # the drawing is in the middle: words go above and below it
     work = out.parent
     tmp: list[Path] = []
     try:
@@ -396,6 +406,10 @@ def render(cfg: dict, ch: dict, base: Path, narration: Path, srt_text: str, plan
         events = plan_events(cues, dur, plan.get("emphasis") or [], fx, bool(ch.get("stickers", True)),
                              bool(ch.get("sfx", True)), hook_seconds if hook_text else 0.8,
                              budget_seconds=20.0 if plan.get("preview") else 0.0)
+        if drawn:  # drawn scenes move by themselves and bring their own sounds
+            events.update(punches=[], shakes=[], stickers=[])
+            if ch.get("sfx", True):
+                events["sounds"] = plan.get("_sounds") or events["sounds"]
 
         font, family, bold = font_choice(cfg, ch, st)
         fonts_dir = work / "sgs_fonts"
@@ -431,7 +445,7 @@ def render(cfg: dict, ch: dict, base: Path, narration: Path, srt_text: str, plan
         events["stickers"] = kept_stickers
         kept_sounds = []
         for s in events["sounds"]:
-            p = media.sfx(cfg, ch, ffmpeg, s["kind"])
+            p = Path(s["file"]) if s.get("file") else media.sfx(cfg, ch, ffmpeg, s["kind"])
             if p:
                 inputs.append(["-i", str(p)])
                 n["sounds"].append(len(inputs) - 1)
@@ -461,7 +475,7 @@ def render(cfg: dict, ch: dict, base: Path, narration: Path, srt_text: str, plan
             cmd += part
         cmd += ["-filter_complex", graph, "-map", "[vout]", "-map", "[aout]", "-t", f"{dur:.2f}",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-r", str(FPS),
-                "-threads", threads, "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", tmp_out.name]
+                "-threads", threads, "-c:a", "aac", "-b:a", "384k", "-ar", "48000", "-movflags", "+faststart", tmp_out.name]
         p = run(cmd, cwd=work)
         if p.returncode != 0 or not tmp_out.exists() or tmp_out.stat().st_size < 10_000:
             return {"ok": False, "error": (p.stderr or "ffmpeg failed")[-600:], "events": events}
@@ -517,7 +531,21 @@ def quality_check(cfg: dict, video: Path, expected: float = 0.0) -> list[str]:
     silences = [float(x) for x in re.findall(r"silence_duration:\s*([\d.]+)", err)]
     if silences and max(silences) >= 2.5:
         issues.append(f"silence for {max(silences):.1f}s")
+    issues += opening_check(ffmpeg, video)
     return issues
+
+
+def opening_check(ffmpeg: str, video: Path) -> list[str]:
+    """The first 3 seconds decide whether people stay: no black picture and no dead air there."""
+    p = run([ffmpeg, "-hide_banner", "-t", "3", "-i", str(video), "-vf", "blackdetect=d=0.12:pix_th=0.10",
+             "-af", "silencedetect=n=-35dB:d=0.25", "-f", "null", "-"], timeout=120)
+    err, out = p.stderr or "", []
+    if re.search(r"black_start:", err):
+        out.append("black picture in the first 3 seconds")
+    m = re.search(r"silence_start:\s*(-?[\d.]+)(?:.*?silence_end:\s*([\d.]+))?", err, re.S)
+    if m and float(m.group(1)) < 0.05 and (float(m.group(2)) if m.group(2) else 3.0) > 0.45:
+        out.append("the video starts with silence")
+    return out
 
 
 # ------------------------------------------------------------------ thumbnail
@@ -627,7 +655,7 @@ def wrap_clips(cfg: dict, ch: dict, video: Path, landscape: bool = False) -> boo
         chains.append(f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,"
                       f"setsar=1,fps={FPS},format=yuv420p[v{i}]")
         if has_audio:
-            chains.append(f"[{i}:a]aresample=44100,aformat=channel_layouts=stereo[a{i}]")
+            chains.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo[a{i}]")
         else:
             chains.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{max(0.1, duration(ffmpeg, p)):.2f}[a{i}]")
         labels += f"[v{i}][a{i}]"
