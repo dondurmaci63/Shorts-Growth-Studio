@@ -37,7 +37,6 @@ _RULES = (  # used when the AI's choice is missing: the words of the topic decid
     ("stock", r"\bnews\b|breaking|announced|lawsuit|earthquake|election|recall"),
     ("paper", r"rocket|spacex|space|satellite|\bcar\b|tesla|robot|drone|plane|factory|history|invent(?:ed|or|ion)|founder|first ever|in (?:18|19)\d\d|story|once|how .* started|bankrupt|forgotten"),
     ("pixel", r"inside|battery|chip|\bram\b|gpu|cpu|processor|screen|pixel|overheat|charg|gaming|game|console|storage|antenna|water|usb|cable"),
-    (r"\bcar\b|tesla|rocket|spacex|space|satellite|robot|drone|foldable|headset|size|design|machine|plane|factory"),
     ("vector", r"\bapp\b|setting|trick|\btip|\bai\b|chatgpt|google|internet|privacy|password|money|hack|scam|whatsapp|wi-?fi"),
 )
 
