@@ -1,5 +1,8 @@
 # Yenilikler
 
+## 2.2.2
+- 🩹 **"range() arg 3 must not be zero" hatası giderildi:** YouTube bazı işlere boş cevap veriyor (örneğin videoların köşesindeki küçük logo). Uygulama bu boş cevabı hata sanıp işi her seferinde baştan yapıyordu. Aynı düzeltme yorum gizleme ve Drive işlerini de kapsıyor.
+
 ## 2.2.1
 - 🇺🇸 **Bütün kanallar İngilizce ve Amerika'ya göre:** video, seslendirme, başlık, banner, açıklama, anahtar kelime, gönderi ve anketler Amerikan İngilizcesi. Kanal ülkesi ABD, trendler ABD'den, yayın saatleri ABD'nin yoğun saatleri. Kayıtlı kanalların kendiliğinden geçiyor, programın dili Türkçe kalıyor.
 - 🏷 **Kanal adları "Konserve + konu":** Konserve Technology, Konserve Biology, Konserve Chemistry, Konserve History. Banner, açıklama ve videolar bu adı kullanıyor, yeni kanallar da böyle adlandırılıyor. YouTube'daki adı uygulama değiştiremiyor; farklıysa Hallet yeni adı kopyalayıp doğru sayfayı açıyor.

@@ -17,7 +17,7 @@ import re
 import threading
 from pathlib import Path
 
-from . import config
+from . import config, google_api
 
 log = logging.getLogger("shortsbot")
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
@@ -103,8 +103,7 @@ def _service():
     svc = _cache.get("svc")
     creds = _creds()
     if svc is None or _cache.get("svc_token") is not creds.token:
-        from googleapiclient.discovery import build
-        svc = build("drive", "v3", credentials=creds, cache_discovery=False)
+        svc = google_api.build("drive", "v3", creds)
         _cache["svc"], _cache["svc_token"] = svc, creds.token
     return svc
 

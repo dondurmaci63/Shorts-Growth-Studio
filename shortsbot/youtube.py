@@ -8,7 +8,7 @@ import re
 import time
 from pathlib import Path
 
-from . import config
+from . import config, google_api
 
 log = logging.getLogger("shortsbot")
 
@@ -176,8 +176,7 @@ class YouTube:
         svc = getattr(local, key, None)
         creds = self._credentials()
         if svc is None or getattr(local, key + "_creds", None) is not creds.token:
-            from googleapiclient.discovery import build
-            svc = build(name, version, credentials=creds, cache_discovery=False)
+            svc = google_api.build(name, version, creds)
             setattr(local, key, svc)
             setattr(local, key + "_creds", creds.token)
         return svc
