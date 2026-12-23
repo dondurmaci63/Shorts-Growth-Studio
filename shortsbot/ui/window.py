@@ -18,7 +18,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
-from .. import __version__, config, engine as engine_mod, errors, lock
+from .. import __version__, config, engine as engine_mod, errors, lock, topics
 from . import data, theme, tools
 from .channel import ChannelPage
 from .comments import CommentsPage
@@ -337,14 +337,17 @@ class App:
         self.submit(cid, "connect")  # the engine opens the browser and reports back with a notice
 
     def add_channel(self) -> None:
-        name = self.ask_text(tx("new_channel_name"))[:60]
+        others = self.cfg["channels"]
+        name = self.ask_text(tx("new_channel_name"), topics.suggested_name(others))[:60]
         if not name:
             return
         ch = config.new_channel(name)
+        label = topics.TOPICS[topics.assign(ch, others)][0]
         self.cfg["channels"].append(ch)
         self.cfg["active_channel"] = ch["id"]
         self.save()
         self.open("settings", channel=ch["id"])
+        self.say(tx("topic_given").format(x=label))
 
     # ---------------------------------------------------------------- hide, tray, quit
     def hide(self) -> None:

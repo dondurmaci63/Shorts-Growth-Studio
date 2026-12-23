@@ -12,7 +12,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from . import pixelkit as pk
-from . import style
+from . import style, topic_art
 
 SIZE = 50                       # the icon is drawn on a 50x50 grid and only ever enlarged by whole numbers
 BANNER = (2560, 1440)
@@ -24,6 +24,19 @@ _SUBJECTS = {
     "chemistry": r"chemi|kimya|element|molecul|molekül|reaction|tepkime",
     "biology": r"biolog|biyoloji|\banimal|hayvan|human body|insan vücu|\bcells?\b|hücre|nature|doğa|life science|anatom",
     "tech": r"\btech|technolog|teknoloji|gadget|software|yazılım|computer|bilgisayar|phone|telefon|\bai\b|elektroni",
+}
+# Topics new channels can get; looked at only when none of the above fits.
+_MORE = {
+    "space": r"\bspace\b|universe|planet|astronom|cosmos|cosmic|galax|uzay|evren\b",
+    "psychology": r"psycholog|psikoloji|\bbrain|\bmind\b|beyin",
+    "geography": r"geograph|coğrafya|\bmaps?\b|\bcountries\b|ülkeler",
+    "ocean": r"\bocean|\bsea\b|\bmarine|okyanus|deniz",
+    "engineering": r"engineer|mühendis|\bmachines?\b|makine",
+    "mythology": r"mytholog|mitoloji|\bmyths?\b|legends\b|efsane",
+    "physics": r"physics|fizik|quantum|kuantum",
+    "food": r"\bfoods?\b|cooking|\bkitchen|yemek|mutfak",
+    "language": r"\blanguages?\b|\bwords?\b|etymolog|idiom|kelime",
+    "math": r"\bmaths?\b|mathemat|matematik|\bnumbers\b",
 }
 # background top, background bottom, faint pattern, main, second, highlight; a second set for "draw again"
 _LOOKS = {
@@ -37,6 +50,7 @@ _LOOKS = {
                 ((42, 34, 60), (108, 70, 86), (138, 100, 112), (240, 216, 170), (200, 140, 96), (255, 196, 84))),
     "generic": (((70, 30, 14), (168, 82, 28), (192, 114, 52), (255, 222, 90), (255, 148, 56), (255, 246, 210)),
                 ((20, 40, 92), (48, 100, 168), (84, 136, 196), (255, 222, 90), (255, 138, 48), (255, 246, 210))),
+    **topic_art.LOOKS,
 }
 # pixel accents above / below a letter, as (x, y) on the 5x7 glyph
 _ACCENTS = {"\u0307": ((2, -2),), "\u0308": ((1, -2), (3, -2)), "\u0306": ((1, -3), (2, -2), (3, -3)),
@@ -47,9 +61,10 @@ _ACCENTS = {"\u0307": ((2, -2),), "\u0308": ((1, -2), (3, -2)), "\u0306": ((1, -
 def subject(ch: dict, title: str = "") -> str:
     """The name decides, else the niche; several subjects at once are "generic"."""
     for text in (f"{title} {ch.get('name', '')}", str(ch.get("niche") or "")):
-        found = [k for k, rx in _SUBJECTS.items() if re.search(rx, text.lower())]
-        if found:
-            return found[0] if len(found) == 1 else "generic"
+        for group in (_SUBJECTS, _MORE):
+            found = [k for k, rx in group.items() if re.search(rx, text.lower())]
+            if found:
+                return found[0] if len(found) == 1 else "generic"
     return "generic"
 
 
@@ -171,7 +186,8 @@ def _generic(d, main, second, high):
     d.rectangle((16, 11, 19, 16), fill=pk.WHITE)
 
 
-_ICONS = {"tech": _tech, "biology": _biology, "chemistry": _chemistry, "history": _history, "generic": _generic}
+_ICONS = {"tech": _tech, "biology": _biology, "chemistry": _chemistry, "history": _history, "generic": _generic,
+          **topic_art.ICONS}
 
 
 def _colours(ch: dict, kind: str, n: int):
@@ -235,6 +251,8 @@ def background(ch: dict, title: str = "", n: int = 0) -> Image.Image:
             elif kind == "history":  # stone blocks
                 d.rectangle((gx + (gy // 40 % 2) * 20, gy, gx + (gy // 40 % 2) * 20 + 37, gy + 37),
                             outline=pk.mix(top, faint, rng.uniform(.25, .7)))
+            elif kind in topic_art.ICONS:
+                topic_art.pattern(d, kind, gx, gy, x, y, faint, rng)
             else:  # stars
                 d.line((x - 3, y, x + 3, y), fill=faint)
                 d.line((x, y - 3, x, y + 3), fill=faint)

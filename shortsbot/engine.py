@@ -21,7 +21,7 @@ from pathlib import Path
 import requests
 
 from . import (advisor, analytics, brain, comments, config, db, edit, errors, languages, media, originality, planner,
-               policy, power, profile, community as posts, quota, reports, stock, style, trends, tts, updater,
+               policy, power, profile, community as posts, quota, reports, stock, style, topics, trends, tts, updater,
                upkeep, visuals)
 from .drive import DriveError
 from .i18n import pct, t
@@ -1014,6 +1014,8 @@ class Engine:
         self.forget_connection(ch["id"])
         db.for_channel(ch["id"]).kv_set("channel", info)
         ch["youtube_title"] = info.get("title", "")
+        if not db.for_channel(ch["id"]).one("SELECT 1 FROM videos LIMIT 1"):
+            topics.follow_title(ch)
         config.save(self.cfg)
         self._blocked = {k: v for k, v in self._blocked.items() if k[0] != ch["id"]}
         db.for_channel(ch["id"]).kv_set("problem", None)

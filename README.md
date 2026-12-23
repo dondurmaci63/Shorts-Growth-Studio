@@ -9,8 +9,9 @@ YouTube kanallarına otomatik Shorts üretip yükleyen Windows uygulaması. Aray
 ## Ne yapar?
 
 - **Birden fazla kanal:** her kanalın kendi konusu, video dili, sesi, saatleri ve verileri var. Birinde sorun çıkarsa diğerleri çalışmaya devam eder.
+- **Yeni kanal:** YouTube'da kanalı açıp **Kanal ekle**'ye bas. Uygulama kanallarında olmayan sıradaki konuyu seçer; YouTube'u bağlayınca İngilizce açıklama, banner ve logoyu hazırlar.
 - **Üretim:** trendlere ve kanalın sonuçlarına bakıp konu, senaryo, başlık ve açıklama yazar. Videoyu dört tarzdan biriyle yapar: piksel, vektör, kağıt animasyon ya da gerçek görüntü.
-- **Yükleme:** her kanalda günde 3 video (Ayarlar'dan 1-5 arası seçebilirsin, **Otomatik** seçiliyse sayıyı uygulama belirler). Saatleri izleyicinin yoğun olduğu zamana göre seçer ve bilgisayarının saatiyle gösterir.
+- **Yükleme:** her kanalda günde 3 video (Ayarlar'dan 1-5 arası seçebilirsin, **Otomatik** seçiliyse sayıyı uygulama belirler). Bütün kanallar toplam günde en fazla 24 video. Saatleri izleyicinin yoğun olduğu zamana göre seçer ve bilgisayarının saatiyle gösterir.
 - **Onay:** yeni kanalın ilk 5 videosu onayını bekler. İstersen her videoyu onaylatabilirsin.
 - **Sonrası:** izlenme ve yorumları toplar, cevap taslağı hazırlar, başlık ve kapak dener (A/B), tutan videonun devamını önerir, stratejisini günceller.
 

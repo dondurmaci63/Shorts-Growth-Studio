@@ -378,28 +378,16 @@ def _migrate(cfg: dict, version: int) -> None:
 
 
 # What a channel with Turkish texts is about, in English: niche and trend searches by subject.
-_ENGLISH = {
-    "tech": ("how everyday technology works: phones, computers, AI, gadgets and the surprising stories behind them",
-             ["how technology works", "tech facts", "smartphone tips", "ai explained"]),
-    "biology": ("surprising biology: the human body, animals, cells and how life works",
-                ["biology facts", "human body facts", "animal facts", "how the body works"]),
-    "chemistry": ("chemistry in everyday life: elements, reactions and why materials behave the way they do",
-                  ["chemistry facts", "chemistry experiments", "chemical reactions", "elements explained"]),
-    "history": ("surprising true stories from history: ancient civilizations, inventions and forgotten events",
-                ["history facts", "ancient history", "history stories", "forgotten history"]),
-}
-
-
 def _to_american(ch: dict) -> None:
     """2.2.1 (the owner's wish): every channel is in English, made for the US, with 3 Shorts a day."""
-    from . import languages, profile_art
+    from . import languages, topics
     if ch.get("content_language") != "en" or not str(ch.get("voice_name") or "en-").startswith("en-"):
         ch["voice_name"] = ch["eleven_voice"] = ""
     ch.update(content_language="en", region_code="US", videos_per_day=3)
     ch["profile_locked"] = [f for f in ch.get("profile_locked") or [] if f not in ("country", "language")]
-    known = _ENGLISH.get(profile_art.subject(ch, ch.get("youtube_title", "")))
+    known = topics.TOPICS.get(topics.of(ch))
     if known and languages.looks_turkish(ch.get("niche")):
-        ch["niche"] = known[0]
+        ch["niche"] = known[1]
     if languages.looks_turkish(ch.get("audience")):
         ch["audience"] = CHANNEL_DEFAULTS["audience"]
     for key in ("description", "host_signoff"):
@@ -407,7 +395,7 @@ def _to_american(ch: dict) -> None:
             ch[key] = ""
     queries = ch.get("trend_queries") or []
     if queries == CHANNEL_DEFAULTS["trend_queries"] or languages.looks_turkish(" ".join(map(str, queries))):
-        ch["trend_queries"] = list(known[1] if known else CHANNEL_DEFAULTS["trend_queries"])
+        ch["trend_queries"] = list(known[2] if known else CHANNEL_DEFAULTS["trend_queries"])
 
 
 def _drop_removed(cfg: dict) -> None:

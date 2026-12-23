@@ -14,7 +14,9 @@ STUDIO = "https://studio.youtube.com"
 KINDS = ("logo", "name", "post", "poll")
 
 _ENGLISH = {"kimya": "Chemistry", "biyoloji": "Biology", "tarih": "History", "teknoloji": "Technology",
-            "bilim": "Science", "dünya": "World", "kanal": "Channel", "uzay": "Space", "doğa": "Nature"}
+            "bilim": "Science", "dünya": "World", "kanal": "Channel", "uzay": "Space", "doğa": "Nature",
+            "psikoloji": "Psychology", "coğrafya": "Geography", "okyanus": "Ocean", "mitoloji": "Mythology",
+            "fizik": "Physics", "matematik": "Math"}
 # "Kimya", "kimyası", "Dünyası", "Kanalı"...
 _NAME = re.compile(r"\b(" + "|".join(_ENGLISH) + r")(?:s?[ıi]|lar[ıi]?)?\b", re.I)
 

@@ -10,7 +10,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import filedialog, ttk
 
-from .. import __version__, autostart, config, db, drive, languages, tts
+from .. import __version__, autostart, config, db, drive, languages, topics, tts
 from ..llm import PROVIDERS
 from . import data, theme, tools
 from .page import Page, Picker
@@ -91,8 +91,11 @@ def apply_channel(ch: dict, f: Form) -> None:
     lang, gender = v.get("language", ch.get("content_language")), v.get("gender", ch.get("voice_gender"))
     if lang != ch.get("content_language") or gender != ch.get("voice_gender"):
         ch.update(voice_name="", eleven_voice="")  # a voice of the new language / type
+    old = ch.get("niche", "")
     ch.update(name=v["name"][:60] or ch["name"], niche=v["topic"] or ch.get("niche", ""), content_language=lang,
               region_code=v["region"], voice_gender=gender)
+    if ch["niche"] != old:
+        topics.changed_by_owner(ch)
     if "per_day" in v:
         ch.update(videos_per_day=int(v["per_day"]), review_before_publish=bool(v["approval"]), voice_engine=v["voice"])
 

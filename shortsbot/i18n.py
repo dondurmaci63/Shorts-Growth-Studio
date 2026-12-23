@@ -96,6 +96,16 @@ tag_tech|How technology works|Teknoloji nasıl çalışır
 tag_biology|The science of life|Hayatın bilimi
 tag_chemistry|Chemistry made simple|Kimya artık çok kolay
 tag_history|Stories from the past|Geçmişten hikayeler
+tag_space|Journeys across the universe|Evrende bir yolculuk
+tag_psychology|Why we do what we do|Neden böyle davranırız
+tag_geography|The world is stranger than you think|Dünya sandığından ilginç
+tag_ocean|Secrets of the deep|Derinlerin sırları
+tag_engineering|How big things are built|Dev yapılar nasıl yapılır
+tag_mythology|Gods, heroes and monsters|Tanrılar, kahramanlar, canavarlar
+tag_physics|The rules of the universe|Evrenin kuralları
+tag_food|The science on your plate|Tabağındaki bilim
+tag_language|Where words come from|Kelimeler nereden gelir
+tag_math|Numbers made fun|Eğlenceli sayılar
 tag_generic|Something new every day|Her gün yeni bir bilgi
 err_description|The description can be at most 1000 characters and can't contain < or >.|Açıklama en fazla 1000 karakter olabilir; < ve > kullanılamaz.
 err_keywords|Keywords can be at most 500 characters and can't contain < or >.|Anahtar kelimeler en fazla 500 karakter olabilir; < ve > kullanılamaz.

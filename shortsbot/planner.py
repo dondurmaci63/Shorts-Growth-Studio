@@ -13,7 +13,8 @@ import time
 
 from . import brain, config, db, languages, quota
 
-DAILY_CAP = 14                  # all channels together (shared free AI key and YouTube quota)
+DAILY_CAP = 24                  # all channels together (shared free AI key and YouTube quota)
+SAFE_CAP = 14                   # the day after the free AI key ran out
 ANY_GAP = 30 * 60               # between two publishes of any channels
 OWN_GAP = 2 * 3600              # between two publishes of one channel
 REST = 10 * 60                  # between two productions
@@ -75,26 +76,37 @@ def _worked_hours(d, day: str) -> list[int]:
     return saved["hours"]
 
 
-def _capped(counts: dict[str, int], tech: set[str]) -> dict[str, int]:
-    """Take one from the busiest channel (tech channels last) until the day fits under the cap."""
-    counts = dict(counts)
-    while sum(counts.values()) > DAILY_CAP:
-        pool = [c for c in counts if c not in tech and counts[c] > 1] or [c for c in counts if counts[c] > 0]
-        cid = max(reversed(pool), key=lambda c: counts[c])
-        counts[cid] -= 1
+def daily_cap() -> int:
+    return SAFE_CAP if quota.llm_limits_yesterday() >= LIMIT_HITS else DAILY_CAP
+
+
+def _capped(counts: dict[str, int]) -> dict[str, int]:
+    """Take one from the busiest channel (the last added first) until the day fits under the cap."""
+    counts, cap = dict(counts), daily_cap()
+    while sum(counts.values()) > cap:
+        counts[max(reversed(list(counts)), key=lambda c: counts[c])] -= 1
     return counts
 
 
-def free(at: float, cid: str, taken: list[tuple[float, str]]) -> float:
-    """The first moment from `at` on that keeps both gaps."""
+def free(at: float, cid: str, taken: list[tuple[float, str]], step: int = 1) -> float:
+    """The first moment from `at` on (with step -1: before it) that keeps both gaps."""
     moved = True
     while moved:
         moved = False
         for other, who in taken:
             gap = OWN_GAP if who == cid else ANY_GAP
             if abs(at - other) < gap:
-                at, moved = other + gap, True
+                at, moved = other + step * gap, True
     return at
+
+
+def _fit(at: float, cid: str, taken: list[tuple[float, str]], first: float, last: float) -> float | None:
+    """The nearest free moment inside [first, last): later if possible, else earlier, so no video is lost at midnight."""
+    later = free(at, cid, taken)
+    if later < last:
+        return later
+    earlier = free(at, cid, taken, -1)
+    return earlier if earlier >= first else None
 
 
 def _midnight(day: dt.date) -> float:
@@ -117,8 +129,7 @@ def plan(cfg: dict, now: float | None = None) -> list[dict]:
             active.append((ch, d))
     out = [v for v in fixed if start <= v["at"] < end]
     taken = [(v["at"], v["channel_id"]) for v in fixed]
-    tech = {ch["id"] for ch, _ in active if is_tech(ch)}
-    counts = _capped({ch["id"]: count(ch, d) for ch, d in active}, tech)
+    counts = _capped({ch["id"]: count(ch, d) for ch, d in active})
     for day in days:
         first, last = _midnight(day), _midnight(day + dt.timedelta(days=1))
         # 1. the day's ideal times, staggered independently of what already happened (so they stay put)
@@ -133,7 +144,9 @@ def plan(cfg: dict, now: float | None = None) -> list[dict]:
         grid: list[tuple[float, str]] = []
         slots: dict[str, list[float]] = {}
         for at, _i, ch in sorted(wanted, key=lambda x: x[:2]):
-            at = free(at, ch["id"], grid)
+            at = _fit(at, ch["id"], grid, first, last)
+            if at is None:
+                continue
             grid.append((at, ch["id"]))
             slots.setdefault(ch["id"], []).append(at)
         # 2. videos that exist use up the nearest slots; passed slots are skipped
@@ -146,8 +159,8 @@ def plan(cfg: dict, now: float | None = None) -> list[dict]:
         for at, cid in sorted((a, c) for c, left in slots.items() for a in left):
             if at < now:
                 continue
-            at = free(at, cid, taken)
-            if at < last:
+            at = _fit(at, cid, taken, max(first, now), last)
+            if at is not None:
                 taken.append((at, cid))
                 name = next(ch["name"] for ch, _ in active if ch["id"] == cid)
                 out.append({"channel_id": cid, "name": name, "at": at, "state": "waiting", "video_id": None,

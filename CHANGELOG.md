@@ -3,6 +3,8 @@
 ## 2.2.1
 - 🇺🇸 **Bütün kanallar İngilizce ve Amerika'ya göre:** video, seslendirme, başlık, banner, açıklama, anahtar kelime, gönderi ve anketler Amerikan İngilizcesi. Kanal ülkesi ABD, trendler ABD'den, yayın saatleri ABD'nin yoğun saatleri. Kayıtlı kanalların kendiliğinden geçiyor, programın dili Türkçe kalıyor.
 - 🎬 **Her kanalda günde 3 Shorts:** 4 kanalda toplam 12 video, saatleri çakışmadan. Sayıyı Ayarlar'dan yine değiştirebilirsin.
+- 🧭 **Yeni kanala konusunu uygulama seçiyor:** Kanal ekle'ye basınca sıradaki boş konuyu veriyor: uzay, psikoloji, coğrafya, okyanus, mühendislik, mitoloji, fizik, yemek bilimi, kelimeler, matematik. YouTube'u bağlayınca İngilizce açıklamasını, bannerını ve logosunu hazırlıyor. Konuyu Ayarlar'dan değiştirebilirsin.
+- ⚖ **Çok kanalda adil paylaşım:** bütün kanallar toplam günde en fazla 24 video (8 kanala kadar günde 3'er). Daha çok kanalda videolar eşit bölünüyor. Ücretsiz yapay zeka hakkı biterse ertesi gün toplam 14'e iniyor.
 - 👆 **Hallet düğmesi:** YouTube'un uygulamalara kapalı tuttuğu işler (logo, kanal adı, gönderi, anket) tek sırada. Hallet'e basınca metin kopyalanır, doğru kanalın sayfası açılır, resim klasörde seçili gelir. "Yaptım, sonraki" deyince sıradaki iş gelir. Kanallarına yönetici olarak eklediğin hesapla da açılır.
 - 🧹 **Türkçe kalanlar temizleniyor:** bekleyen Türkçe gönderiler atlanıyor, Türkçe açıklama ve anahtar kelimeler İngilizce yeniden yazılıyor. Yapay zeka yanlışlıkla Türkçe yazarsa kullanılmıyor.
 

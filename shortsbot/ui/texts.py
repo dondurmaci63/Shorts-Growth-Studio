@@ -22,7 +22,9 @@ T: dict[str, tuple[str, str]] = {
     # home
     "auto_on": ("Otomatik çalışma: AÇIK", "Automatic mode: ON"), "auto_off": ("Otomatik çalışma: DURDURULDU", "Automatic mode: STOPPED"),
     "stop_all": ("Hepsini durdur", "Stop all"), "start_all": ("Hepsini başlat", "Start all"),
-    "add_channel": ("Kanal ekle", "Add channel"), "new_channel_name": ("Yeni kanalın adı:", "Name of the new channel:"),
+    "add_channel": ("Kanal ekle", "Add channel"), "new_channel_name": ("YouTube'da açtığın yeni kanalın adı:", "Name of the channel you opened on YouTube:"),
+    "topic_given": ("Konusunu seçtim: {x}. İstersen buradan değiştir. YouTube'u bağlayınca logo, banner ve açıklamayı da hazırlarım.",
+                    "I picked its topic: {x}. You can change it here. Once YouTube is connected I also prepare the logo, banner and description."),
     "make_now": ("Şimdi video yap", "Make a video now"), "on": ("Açık", "On"), "off": ("Kapalı", "Off"),
     "now": ("Şimdi: {x}", "Now: {x}"), "idle": ("bekliyor", "waiting"), "stopped": ("durduruldu", "stopped"),
     "channel_off": ("kapalı", "off"), "in_queue": ("sırada: {x}", "queued: {x}"),
