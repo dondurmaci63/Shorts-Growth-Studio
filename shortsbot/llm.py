@@ -24,6 +24,8 @@ GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
 # Waits between retries when a service is busy (HTTP 429/5xx). Busy spells are usually short.
 RETRY_DELAYS = (5, 15, 40)
 BUSY = (429, 500, 502, 503, 504)
+SLOW = 150      # seconds to wait for one Gemini model before the next one gets the request
+SLOW_MAX = 2    # so many silent models in one request: Google itself is slow, try again later
 
 
 def post_with_retry(send) -> requests.Response:
@@ -169,19 +171,26 @@ class LLM:
                 "responseJsonSchema": schema,
             },
         }
-        r = None
+        r, slow = None, set()
         for round_ in range(2):
             for name in self._gemini_chain(heavy):
-                if _resting.get(name, 0) > time.time():
+                if _resting.get(name, 0) > time.time() or name in slow:
                     continue
-                r = self._gemini_post(name, key, body)
-                if r.status_code == 400 and "responseJsonSchema" in body["generationConfig"] and re.search(
-                        r"schema|too many states|constraint", r.text, re.I):
-                    # Older API versions, or a schema Gemini finds too big: describe it in the prompt instead.
-                    body["generationConfig"].pop("responseJsonSchema")
-                    body["contents"][0]["parts"][0]["text"] += (
-                        "\n\nReply with ONLY a JSON object matching this JSON schema:\n" + json.dumps(schema))
+                try:
                     r = self._gemini_post(name, key, body)
+                    if r.status_code == 400 and "responseJsonSchema" in body["generationConfig"] and re.search(
+                            r"schema|too many states|constraint", r.text, re.I):
+                        # Older API versions, or a schema Gemini finds too big: describe it in the prompt instead.
+                        body["generationConfig"].pop("responseJsonSchema")
+                        body["contents"][0]["parts"][0]["text"] += (
+                            "\n\nReply with ONLY a JSON object matching this JSON schema:\n" + json.dumps(schema))
+                        r = self._gemini_post(name, key, body)
+                except requests.ReadTimeout as e:
+                    slow.add(name)
+                    log.info("Gemini %s did not answer in %d s, trying the next model", name, SLOW)
+                    if len(slow) >= SLOW_MAX:
+                        raise LLMBusy("Gemini is too slow right now; the job will run again later.") from e
+                    continue
                 if r.status_code == 404:  # the model was retired
                     _resting[name] = time.time() + 86400
                     if name == self.model:
@@ -200,6 +209,8 @@ class LLM:
                 if wait > 65:  # today's free share is used up: waiting here would only block the other jobs
                     break
                 time.sleep(max(15, wait + 1))
+        if r is None and slow:
+            raise LLMBusy("Gemini is too slow right now; the job will run again later.")
         if r is None or r.status_code == 429:
             raise LLMBusy("Gemini free limit reached for now, will try again later.",
                           min((_resting.get(m, 0) for m in self._gemini_chain(heavy)), default=0),
@@ -224,7 +235,9 @@ class LLM:
     def _gemini_post(model: str, key: str, body: dict) -> requests.Response:
         try:
             return requests.post(f"{GEMINI_BASE}/models/{model}:generateContent", headers={"x-goog-api-key": key},
-                                 json=body, timeout=300)
+                                 json=body, timeout=(20, SLOW))
+        except requests.ReadTimeout:
+            raise
         except requests.RequestException as e:
             raise LLMBusy(f"Cannot reach the Gemini API: {e}") from e
 

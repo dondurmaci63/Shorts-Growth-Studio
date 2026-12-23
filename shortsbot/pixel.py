@@ -155,7 +155,9 @@ def _art(sc, t: float, scene: dict, look: dict, border) -> Image.Image:
     img = sc.frame(t)
     if type(sc) is KINDS[scene["view"]] and scene["view"] in TECH_VIEWS and scene["view"] != "outside" and sc.pal.hue:
         img = img.convert("RGB", hue_matrix(sc.pal.hue))
-    if sc.repeat:  # a view that comes back is also framed differently: closer, then drifting sideways
+    # a view that comes back is also framed differently: closer, then drifting sideways
+    # (a number or a comparison has no single part to go closer to, and must stay readable: it keeps its frame)
+    if sc.repeat and sc.anchor:
         if sc.repeat % 2:
             img = _zoom(img, 1.45, *sc.anchor)
         else:

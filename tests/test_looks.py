@@ -65,6 +65,21 @@ class LooksTest(unittest.TestCase):
                         pixel._overlay(pixel._art(scene, 1.4, spec, look, pixel._frame_of(look)), scene, 1.4)
                     n += 1
 
+    def test_the_same_view_twice_or_more_draws(self):
+        """A second number or comparison used to stop the drawing (2.1.0 to 2.2.3)."""
+        for view in pixel.VIEWS:
+            spec = {"view": view, "device": choose.SUBJECTS.get(view, ("phone",))[0], "event": "idle", "label": "PART",
+                    "label2": "", "time": "", "value": "3|5"}
+            for theme in ("tech", "life"):
+                list(pixel.frames([dict(spec) for _ in range(4)], [0, .3, .6, .9], 1.2, 1, True, pixel.design(theme, 3)))
+
+    def test_growing_things_start_from_nothing(self):
+        for view in motion.VIEWS:
+            scenes = motion.clean_scenes(["One thing."], [{"view": view, "event": "grow", "object": "cell", "label": "",
+                                                           "label2": "", "value": "60 mph"}], "cells")
+            for look in motion.LOOKS:
+                list(motion.frames(look, scenes, [0], 1.0, 1, None, True, pixel.design("life", 3)))
+
     def test_every_object_draws(self):
         painter = motion.Painter("paper")
         for name in motion.OBJECTS:

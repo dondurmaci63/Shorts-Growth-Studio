@@ -406,6 +406,46 @@ class AmericanTest(unittest.TestCase):
         for ch in cfg["channels"]:
             self.assertEqual(sum(p["channel_id"] == ch["id"] for p in plan), 3, ch["name"])
 
+    def test_more_videos_today_leave_tomorrow_alone(self):
+        cfg = copy.deepcopy(config.DEFAULTS)
+        cfg["channels"] = [config.new_channel(n) for n in ("Tech", "Bio")]
+        now = dt.datetime.combine(dt.date.today(), dt.time(20, 0)).timestamp()
+        for ch, n in zip(cfg["channels"], (5, 4)):
+            (config.channel_dir(ch["id"]) / "token.json").write_text("{}", encoding="utf-8")
+            for i in range(n):
+                db.for_channel(ch["id"]).execute(
+                    "INSERT INTO videos(created_at,uploaded_at,status,youtube_id,topic,kind) VALUES(?,?,?,?,?,?)",
+                    (now - i * 7200, now - i * 7200, "uploaded", f"v{i}", "x", "short"))
+        days = [(p["channel_id"], dt.date.fromtimestamp(p["at"])) for p in planner.plan(cfg, now)]
+        today = dt.date.today()
+        for ch, n in zip(cfg["channels"], (5, 4)):
+            self.assertEqual((days.count((ch["id"], today)), days.count((ch["id"], today + dt.timedelta(days=1)))), (n, 3))
+
+    def test_an_update_hides_the_old_versions_problem(self):
+        from shortsbot import __version__, engine
+        _cfg, _ch, d = setup()
+        d.kv_set("try_profile", 5)
+        d.kv_set("problem", {"text": "old", "until": 9e9, "job": "profile"})
+        engine.Engine._forget_old_problem(d)
+        self.assertEqual((d.kv_get("problem"), d.kv_get("try_profile")), (None, 0))
+        d.kv_set("try_profile", 5)
+        d.kv_set("problem", {"text": "new", "until": 9e9, "job": "profile", "version": __version__})
+        engine.Engine._forget_old_problem(d)
+        self.assertEqual((d.kv_get("problem")["text"], d.kv_get("try_profile")), ("new", 5))
+
+    def test_a_silent_gemini_model_is_skipped(self):
+        import requests
+        from shortsbot import llm
+        ai = llm.LLM.__new__(llm.LLM)
+        ai.key, ai.model, ai.settings = "k", "a", {}
+        good = mock.Mock(status_code=200, text="", json=lambda: {"candidates": [{"content": {"parts": [{"text": '{"x": 1}'}]}}]})
+        with mock.patch.object(llm.LLM, "_gemini_chain", return_value=["a", "b", "c"]):
+            with mock.patch("requests.post", side_effect=[requests.ReadTimeout(), good]):
+                self.assertEqual(ai._gemini("s", "p", {}, 100), {"x": 1})
+            with mock.patch("requests.post", side_effect=requests.ReadTimeout()) as post, self.assertRaises(llm.LLMBusy) as e:
+                ai._gemini("s", "p", {}, 100)
+            self.assertEqual((post.call_count, e.exception.limit), (llm.SLOW_MAX, False))
+
     def test_turkish_is_recognised(self):
         for text in ("Hücre dünyası", "tarih sırları", "Bu video nasıl yapıldı", "KİMYA"):
             self.assertTrue(languages.looks_turkish(text), text)

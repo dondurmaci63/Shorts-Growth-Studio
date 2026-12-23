@@ -39,7 +39,7 @@ def render(job: dict, on_progress=None) -> None:
             try:
                 p = subprocess.Popen([sys.executable, "-m", "shortsbot.drawproc", str(path)], cwd=root,
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, creationflags=LOW,
-                                     env={**os.environ, "PYTHONPATH": root}, text=True, encoding="utf-8")
+                                     env={**os.environ, "PYTHONPATH": root, "PYTHONIOENCODING": "utf-8"}, text=True, encoding="utf-8")
             except OSError as e:
                 log.info("Drawing inside the app: %s", e)
                 _draw(job, on_progress)

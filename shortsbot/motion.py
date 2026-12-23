@@ -133,6 +133,7 @@ class Painter:
 
 @lru_cache(maxsize=64)
 def _font(path: str | None, size: int):
+    size = max(1, size)  # an object that is still growing starts at 0
     for p in (path, "C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/arialbd.ttf",
               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"):
         try:

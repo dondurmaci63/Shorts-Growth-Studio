@@ -20,7 +20,7 @@ from pathlib import Path
 
 import requests
 
-from . import (advisor, analytics, brain, comments, config, db, edit, errors, languages, media, originality, planner,
+from . import (__version__, advisor, analytics, brain, comments, config, db, edit, errors, languages, media, originality, planner,
                policy, power, profile, community as posts, quota, reports, stock, style, topics, trends, tts, updater,
                upkeep, visuals)
 from .drive import DriveError
@@ -128,6 +128,7 @@ class Engine:
                 # jobs cut off by a crash or power loss continue from their saved plan
                 d.execute("UPDATE videos SET status='interrupted' WHERE status='generating'")
                 last = max(last, d.one("SELECT MAX(created_at) t FROM videos")["t"] or 0)
+                self._forget_old_problem(d)
             self._rest_until = last + planner.REST
             self._auto_settings()
         except Exception:  # noqa: BLE001 - never block the start
@@ -137,6 +138,14 @@ class Engine:
         m = self.cfg["moneyprinter"]
         if m.get("auto_start") and not int(m.get("idle_stop_minutes", 10) or 0):
             threading.Thread(target=self.mpt.start_server, daemon=True).start()
+
+    @staticmethod
+    def _forget_old_problem(d) -> None:
+        """After an update: a problem of the old version may be fixed, so hide it and run its job again soon."""
+        old = d.kv_get("problem")
+        if old and old.get("version") != __version__:
+            d.kv_set("problem", None)
+            d.kv_set(f"try_{old.get('job')}", 0)
 
     def stop(self) -> None:
         self._stop.set()
@@ -337,7 +346,7 @@ class Engine:
         for j in jobs:
             self._blocked[(cid, j)] = until
         d = db.for_channel(cid)
-        d.kv_set("problem", {"text": text[:300], "until": until, "job": job})
+        d.kv_set("problem", {"text": text[:300], "until": until, "job": job, "version": __version__})
         d.add_report("error", f"{t('error', L)}: {t('job_' + job, L)}", f"{e}\n\n{traceback.format_exc()}")
         self.status[cid] = text
         self.toasts.append((cid, "error", f"{ch['name']}: {text[:200]}"))
@@ -764,7 +773,7 @@ class Engine:
         except Exception as e:  # never lose the video: real footage instead
             if is_temporary(e):
                 raise
-            log.warning("Animation failed, using stock footage instead: %s", str(e)[:300])
+            log.warning("Animation failed, using stock footage instead: %s", str(e)[-300:])  # the end names the error
             errors.record("animation", e)
             plan.pop("_drawn", None)
             plan.pop("_sounds", None)

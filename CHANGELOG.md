@@ -1,5 +1,11 @@
 # Yenilikler
 
+## 2.2.4
+- 🎨 **Animasyon yarıda kalmıyor:** bir videoda ikinci kez sayı ya da karşılaştırma sahnesi gelince çizim duruyor, video stok görüntüye dönüyordu. Büyüyen nesnelerdeki benzer bir hata da düzeldi.
+- 🧹 **Eski sorun yazısı ekranda kalmıyor:** güncellemeden sonra önceki sürümün hatası siliniyor ve o iş 24 saat beklemeden yeniden deneniyor.
+- ⏱ **Gemini cevap vermezse bekleyip durmuyor:** 2,5 dakika ses çıkmazsa sıradaki modele geçiyor.
+- 📝 **Kayıtlar daha açık:** çizim hatasının asıl sebebi artık kayda yazılıyor.
+
 ## 2.2.3
 - 🔕 **Topluluk şimdilik kapalı:** Topluluk sayfası kalktı. Uygulama artık gönderi, anket ve duyuru yazmıyor, göndermiyor ve bunun için ücretsiz yapay zeka hakkını harcamıyor. Hallet'te sadece logo ve kanal adı kaldı. Hazır bekleyen gönderilerin silinmedi, istersen ileride yeniden açılır.
 
