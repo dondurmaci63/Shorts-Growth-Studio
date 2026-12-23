@@ -12,6 +12,7 @@ from . import data, theme
 from .channel import reveal
 from .page import Page, Picker
 from .texts import tx, when
+from .todo import open_todo
 
 
 class PostCard(ttk.Frame):
@@ -120,6 +121,7 @@ class CommunityPage(Page):
         self.pick = Picker(top, self._channels(), "", command=app.changed, width=24)
         self.pick.pack(side="right")
         ttk.Button(top, text=tx("new_post"), style="Accent.TButton", command=self._new).pack(side="right", padx=8)
+        ttk.Button(top, text=tx("todo_go"), command=lambda: open_todo(app)).pack(side="right")
 
         self.scroll = theme.ScrollFrame(self, self.c["bg"])
         self.scroll.pack(fill="both", expand=True)

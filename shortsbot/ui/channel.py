@@ -9,12 +9,11 @@ import webbrowser
 from pathlib import Path
 from tkinter import ttk
 
-from .. import db, languages, profile
+from .. import db, languages, profile, todo
 from . import data, theme, tools
 from .page import Page, Picker
 from .texts import tx, when
 
-STUDIO = "https://studio.youtube.com"
 ROWS = (("description", "f_description"), ("keywords", "f_keywords"), ("country", "region"),
         ("language", "f_language"), ("trailer", "f_trailer"), ("made_for_kids", "f_kids"))
 LIMITS = {"description": profile.DESCRIPTION_MAX, "keywords": profile.KEYWORDS_MAX}
@@ -325,8 +324,7 @@ class ChannelPage(Page):
         self._run("restore", lambda: profile.restore(cfg, ch, store, app.engine.youtube_for(cid)), done)
 
     def _studio(self, part: str) -> str:
-        cid = (self.data or {}).get("youtube_id")
-        return f"{STUDIO}/channel/{cid}/editing/{part}" if cid else STUDIO
+        return todo.studio((self.data or {}).get("youtube_id"), part)
 
     def _logo(self) -> None:
         _cfg, ch, store, _cid = self._job()

@@ -182,7 +182,7 @@ class MigrationTest(Home):
             again = config.load()
             self.assertEqual(config.CONFIG_PATH.read_bytes(), first)
         self.assertEqual(cfg, again)
-        self.assertEqual(cfg["config_version"], 22)
+        self.assertEqual(cfg["config_version"], config.VERSION)
         self.assertEqual((cfg["llm"]["providers"]["gemini"]["api_key"], cfg["stock"]["pixabay_api_key"],
                           cfg["media"]["elevenlabs_api_key"], cfg["update"]["github_token"]), tuple(SECRETS.values()))
         self.assertNotIn(b"secret", first)

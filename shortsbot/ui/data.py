@@ -9,7 +9,7 @@ import json
 import time
 from pathlib import Path
 
-from .. import brain, community, config, db, figures, profile
+from .. import brain, community, config, db, figures, profile, todo
 from ..llm import PROVIDERS
 
 
@@ -68,12 +68,7 @@ def home(cfg: dict, engine, args: dict) -> dict:
             "next_at": nxt, "done": sum(p["state"] == "done" for p in todays), "total": len(todays),
             "waiting": row.get("waiting") or 0, "problem": _problem(cfg, ch, row),
         })
-    posts = 0
-    for ch in cfg["channels"]:
-        store = db.for_channel(ch["id"])
-        if not community.kids(ch, store):
-            posts += sum(community.needs_owner(ch, store, p) for p in community.waiting(store))
-    return {"paused": paused, "channels": out, "posts": posts,
+    return {"paused": paused, "channels": out, "todo": len(todo.items(cfg)),
             "plan": [p for p in plan if dt.date.fromtimestamp(p["at"]) == today]}
 
 

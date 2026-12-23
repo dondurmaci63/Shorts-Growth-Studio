@@ -23,8 +23,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import tkinter as tk  # noqa: E402
 
-from shortsbot import autostart, community, config, db, figures, profile  # noqa: E402
+from shortsbot import autostart, community, config, db, figures, profile, todo  # noqa: E402
 from shortsbot.ui import data, texts, window  # noqa: E402
+from shortsbot.ui.todo import open_todo  # noqa: E402
 
 CHANNELS = [("Bilim Kutusu", "tr", "TR", 3.1), ("Tarih Sırları", "tr", "TR", 1.6),
             ("Tech Byte", "en", "US", 0.9), ("Ocean Facts", "en", "US", 0.35)]
@@ -437,8 +438,47 @@ class WindowTests(unittest.TestCase):
 
     def test_home_says_posts_wait(self):
         page = load(self.app, "home")
-        self.assertEqual(page.posts.winfo_manager(), "pack")
-        self.assertEqual(page.posts_lbl.cget("text"), texts.tx("posts_wait", n=2))
+        self.assertEqual(page.todo_bar.winfo_manager(), "pack")
+        self.assertEqual(page.todo_lbl.cget("text"), texts.tx("todo_wait", n=len(todo.items(self.app.cfg))))
+
+    def test_todo_window_walks_through_the_jobs(self):
+        app, folder = self.app, Path(tempfile.mkdtemp())
+        ch = app.cfg["channels"][2]
+        d = db.for_channel(ch["id"])
+        d.kv_set("profile", {"id": "UCtech", "title": "Tech Dünyası"})
+        poll = d.execute("INSERT INTO posts(kind,text,options,status,created_at,due_at) VALUES('poll','Which one?',"
+                         "'[\"Phone\", \"Watch\"]','ready',?,?)", (time.time(), time.time()))
+        self.addCleanup(d.execute, "DELETE FROM posts")
+        self.addCleanup(d.execute, "DELETE FROM kv WHERE key IN ('profile','todo_done')")
+        jobs = [i for i in todo.items(app.cfg) if i["cid"] == ch["id"]]
+        self.assertEqual([i["kind"] for i in jobs], ["logo", "name", "poll"])
+        (folder / "logo.png").write_bytes(b"x")
+        with mock.patch.object(todo, "items", return_value=jobs), mock.patch("webbrowser.open") as browser, \
+                mock.patch("shortsbot.ui.todo.reveal") as reveal, \
+                mock.patch.object(profile, "draw", return_value={"logo": folder / "logo.png"}):
+            open_todo(app)
+            wait(app, lambda: getattr(app, "todo", None))
+            box, first = app.todo, app.todo
+            open_todo(app)
+            self.assertIs(app.todo, first)
+            box.go()
+            wait(app, lambda: browser.called)
+            reveal.assert_called_once_with(folder / "logo.png")
+            self.assertEqual(browser.call_args.args[0], "https://studio.youtube.com/channel/UCtech/editing/images")
+            box.finish(True)
+            box.go()
+            self.assertEqual(app.root.clipboard_get(), "Tech World")
+            self.assertEqual(browser.call_args.args[0], "https://studio.youtube.com/channel/UCtech/editing/details")
+            box.finish(False)
+            box.go()
+            self.assertEqual(app.root.clipboard_get(), "Which one?")
+            self.assertIn("/channel/UCtech/community", browser.call_args.args[0])
+            box._copy(box.item["options"][1])
+            self.assertEqual(app.root.clipboard_get(), "Watch")
+            box.finish(True)
+        self.assertFalse(box.win.winfo_exists())
+        self.assertEqual(d.one("SELECT status FROM posts")["status"], "done")
+        self.assertEqual([i for i in todo.items(app.cfg) if i["cid"] == ch["id"]], [])
 
 
 if __name__ == "__main__":

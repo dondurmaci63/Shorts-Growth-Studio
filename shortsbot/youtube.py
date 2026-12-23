@@ -270,10 +270,11 @@ class YouTube:
             if not token or len(out) >= 200:
                 return out
 
-    def create_playlist(self, title: str, description: str = "", privacy: str = "public") -> str:
+    def create_playlist(self, title: str, description: str = "", privacy: str = "public",
+                        language: str = "en") -> str:
         """New playlist (50 units)."""
         res = self._yt().playlists().insert(part="snippet,status", body={
-            "snippet": {"title": title[:150], "description": description[:5000]},
+            "snippet": {"title": title[:150], "description": description[:5000], "defaultLanguage": language},
             "status": {"privacyStatus": privacy}}).execute()
         return res["id"]
 
@@ -516,6 +517,9 @@ class YouTube:
                 "privacyStatus": ycfg.get("privacy_status", "public"),
                 "selfDeclaredMadeForKids": bool(ycfg.get("made_for_kids", False)),
                 "containsSyntheticMedia": bool(ycfg.get("contains_synthetic_media", True)),
+                "embeddable": True,
+                "publicStatsViewable": True,
+                "license": "youtube",
             },
         }
         if ycfg.get("publish_at") and ycfg.get("privacy_status", "public") == "public":

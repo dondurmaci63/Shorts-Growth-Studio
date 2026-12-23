@@ -7,7 +7,7 @@ import logging
 import time
 from pathlib import Path
 
-from . import brain, drive, quota, stock, storage, updater
+from . import brain, drive, languages, quota, stock, storage, updater
 from .i18n import t
 from .llm import LLM
 
@@ -90,7 +90,7 @@ def organize_playlists(cfg: dict, ch: dict, d, yt, limit_videos: int = 10) -> in
             res = llm.json(
                 "You organise a YouTube channel's videos into a few clear topic playlists that keep viewers "
                 "watching. Playlist names are short (2-5 words), catchy and in the channel's language.",
-                f"Channel niche: {ch.get('niche')}\nLanguage: {ch.get('content_language')}\n"
+                f"Channel niche: {ch.get('niche')}\nLanguage: {languages.for_ai(ch)}\n"
                 f"Existing playlists: {', '.join(names) or '-'}\nVideos:\n"
                 + brain.table([{"id": r["youtube_id"], "title": r["title"]} for r in rows], ["id", "title"], {"title": 90})
                 + f"\n\nGive every video one playlist. Prefer existing names; at most {MAX_PLAYLISTS} playlists in total.",
@@ -110,7 +110,7 @@ def organize_playlists(cfg: dict, ch: dict, d, yt, limit_videos: int = 10) -> in
         try:
             if not pid:
                 pid = yt.create_playlist(name, t("pl_desc", ch.get("content_language", "en")).format(
-                    name=ch.get("youtube_title") or ch["name"]))
+                    name=ch.get("youtube_title") or ch["name"]), language=ch.get("content_language", "en"))
                 quota.spend(units=50)
             pl_map[name] = pid
             yt.add_to_playlist(pid, r["youtube_id"])

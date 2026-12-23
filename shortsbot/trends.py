@@ -160,6 +160,9 @@ def scan(yt, ch: dict, d, quota_limit: int, on_progress=None) -> list[dict]:
     me = (d.kv_get("channel") or {}).get("id")
     lng = ch.get("content_language", "en")
     region = ch.get("region_code") or languages.lang(lng)["region"]
+    market = f"{region}-{lng}"
+    if d.kv_get("trend_market") != market:  # channels found for another country or language don't count here
+        pool = {}
 
     # 1. a few searches (their own daily allowance: 100) find new channels, a different query each time
     queries = [q for q in ch.get("trend_queries") or [] if q.strip()] or [ch.get("niche", "")]
@@ -224,6 +227,7 @@ def scan(yt, ch: dict, d, quota_limit: int, on_progress=None) -> list[dict]:
         keep = sorted(pool.values(), key=lambda c: (-c.get("hits", 0), -c.get("added", 0)))
         pool = {c["id"]: c for c in keep[:POOL_MAX]}
     d.kv_set("trend_pool", pool)
+    d.kv_set("trend_market", market)
     say(85)
     save(d, rows, now)
     log.info("Trends: %d channels read, %d new, %d videos above their channel's normal", len(channels), len(fresh), len(rows))

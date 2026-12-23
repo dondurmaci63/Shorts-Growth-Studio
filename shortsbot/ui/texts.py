@@ -79,14 +79,38 @@ T: dict[str, tuple[str, str]] = {
     "post_auto": ("Kendiliğinden yayınlanacak: {at}", "Will be published by itself: {at}"),
     "copy_open": ("Kopyala ve YouTube'u aç", "Copy and open YouTube"), "posted": ("Paylaştım", "I shared it"),
     "show_image": ("Resmi göster", "Show picture"),
+    "copy": ("Kopyala", "Copy"),
     "copied": ("Kopyalandı. YouTube'da yapıştır ve paylaş.", "Copied. Paste it on YouTube and post."),
     "no_posts": ("Bekleyen gönderi yok.", "No posts waiting."), "post_history": ("Geçmiş", "History"),
     "ps_published": ("yayınlandı", "published"), "ps_done": ("sen paylaştın", "shared by you"),
     "ps_skipped": ("geçildi", "skipped"), "ps_unclear": ("YouTube'da kontrol et", "check on YouTube"),
     "com_offline": ("YouTube'a bağlı değil: {names}", "Not connected to YouTube: {names}"),
     "com_kids": ("Çocuklara özel kanalda Topluluk yok: {names}", "Kids' channels have no Community: {names}"),
-    "posts_wait": ("{n} topluluk gönderisi paylaşmanı bekliyor.", "{n} community posts are waiting for you."),
-    "b_community": ("Topluluk'a git", "Open Community"),
+    "todo_wait": ("Senden {n} küçük iş bekleniyor (logo, kanal adı, gönderi, anket).",
+                  "{n} small jobs wait for you (logo, channel name, posts, polls)."),
+    "todo_go": ("Hallet", "Do it"), "todo_title": ("Hallet", "To do"),
+    "todo_done": ("Yaptım, sonraki", "Done, next"),
+    "todo_none": ("Senden beklenen bir iş yok.", "Nothing is waiting for you."),
+    "todo_finished": ("Hepsi bitti.", "All done."),
+    "todo_logo": ("logo", "logo"), "todo_name": ("kanal adı", "channel name"),
+    "todo_post": ("gönderi", "post"), "todo_poll": ("anket", "poll"),
+    "todo_how_logo": ("Hallet'e bas. Açılan sayfada \"Resim\" bölümünden, klasörde seçili duran logoyu yükle ve Yayınla'ya "
+                      "bas.",
+                      "Press Do it. On the page, upload the logo shown in the folder under \"Picture\" and press "
+                      "Publish."),
+    "todo_how_name": ("Şu anki ad: {old}. Hallet'e bas, açılan sayfada ad kutusuna İngilizce adı yapıştır ve Yayınla'ya bas. "
+                      "Aşağıda öneri varsa kopyalanır.",
+                      "Current name: {old}. Press Do it, paste the English name on the page and press Publish. If a "
+                      "suggestion is shown below, it is copied."),
+    "todo_how_post": ("Hallet'e bas. Metin kopyalanır; açılan sayfada yapıştır ve Yayınla'ya bas.",
+                      "Press Do it. The text is copied; paste it on the page and press Post."),
+    "todo_how_poll": ("Hallet'e bas. Soru kopyalanır; açılan sayfada metin anketi seç, soruyu yapıştır, sonra şıkları "
+                      "aşağıdan tek tek kopyala.",
+                      "Press Do it. The question is copied; choose a text poll on the page, paste it, then copy the "
+                      "options one by one."),
+    "todo_picture": ("Resmi klasörde seçili durur, gönderiye ekle.", "Its picture is shown in the folder, add it."),
+    "todo_account": ("Sayfada doğru kanalın seçili olduğuna bak: sağ üstteki profil resminden kanal değiştirebilirsin.",
+                     "Check that the right channel is selected: switch it from your picture at the top right."),
     # compare
     "days_n": ("Son {n} gün", "Last {n} days"), "refresh_numbers": ("Sayıları yenile", "Refresh numbers"),
     "metric": ("Ölçü", "Metric"), "best_note": ("★ = o satırda en iyi kanal", "★ = best channel in that row"),

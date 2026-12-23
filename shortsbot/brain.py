@@ -121,7 +121,7 @@ REPORT_SCHEMA = {
 
 
 def _content_lang_name(ch: dict) -> str:
-    return LANGUAGE_NAMES_EN.get(ch.get("content_language", "en"), "English")
+    return languages.for_ai(ch)
 
 
 # ---------------------------------------------------------------- context
@@ -574,7 +574,7 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
     )
     brief = {
         "channel_niche": ch["niche"],
-        "target_audience": ch["audience"],
+        "target_audience": languages.audience(ch),
         "content_language": lang_name,
         "shorts_beating_their_own_channel_now (multiple = times the channel's normal views)": table(
             latest_trends(d, 10), ["title", "multiple", "views"], {"title": 80}),

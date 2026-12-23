@@ -8,6 +8,7 @@ from tkinter import ttk
 from . import data, theme, tools
 from .page import Page
 from .texts import job, tx, when
+from .todo import open_todo
 
 FIX = {"key": "b_key", "connect": "b_connect", "secret": "b_secret", "stock": "b_key", "failed": "b_retry",
        "other": "b_logs"}
@@ -112,12 +113,12 @@ class HomePage(Page):
         self.master_lbl.pack(side="right")
         self._master()
 
-        self.posts = ttk.Frame(self, style="Card.TFrame", padding=10)
-        ttk.Button(self.posts, text=tx("b_community"), command=lambda: self.app.open("community", channel="")).pack(
+        self.todo_bar = ttk.Frame(self, style="Card.TFrame", padding=10)
+        ttk.Button(self.todo_bar, text=tx("todo_go"), style="Accent.TButton", command=lambda: open_todo(self.app)).pack(
             side="right", padx=(10, 0))
-        self.posts_lbl = theme.wrap(ttk.Label(self.posts, style="Card.Warn.TLabel", width=1, anchor="w",
+        self.todo_lbl = theme.wrap(ttk.Label(self.todo_bar, style="Card.Warn.TLabel", width=1, anchor="w",
                                               justify="left"))
-        self.posts_lbl.pack(side="left", fill="x", expand=True)
+        self.todo_lbl.pack(side="left", fill="x", expand=True)
 
         self.scroll = theme.ScrollFrame(self, self.c["bg"])
         self.scroll.pack(fill="both", expand=True)
@@ -147,11 +148,11 @@ class HomePage(Page):
     def show(self, d: dict) -> None:
         super().show(d)
         self._master()
-        if d["posts"]:
-            self.posts_lbl.configure(text=tx("posts_wait", n=d["posts"]))
-            self.posts.pack(fill="x", pady=(0, 8), before=self.scroll)
+        if d["todo"]:
+            self.todo_lbl.configure(text=tx("todo_wait", n=d["todo"]))
+            self.todo_bar.pack(fill="x", pady=(0, 8), before=self.scroll)
         else:
-            self.posts.pack_forget()
+            self.todo_bar.pack_forget()
         ids = [c["id"] for c in d["channels"]]
         if ids != self.order:
             for card in self.cards.values():

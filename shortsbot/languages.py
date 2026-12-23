@@ -1,6 +1,9 @@
 """Content languages a channel can publish in (voice, subtitles font, trend search)."""
 
+import re
+
 from . import config
+from .i18n import LANGUAGE_NAMES_EN
 
 # font: a font that ships with MoneyPrinterTurbo (resource/fonts) and covers the script.
 CONTENT_LANGUAGES: dict[str, dict] = {
@@ -50,6 +53,32 @@ LENGTHS = {
 
 def lang(code: str) -> dict:
     return CONTENT_LANGUAGES.get(code, CONTENT_LANGUAGES["en"])
+
+
+def for_ai(ch: dict) -> str:
+    """The channel's language as the AI is told to write it."""
+    code = ch.get("content_language", "en")
+    if code == "en" and (ch.get("region_code") or "US") == "US":
+        return "American English (US spelling, units and references)"
+    return LANGUAGE_NAMES_EN.get(code, "English")
+
+
+def audience(ch: dict) -> str:
+    """Who watches, with the country the channel is made for."""
+    who = str(ch.get("audience") or "").strip() or "a general audience"
+    return who + ", mainly in the United States" if (ch.get("region_code") or "US") == "US" else who
+
+
+# Not re.I: with it "ı" and "İ" would match a plain "i".
+_TR_LETTERS = re.compile("[ğĞışŞİ]")
+_TR_WORDS = re.compile(r"\b(?:ve|bir|bu|için|ile|çok|nasıl|neden|nedir|hangi\w*|daha|değil|olan|gün|sence|"
+                       r"kanal[ıi]?|gerçek\w*|bilgi\w*|tarih\w*|kimya\w*|biyoloji\w*|teknoloji\w*|bilim\w*|dünya\w*|"
+                       r"günlük|ücretsiz|video(?:lar\w*|su))\b")
+
+
+def looks_turkish(text: str) -> bool:
+    text = str(text or "")
+    return bool(_TR_LETTERS.search(text) or _TR_WORDS.search(text.lower()))
 
 
 # A short line in each language for the "preview voice" button.
