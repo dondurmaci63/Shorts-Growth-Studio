@@ -19,7 +19,7 @@ from pathlib import Path
 
 import requests
 
-from . import config, languages, media, style
+from . import config, languages, media, style, topics
 
 log = logging.getLogger("shortsbot")
 _NO_WINDOW = (0x08000000 | 0x00004000) if sys.platform == "win32" else 0  # no console, below normal priority
@@ -421,7 +421,7 @@ def _brand_files(cfg: dict, ch: dict, work: Path, title: str, thumbnail_url: str
     if ch.get("outro", True) and font and font.exists():
         res["font"] = "brand_font" + font.suffix
         shutil.copy2(font, work / res["font"])
-        name = title or ch.get("youtube_title") or ch.get("name", "")
+        name = title or topics.shown_name(ch)
         (work / "brand_name.txt").write_text(name[:40], encoding="utf-8")
         (work / "brand_sub.txt").write_text(languages.SUBSCRIBE.get(code, languages.SUBSCRIBE["en"]),
                                             encoding="utf-8")

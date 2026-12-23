@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 import time
 
-from . import community, db, languages, profile
+from . import community, db, languages, profile, topics
 
 STUDIO = "https://studio.youtube.com"
 KINDS = ("logo", "name", "post", "poll")
@@ -48,8 +48,11 @@ def items(cfg: dict) -> list[dict]:
         if "logo" not in done:
             out.append({**base, "kind": "logo", "id": 0, "text": "", "url": studio(yid, "images")})
         title = (d.kv_get("profile") or {}).get("title") or ch.get("youtube_title") or ""
-        if ch.get("content_language") != "tr" and languages.looks_turkish(title) and done.get("name") != title:
-            out.append({**base, "kind": "name", "id": 0, "text": english_name(title), "title": title,
+        shown = topics.shown_name(ch, title)
+        wrong = shown != title or ch.get("content_language") != "tr" and languages.looks_turkish(title)
+        if title and wrong and done.get("name") != title:
+            out.append({**base, "kind": "name", "id": 0, "text": shown if shown != title else english_name(title),
+                        "title": title,
                         "url": studio(yid, "details")})
         if community.kids(ch, d):
             continue

@@ -16,7 +16,7 @@ from pathlib import Path
 import requests
 from PIL import Image
 
-from . import config, languages, policy, profile_art, quota, safety
+from . import config, languages, policy, profile_art, quota, safety, topics
 from .i18n import LANGUAGE_NAMES_EN, t
 from .llm import LLM
 from .youtube import _reason
@@ -165,6 +165,7 @@ def suggest(cfg: dict, ch: dict, d, llm, lang: str) -> dict:
     plan = d.kv_get("profile_plan") or {}
     values, why = dict(plan.get("values") or {}), dict(plan.get("why") or {})
     basis = "|".join(str(ch.get(k) or "") for k in ("niche", "audience", "content_language", "region_code"))
+    basis += "|" + _title(ch, d)
     if plan.get("basis") != basis:
         for field in ("description", "keywords"):
             values.pop(field, None)
@@ -191,7 +192,7 @@ def suggest(cfg: dict, ch: dict, d, llm, lang: str) -> dict:
         "channel's content language, even when its name or current description is in another language. Be specific about what the channel really shows; the first 100 "
         "characters carry the promise to the viewer. Never invent facts, numbers, schedules, awards or links. "
         "Keep every link and contact of the current description. No emoji spam, no swearing, no clickbait.",
-        f"Channel name: {current.get('title') or ch.get('youtube_title') or ch['name']}\n"
+        f"Channel name (a brand: write it exactly like this, never translate it): {_title(ch, d)}\n"
         f"Niche: {ch.get('niche')}\nAudience: {languages.audience(ch)}\n"
         f"Content language: {languages.for_ai(ch)}\n{policy.banned_rule(ch)}"
         f"Recent videos: {'; '.join((v['title'] or '')[:80] for v in public_videos(d, 8)) or '-'}\n"
@@ -231,7 +232,7 @@ def files(ch: dict) -> dict[str, Path]:
 
 
 def _title(ch: dict, d) -> str:
-    return (d.kv_get("profile") or {}).get("title") or ch.get("youtube_title") or ch["name"]
+    return topics.shown_name(ch, (d.kv_get("profile") or {}).get("title") or "")
 
 
 def _art_sig(ch: dict, d) -> str:

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections import Counter
 
-from . import config, profile_art
+from . import config, languages, profile_art
+
+BRAND = "Konserve"  # the owner's brand: every channel is "Konserve + topic"
 
 # In the order they are given out: broad interest in the US, easy to show, and nothing where a mistake could harm
 # somebody (no health, money or law). key: (English name, niche, trend searches, YouTube category)
@@ -52,11 +54,32 @@ def following(channels: list[dict]) -> str:
 
 
 def suggested_name(channels: list[dict]) -> str:
-    """'Konserve Space' when the owner's channels share their first word, else 'Space Explained'."""
-    label = TOPICS[following(channels)][0]
-    first = Counter(names[0] for ch in channels if len(names := (ch.get("youtube_title") or ch["name"]).split()) > 1)
-    brand, n = first.most_common(1)[0] if first else ("", 0)
-    return f"{brand} {label}" if n > 1 else f"{label} Explained"
+    return f"{BRAND} {TOPICS[following(channels)][0]}"
+
+
+def is_branded(name: str) -> bool:
+    """'Konserve Biology' is; 'Konserve Biyoloji' and 'Bio World' are not."""
+    name = str(name or "").lower()
+    return name.startswith(BRAND.lower() + " ") and not languages.looks_turkish(name)
+
+
+def shown_name(ch: dict, title: str = "") -> str:
+    """The name on banners, texts and videos. YouTube's own name, unless the owner still has to change it there."""
+    title = title or ch.get("youtube_title") or ""
+    if title and (ch.get("content_language") == "tr" or is_branded(title) or not is_branded(ch.get("name"))):
+        return title
+    return ch["name"]
+
+
+def brand(channels: list[dict]) -> None:
+    """2.2.1 (the owner's wish): his channels are called "Konserve + topic". Two channels never get the same name."""
+    names = {ch["name"].lower() for ch in channels}
+    for ch in channels:
+        key, title = of(ch), ch.get("youtube_title") or ""
+        new = title if is_branded(title) else f"{BRAND} {TOPICS[key][0]}" if key in TOPICS else ""
+        if new and not is_branded(ch["name"]) and new.lower() not in names:
+            ch["name"] = new[:60]
+            names.add(new.lower())
 
 
 def give(ch: dict, key: str) -> None:
@@ -83,7 +106,8 @@ def follow_title(ch: dict) -> bool:
     if key not in TOPICS or not is_automatic(ch) or ch["niche"] == TOPICS[key][1]:
         return False
     give(ch, key)
-    ch["name"] = ch["youtube_title"][:60]
+    title = ch["youtube_title"]
+    ch["name"] = f"{BRAND} {TOPICS[key][0]}" if languages.looks_turkish(title) else title[:60]
     return True
 
 

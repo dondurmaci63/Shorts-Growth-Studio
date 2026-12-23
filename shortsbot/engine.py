@@ -787,7 +787,7 @@ class Engine:
         self._set(ch, f"{t('st_rendering', L)}: {plan['topic']}", 10)
         branded = ch.get("watermark", True) or ch.get("outro", True)
         info = self._channel_info(d, yt) if branded else {}
-        title = info.get("title") or ch.get("youtube_title", "")
+        title = topics.shown_name(ch, info.get("title") or "")
         st = style.resolve(ch)
         style_note = f"{st['pack']}/{st['fx_level']}"
         edited, music, drawn = None, None, None

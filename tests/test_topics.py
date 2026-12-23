@@ -14,8 +14,8 @@ from unittest import mock
 os.environ.setdefault("SHORTSBOT_HOME", tempfile.mkdtemp(prefix="sgs_test_"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from shortsbot import (config, db, engine, i18n, languages, planner, policy, profile_art, quota, topic_art,  # noqa: E402
-                       topics)
+from shortsbot import (config, db, engine, i18n, languages, planner, policy, profile, profile_art,  # noqa: E402
+                       quota, todo, topic_art, topics)
 from shortsbot.ui import settings, window  # noqa: E402
 
 
@@ -41,7 +41,7 @@ class TopicTest(unittest.TestCase):
         self.assertEqual(topics.assign(neutral, channels), "space")
         self.assertEqual(topics.of(neutral), "space")
         self.assertEqual(topics.assign(config.new_channel("Konserve Okyanus"), channels), "ocean")
-        self.assertEqual(topics.suggested_name([]), "Technology Explained")
+        self.assertEqual(topics.suggested_name([]), "Konserve Technology")
 
     def test_every_topic_is_complete_safe_and_english(self):
         looks = set()
@@ -94,6 +94,35 @@ class TopicTest(unittest.TestCase):
         app.ask_text.side_effect = lambda *_a: ""
         window.App.add_channel(app)
         self.assertEqual(len(app.cfg["channels"]), 5)
+
+    def test_old_channels_are_named_after_the_brand(self):
+        def named(name, title="", niche="x"):
+            return {**config.new_channel(name, niche=niche), "youtube_title": title}
+        channels = [named("Tech", "Konserve Technology"), named("Biyoloji", "Konserve Biyoloji"),
+                    named("Chem Lab", niche="chemistry"), named("Konserve Tarih", "Tarih Dünyası"),
+                    named("My Cat"), named("Konserve Bio Lab", "Konserve Bio Lab"), named("Space A", "Space A"),
+                    named("Space B", "Space B")]
+        cfg = {**copy.deepcopy(config.DEFAULTS), "channels": channels}
+        config._migrate(cfg, 22)
+        self.assertEqual([c["name"] for c in channels],
+                         ["Konserve Technology", "Konserve Biology", "Konserve Chemistry", "Konserve History", "My Cat",
+                          "Konserve Bio Lab", "Konserve Space", "Space B"])
+        self.assertEqual([topics.shown_name(c) for c in channels], [c["name"] for c in channels])
+        self.assertFalse(languages.looks_turkish("Konserve Biology"))
+        self.assertEqual(topics.shown_name(channels[1], "Konserve Life"), "Konserve Life")  # renamed on YouTube later
+        self.assertEqual(topics.shown_name({**channels[1], "content_language": "tr"}), "Konserve Biyoloji")
+
+    def test_banner_and_hallet_use_the_new_name(self):
+        ch = {**config.new_channel("Konserve Biology", niche="biology"), "youtube_title": "Biyoloji Dünyası"}
+        d = db.for_channel(ch["id"])
+        d.kv_set("profile", {"id": "UCb", "title": "Biyoloji Dünyası"})
+        with mock.patch.object(profile_art, "save") as save:
+            profile.draw(ch, d)
+        self.assertEqual(save.call_args.args[1], "Konserve Biology")
+        jobs = {j["kind"]: j for j in todo.items({"channels": [ch]})}
+        self.assertEqual((jobs["name"]["text"], jobs["name"]["title"]), ("Konserve Biology", "Biyoloji Dünyası"))
+        d.kv_set("profile", {"id": "UCb", "title": "Konserve Biology"})
+        self.assertNotIn("name", {j["kind"] for j in todo.items({"channels": [ch]})})
 
 
 class ShareTest(unittest.TestCase):

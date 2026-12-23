@@ -373,6 +373,8 @@ def _migrate(cfg: dict, version: int) -> None:
     if version < 23:
         for ch in cfg["channels"]:
             _to_american(ch)
+        from . import topics
+        topics.brand(cfg["channels"])
     _drop_removed(cfg)
     cfg["config_version"] = VERSION
 

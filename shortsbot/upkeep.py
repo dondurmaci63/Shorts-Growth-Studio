@@ -7,7 +7,7 @@ import logging
 import time
 from pathlib import Path
 
-from . import brain, drive, languages, quota, stock, storage, updater
+from . import brain, drive, languages, quota, stock, storage, topics, updater
 from .i18n import t
 from .llm import LLM
 
@@ -110,7 +110,7 @@ def organize_playlists(cfg: dict, ch: dict, d, yt, limit_videos: int = 10) -> in
         try:
             if not pid:
                 pid = yt.create_playlist(name, t("pl_desc", ch.get("content_language", "en")).format(
-                    name=ch.get("youtube_title") or ch["name"]), language=ch.get("content_language", "en"))
+                    name=topics.shown_name(ch)), language=ch.get("content_language", "en"))
                 quota.spend(units=50)
             pl_map[name] = pid
             yt.add_to_playlist(pid, r["youtube_id"])
