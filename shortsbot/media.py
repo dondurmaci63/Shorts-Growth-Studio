@@ -28,9 +28,6 @@ log = logging.getLogger("shortsbot")
 _NO_WINDOW = (0x08000000 | 0x00004000) if sys.platform == "win32" else 0  # no console, below normal priority
 
 SFX_KINDS = ["whoosh", "pop", "ding", "boom", "rise", "click"]
-SFX_SOURCES = ["builtin", "freesound", "openverse", "folder"]
-MUSIC_SOURCES = ["none", "own", "engine", "freesound", "openverse"]
-STICKER_SOURCES = ["emoji", "openverse", "folder"]
 AUDIO_TYPES = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
 IMAGE_TYPES = {".gif", ".png", ".webp"}
 
@@ -298,17 +295,6 @@ def sticker(cfg: dict, ch: dict, emoji: str, word: str = "") -> Path | None:
     elif source == "folder":
         got = _from_folder(cfg.get("media", {}).get("gif_folder", ""), IMAGE_TYPES, word)
     return got or (emoji_png(emoji) if emoji else None)
-
-
-def prune(max_files: int = 400) -> None:
-    """Keep the media cache small (oldest files go first)."""
-    root = config.USER_DIR / "media"
-    if not root.is_dir():
-        return
-    files = sorted((p for p in root.rglob("*") if p.is_file() and p.name != "credits.json"
-                    and not p.name.startswith("builtin_")), key=lambda p: p.stat().st_mtime)
-    for p in files[:-max_files] if len(files) > max_files else []:
-        p.unlink(missing_ok=True)
 
 
 def touch(path: Path | None) -> None:

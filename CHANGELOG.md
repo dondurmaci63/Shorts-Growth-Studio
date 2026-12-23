@@ -1,5 +1,16 @@
 # Yenilikler
 
+## 2.1.0
+- 🚀 **Kasma bitsin diye arayüz sıfırdan yazıldı:** efekt, animasyon ve tema yok. Sade, net, hızlı 6 sayfa: Kanallar, Karşılaştır, Videolar, Fikirler, Yorumlar, Ayarlar.
+- 📺 **Bütün kanallar tek noktadan:** her kanalın ne yaptığı, sıradaki videosu ve varsa sorunu tek ekranda. Sorunun yanında onu çözen düğme var.
+- 🤖 **Tek ortak plan:** kanalların saatleri birbirine çarpmıyor, aynı kanalda iki video arası en az 2 saat, bütün kanallar toplam günde en fazla 14 video. Günlük sayıyı uygulama seçiyor (yeni kanal 2, büyüdükçe 3 ve 5, teknoloji 5); istersen Ayarlar'dan kanal kanal değiştir. Bir kanalın sorunu diğerlerini durdurmuyor.
+- 📊 **Karşılaştır ekranı:** abone, izlenme, değişim, video başına izlenme, izlenme oranı, beğeni, yorum, kalite ve en iyi video bütün kanallar için yan yana (7, 28, 90 gün).
+- 💬 **Yorumlar hızlandı:** sadece son 2 günün videolarına bakılıyor, okunmuş yorum bir daha okunmuyor.
+- 🎨 **Animasyonlar artık birbirine benzemiyor:** biyoloji, kimya ve tarih için kendi sahneleri, teknoloji için çok daha fazla farklı çizim. Her video son videolarda kullanılan görünümden kaçınıyor.
+- 🧹 **Kullanılmayanlar tamamen silindi:** Gmail kutusu, haberler, web paneli, Telegram/e-posta, sponsor, marka seti, rakip takibi, mini pencere, uzun videodan kesme. Program dili Türkçe ve İngilizce.
+- 🐞 **Açılışta çökme düzeldi** (errors.tmp izin hatası).
+- 🔒 Kanal ayarların, girişlerin, anahtarların ve video geçmişin korunuyor; güncellemeden önceki ayarların yedeği alınıyor.
+
 ## 2.0.1
 - 🔉 **Efektler konuşmayı bastırmıyor:** her efektin sesi konuşmaya göre ölçülüp belirgin şekilde altına çekiliyor. Sadece konuya katkısı olan yerde çalıyor, aralarında en az 5 saniye var.
 - ⚙ **Ayarlar 4 kutu:** Kanal, Yayın, Gerisini uygulama yapıyor, Bağlantılar. Tarz, süre, müzik, efekt ve saatleri uygulama seçiyor, her hafta kanalının sonuçlarına göre yeniden bakıyor. Hepsini tek tek görmek istersen **En iyisini uygulama seçsin**'i kapat.

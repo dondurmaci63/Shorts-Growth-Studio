@@ -3,6 +3,10 @@ DeepSeek, Mistral, OpenRouter, Ollama or any OpenAI-compatible server.
 
 Every call asks for JSON that matches a schema, so the rest of the app
 always gets structured data back.
+
+"Limit reached" signal: every temporary failure raises LLMBusy. When it is a quota
+limit (not just an overload) `e.limit` is True and `e.until` is the epoch time before
+which asking again is pointless. The engine records such hits with quota.llm_limit().
 """
 
 from __future__ import annotations
@@ -41,11 +45,13 @@ class LLMError(RuntimeError):
 
 
 class LLMBusy(LLMError):
-    """Temporary: the AI service is overloaded, rate limited or unreachable. Try again later (not before `until`)."""
+    """Temporary: the AI service is overloaded, rate limited or unreachable. Try again later (not before
+    `until`, 0 = unknown). `limit` is True when a free or paid quota is used up."""
 
-    def __init__(self, text: str, until: float = 0):
+    def __init__(self, text: str, until: float = 0, limit: bool = False):
         super().__init__(text)
         self.until = until
+        self.limit = limit
 
 
 _resting: dict[str, float] = {}  # Gemini model -> not before this time (its free limit is used up)
@@ -196,7 +202,8 @@ class LLM:
                 time.sleep(max(15, wait + 1))
         if r is None or r.status_code == 429:
             raise LLMBusy("Gemini free limit reached for now, will try again later.",
-                          min((_resting.get(m, 0) for m in self._gemini_chain(heavy)), default=0))
+                          min((_resting.get(m, 0) for m in self._gemini_chain(heavy)), default=0),
+                          limit=True)
         if r.status_code in (401, 403) or (r.status_code == 400 and "API key" in r.text):
             raise LLMError("Gemini API key is invalid. Check it in Settings.")
         if r.status_code in BUSY:
@@ -243,7 +250,7 @@ class LLM:
         except anthropic.AuthenticationError as e:
             raise LLMError("Claude API key is invalid. Check it in Settings.") from e
         except anthropic.RateLimitError as e:
-            raise LLMBusy("Claude rate limit reached, will try again later.") from e
+            raise LLMBusy("Claude rate limit reached, will try again later.", time.time() + 3600, limit=True) from e
         except anthropic.APIStatusError as e:
             if e.status_code in BUSY or e.status_code == 529:
                 raise LLMBusy(f"Claude is overloaded right now ({e.status_code}).") from e
@@ -256,7 +263,7 @@ class LLM:
         if response.stop_reason == "max_tokens":
             raise LLMError("Claude's answer was cut off (max_tokens).")
         text = next((b.text for b in response.content if b.type == "text"), "")
-        return json.loads(text)
+        return parse_json_loose(text)
 
     def _openai_compatible(self, system: str, prompt: str, schema: dict, max_tokens: int) -> dict:
         url = self.base_url.rstrip("/") + "/chat/completions"
@@ -283,7 +290,8 @@ class LLM:
         if r.status_code in (401, 403):
             raise LLMError(f"{self.spec['name']} API key is invalid. Check it in Settings.")
         if r.status_code == 429:
-            raise LLMBusy(f"{self.spec['name']} rate limit reached, will try again later.")
+            raise LLMBusy(f"{self.spec['name']} rate limit reached, will try again later.",
+                          _rest_until(r.text), limit=True)
         if r.status_code in BUSY:
             raise LLMBusy(f"{self.spec['name']} is overloaded right now ({r.status_code}).")
         if r.status_code >= 400:
@@ -300,7 +308,10 @@ def parse_json_loose(text: str) -> dict:
         m = re.search(r"\{.*\}", text, re.S)
         if not m:
             raise LLMError("AI did not return JSON.")
-        return json.loads(m.group(0))
+        try:
+            return json.loads(m.group(0))
+        except json.JSONDecodeError as e:
+            raise LLMError("AI did not return JSON.") from e
 
 
 _models: dict[str, tuple[float, list[str]]] = {}

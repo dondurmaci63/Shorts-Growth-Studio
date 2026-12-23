@@ -22,6 +22,29 @@ def _today() -> str:
     return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=8)).strftime("%Y-%m-%d")
 
 
+def _day_before() -> str:
+    return (dt.date.fromisoformat(_today()) - dt.timedelta(days=1)).isoformat()
+
+
+def _write(data: dict) -> None:
+    try:
+        _path().write_text(json.dumps(data), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def llm_limit() -> None:
+    """The shared AI key answered "limit reached": the planner makes fewer videos the next day."""
+    with _lock:
+        data = _load()
+        data["llm_limits"] = data.get("llm_limits", 0) + 1
+        _write(data)
+
+
+def llm_limits_yesterday() -> int:
+    return int(_load().get("limits_yesterday", 0))
+
+
 def _path():
     return config.USER_DIR / "quota.json"
 
@@ -32,8 +55,11 @@ def _load() -> dict:
         if data.get("day") == _today():
             return {"searches": 0, "uploads": 0, "units": 0, **data}
     except Exception:
-        pass
-    return {"day": _today(), "units": 0, "uploads": 0, "searches": 0}
+        data = {}
+    new = {"day": _today(), "units": 0, "uploads": 0, "searches": 0}
+    if data.get("day") == _day_before():
+        new["limits_yesterday"] = data.get("llm_limits", 0)
+    return new
 
 
 def spend(units: int = 0, uploads: int = 0, searches: int = 0) -> None:
@@ -42,10 +68,7 @@ def spend(units: int = 0, uploads: int = 0, searches: int = 0) -> None:
         data["units"] += int(units)
         data["uploads"] += int(uploads)
         data["searches"] += int(searches)
-        try:
-            _path().write_text(json.dumps(data), encoding="utf-8")
-        except OSError:
-            pass
+        _write(data)
 
 
 def used() -> dict:
@@ -77,8 +100,5 @@ def warn_once(limit: int) -> str:
         if lv in data.get("warned", []):
             return ""
         data.setdefault("warned", []).append(lv)
-        try:
-            _path().write_text(json.dumps(data), encoding="utf-8")
-        except OSError:
-            pass
+        _write(data)
     return lv

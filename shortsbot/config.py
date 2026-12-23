@@ -15,13 +15,18 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import json
+import logging
 import os
 import shutil
 import sys
+import time
 import uuid
 from pathlib import Path
 
 from . import secrets
+
+log = logging.getLogger("shortsbot")
+VERSION = 22
 
 
 def app_dir() -> Path:
@@ -54,7 +59,7 @@ CHANNEL_DEFAULTS: dict = {
     "region_code": "US",
     "trend_queries": ["did you know facts", "science facts", "history facts", "space facts"],
     "autopilot": True,
-    "upload_times": ["09:00", "15:00", "21:00"],
+    "videos_per_day": 0,         # 0 = the app decides, 1..5 = the owner's choice
     "daily_report_time": "23:30",
     "privacy_status": "public",
     "category_id": "27",
@@ -89,7 +94,6 @@ CHANNEL_DEFAULTS: dict = {
     "auto_reply": False,         # reply to viewer comments automatically
     "auto_reply_per_day": 10,
     "auto_settings": True,       # 2.0.1: the app picks the best value of everything the owner does not choose
-    "auto_times": False,         # move upload times to the hours that work best
     "schedule_publish": True,    # prepare videos early, YouTube publishes them at the planned time
     "prepare_hours": 10,         # how many hours before a slot the video may be made
     "timezone": "",              # always "" since 2.0: every time in the app is this PC's own time
@@ -102,8 +106,6 @@ CHANNEL_DEFAULTS: dict = {
     # 1.3: the app's own editor, style and sound
     "description": "",           # what the channel is about (also read from YouTube)
     "style_pack": "auto",        # auto / clean / energetic / neon / cinematic / minimal / playful
-    "style_accent": "",          # optional own colours (#RRGGBB) on top of the pack
-    "style_text": "",
     "fx_level": "recommended",   # recommended / minimal / low / balanced / high
     "editor": True,              # the app edits the video (styled captions, effects, sounds)
     "hook_intro": True,          # big text + zoom + whoosh in the first 2 seconds
@@ -116,21 +118,10 @@ CHANNEL_DEFAULTS: dict = {
     "music_allow_attribution": False,  # also allow CC-BY music (credit is added to the description)
     "thumbnail": True,           # make and upload a thumbnail
     "video_qc": True,            # check the finished video before upload
-    "locked": [],                # settings groups "Best settings" must not change
     # 1.4: profile, brand kit, captions
     "tone": "auto",              # auto (from the style) / educational / fun / formal / friendly
     "custom_instructions": "",   # extra rules for every script of this channel
-    "prompt_templates": {},      # content format -> extra instructions for that format
     "banned_terms": [],          # words / topics the channel never uses
-    "brand_logo": "",            # own logo file (empty = the YouTube channel picture)
-    "brand_font": "",            # own .ttf/.otf font for captions
-    "brand_color": "",           # own main colour (#RRGGBB) for the end card
-    "intro_clip": "",            # short video put before every video (optional)
-    "outro_clip": "",            # short video put after every video (optional)
-    "caption_font": "",          # caption overrides on top of the style pack ("" / 0 = pack)
-    "caption_size": 0,
-    "caption_color": "",
-    "caption_outline_color": "",
     "caption_highlight": "keyword",  # keyword / word (karaoke) / none
     "caption_pos": "auto",       # auto / top / center / bottom
     # 1.4: originality and policy
@@ -141,42 +132,18 @@ CHANNEL_DEFAULTS: dict = {
     "ab_titles": True,           # try a second title when the first one underperforms
     "ab_hours": 24,
     "ab_thumbnails": True,
-    # 1.4: news
-    "news": False,               # follow news and make videos about fresh stories
-    "news_keywords": [],
-    "news_feeds": [],            # extra RSS feed links
-    "news_per_day": 1,
-    "news_hot": True,            # a very hot story jumps the queue
     # 1.4: comments
     "comment_classify": True,    # sort comments into question / praise / criticism / spam / abuse / idea
     "comment_moderation": "flag",  # off / flag (mark only) / hold (hide spam and abuse for review)
     "reply_drafts": True,        # write reply drafts that wait for approval
-    "faq": [],                   # [{"q": ..., "a": ...}] ready answers
-    # 1.4: analytics
-    "competitors": [],           # public channel ids / @handles to follow
-    "weekly_report": True,       # weekly summary by Telegram / e-mail
-    # 1.5: account management
-    "inbox": True,               # read the channel's Gmail (after "Connect Gmail"), sort and summarise it
-    "inbox_minutes": 30,         # how often new mails are read
-    "mail_notify": True,         # tell the owner about important / risky mails
-    "morning": True,             # morning summary every day
-    "morning_time": "08:30",
-    "morning_notify": True,      # also by Telegram / e-mail (if set up) and as a desktop pop-up
     "health_check": True,        # look for rejected / hidden / age-restricted / blocked videos daily
     "auto_playlists": True,      # put new videos into topic playlists
-    "refresh_old": True,         # new title/description/tags ideas for weak old videos (weekly)
-    "refresh_auto": False,       # apply those ideas without asking
-    "community_drafts": True,    # 3 community post drafts every week
-    "business_email": "",        # contact address for the media kit
 }
 
 DEFAULTS: dict = {
     "ui": {
-        "language": "tr",
+        "language": "tr",        # tr / en
         "appearance": "dark",    # dark / light / system
-        "accent": "aurora",
-        "theme": "aurora",       # aurora (1.5) / classic / midnight / graphite / ocean / forest / sunset
-        "animations": True,      # 1.5: smooth page changes, counters and charts
         "scale": 1.0,
         "close_to_tray": True,   # 1.4: the X keeps the autopilot running in the tray
         "start_minimized": True,  # when started with Windows
@@ -225,17 +192,6 @@ DEFAULTS: dict = {
         "auto_report": True,      # with a GitHub token: send new errors automatically
         "send_reports": False,    # with a GitHub token: also send the daily stats summary (label "report")
         "drive_reports": True,    # daily stats go to a private folder in your Google Drive
-        "drive_folder_id": "",
-        "pinned_version": "",     # "" = newest; a tag like v1.3.0 = stay on that version
-    },
-    "notify": {
-        "telegram_token": "",     # weekly report by Telegram (bot token from @BotFather)
-        "telegram_chat": "",
-        "smtp_host": "",          # or by e-mail (e.g. smtp.gmail.com with an app password)
-        "smtp_port": 587,
-        "smtp_user": "",
-        "smtp_password": "",
-        "email_to": "",
     },
     "storage": {
         "enabled": True,          # 1.5: reports, analyses, statistics and videos go to Google Drive
@@ -246,13 +202,6 @@ DEFAULTS: dict = {
         "stats": True,            # statistics + daily analysis files
         "delete_local": False,    # free disk space: delete a video from this PC once it is safely in Drive
         "every_hours": 6,
-        "ask_account": False,     # show the "which Drive account?" question once
-    },
-    "web": {
-        "enabled": False,         # web panel in the browser (http://127.0.0.1:port)
-        "port": 8765,
-        "lan": False,             # also reachable from phones in the same Wi-Fi
-        "web_token": "",          # password of the web panel (made automatically)
     },
     "config_version": 0,
     "active_channel": "",
@@ -289,14 +238,6 @@ def new_channel(name: str = "My channel", **values) -> dict:
     return ch
 
 
-TIMEZONES = ["", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles",
-             "America/Toronto", "America/Mexico_City", "America/Sao_Paulo", "Europe/London",
-             "Europe/Berlin", "Europe/Paris", "Europe/Madrid", "Europe/Rome", "Europe/Amsterdam",
-             "Europe/Warsaw", "Europe/Istanbul", "Europe/Moscow", "Asia/Dubai", "Asia/Kolkata",
-             "Asia/Jakarta", "Asia/Tokyo", "Asia/Taipei", "Asia/Shanghai",
-             "Australia/Sydney"]
-
-
 def zone(name: str | None):
     """A tzinfo for the name, or None (= this PC's time) if empty or unknown."""
     if not name:
@@ -306,12 +247,6 @@ def zone(name: str | None):
         return ZoneInfo(name)
     except Exception:  # unknown name or no time zone data on this PC
         return None
-
-
-def channel_now(ch: dict) -> dt.datetime:
-    """Current time in the channel's audience time zone, as a naive datetime (used by the scheduler)."""
-    z = zone(ch.get("timezone"))
-    return dt.datetime.now(z).replace(tzinfo=None) if z else dt.datetime.now()
 
 
 def to_local(hhmm: str, tz_name: str | None) -> str:
@@ -334,6 +269,27 @@ def get_channel(cfg: dict, channel_id: str | None = None) -> dict:
         if ch["id"] == cid:
             return ch
     return cfg["channels"][0]
+
+
+def atomic_write(path: Path, text: str, tries: int = 5) -> None:
+    """Write a file in one step. The temporary name is unique and a locked file (virus scanner, a second
+    start) is tried again; the last failure is raised."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
+    try:
+        for attempt in range(tries):
+            try:
+                tmp.write_text(text, encoding="utf-8")
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == tries - 1:
+                    raise
+                time.sleep(0.1 * (attempt + 1))
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _read_config() -> dict:
@@ -370,70 +326,61 @@ def load() -> dict:
     if cfg["update"]["repo"].lower() in ("dondurmaci63/youtube-autovideo",):  # repository was renamed
         cfg["update"]["repo"] = DEFAULTS["update"]["repo"]
     secrets.walk(cfg, secrets.reveal)
-    _migrate_14(cfg)
-    _migrate_15(cfg)
-    _migrate_20(cfg)
-    _migrate_201(cfg)
-    save(cfg)
+    version = int(raw.get("config_version") or 0)
+    if not raw:
+        cfg["config_version"] = VERSION
+    elif version < VERSION and _backup_before_migration(raw):
+        _migrate(cfg, version)
+    if cfg["ui"].get("language") not in ("tr", "en"):
+        cfg["ui"]["language"] = "en"
+    try:
+        save(cfg)
+    except OSError as e:  # never keep the app from starting; the next change saves again
+        log.warning("Could not save the settings: %s", e)
     return cfg
 
 
-_REMOVED_20 = ("longform", "longform_minutes", "longform_day", "longform_time", "teaser", "clips_per_long",
-               "platforms", "platform_delay_minutes", "tiktok_privacy")
+def _backup_before_migration(raw: dict) -> bool:
+    """Keep the old settings once. False = no copy could be made, so nothing is removed this time."""
+    copy_path = BACKUP_DIR / "config-2.0.json"
+    if copy_path.exists():
+        return True
+    try:
+        atomic_write(copy_path, json.dumps(raw, ensure_ascii=False, indent=2))
+        return True
+    except OSError as e:
+        log.warning("Could not back up the settings, updating them later: %s", e)
+        return False
 
 
-def _migrate_20(cfg: dict) -> None:
-    """2.0: YouTube Shorts only, and every time in the app is this PC's own time.
-
-    Upload times that were in the audience's zone are turned into local ones once (same moments).
-    Removed settings are dropped; everything else, the videos and the sign-ins stay as they were.
-    """
-    if int(cfg.get("config_version") or 0) >= 20:
-        return
-    for ch in cfg["channels"]:
-        for key in _REMOVED_20:
-            ch.pop(key, None)
-        tz = ch.get("timezone") or ""
-        if zone(tz):
-            ch["upload_times"] = sorted({to_local(x, tz) for x in ch.get("upload_times") or []})
-            for key in ("daily_report_time", "morning_time"):
-                ch[key] = to_local(ch.get(key) or CHANNEL_DEFAULTS[key], tz)
-            ch["zone_before_20"] = tz  # the engine converts the slots that are already made, once
-        ch["timezone"] = ""
-    cfg.pop("platforms", None)
-    cfg["config_version"] = 20
-
-
-def _migrate_201(cfg: dict) -> None:
-    """2.0.1: five Shorts a day at the audience's busy hours, a calmer and faster window."""
-    if int(cfg.get("config_version") or 0) >= 21:
-        return
-    from .languages import upload_times
-    for ch in cfg["channels"]:
-        ch["upload_times"] = upload_times(ch.get("region_code") or "US", 5)
-        ch["auto_times"] = False  # the weekly check moves the times now
-        ch["auto_settings_due"] = True
-    cfg["ui"]["animations"] = False
-    cfg["config_version"] = 21
-
-
-def _migrate_15(cfg: dict) -> None:
-    """1.5: the new look once, and ask which Google Drive account keeps the data."""
-    if int(cfg.get("config_version") or 0) < 15:
-        cfg["ui"]["theme"], cfg["ui"]["accent"] = "aurora", "aurora"
-        cfg["storage"]["ask_account"] = True
-        if cfg["update"].get("drive_folder_id"):
-            cfg["update"]["drive_folder_id"] = ""  # old reports folder; 1.5 uses "SG Studio Veri"
-        cfg["config_version"] = 15
-
-
-def _migrate_14(cfg: dict) -> None:
-    """1.4: daily stats go to Google Drive (private) instead of public GitHub Issues."""
-    if int(cfg.get("config_version") or 0) < 14:
+def _migrate(cfg: dict, version: int) -> None:
+    if version < 14:  # daily stats go to Google Drive (private) instead of public GitHub Issues
         cfg["update"]["send_reports"] = False
-        cfg["config_version"] = 14
-    if not cfg["web"].get("web_token"):
-        cfg["web"]["web_token"] = uuid.uuid4().hex[:12]
+    if version < 20:  # every time in the app is this PC's own time
+        for ch in cfg["channels"]:
+            tz = ch.get("timezone") or ""
+            if zone(tz):
+                ch["daily_report_time"] = to_local(ch.get("daily_report_time") or "23:30", tz)
+            ch["timezone"] = ""
+    if version < 21:
+        for ch in cfg["channels"]:
+            ch["auto_settings_due"] = True
+    _drop_removed(cfg)
+    cfg["config_version"] = VERSION
+
+
+def _drop_removed(cfg: dict) -> None:
+    """2.1: settings of removed features leave the file. Keys, tokens and channels stay."""
+    keep = {"ui": ("tray_hint_shown",)}
+    for key in [k for k in cfg if k not in DEFAULTS]:
+        del cfg[key]
+    for section, default in DEFAULTS.items():
+        if isinstance(default, dict) and isinstance(cfg.get(section), dict):
+            for key in [k for k in cfg[section] if k not in default and k not in keep.get(section, ())]:
+                del cfg[section][key]
+    for ch in cfg["channels"]:
+        for key in [k for k in ch if k not in CHANNEL_DEFAULTS and k != "auto_settings_due"]:
+            del ch[key]
 
 
 def save(cfg: dict) -> None:
@@ -441,15 +388,12 @@ def save(cfg: dict) -> None:
     ensure_dirs()
     data = copy.deepcopy(cfg)
     secrets.walk(data, secrets.protect)
-    tmp = CONFIG_PATH.with_suffix(".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
     if CONFIG_PATH.exists():
         try:
             shutil.copy2(CONFIG_PATH, CONFIG_PATH.with_suffix(".bak"))
         except OSError:
             pass
-    tmp.replace(CONFIG_PATH)
+    atomic_write(CONFIG_PATH, json.dumps(data, ensure_ascii=False, indent=2))
 
 
 # ------------------------------------------------------------- migrations

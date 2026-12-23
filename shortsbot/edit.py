@@ -1,14 +1,11 @@
-"""The video editor (1.3): turns the engine's plain render into a lively Short.
+"""The video editor: turns the engine's plain render into a lively Short.
 
-One ffmpeg pass adds:
-  - the 2-second hook: big title text, a zoom punch and a whoosh at the very start
-  - styled captions (2-5 words, pop-in, keywords in the channel's accent colour)
-  - zoom punches and light shakes on sentence starts, stickers (emoji/GIF) on key words
-  - sound effects, background music that ducks under the voice, a soft limiter
-  - the channel logo watermark and end card (brand.py)
+One ffmpeg pass adds the 2-second hook (big title, zoom punch, whoosh), styled captions, zoom punches
+and shakes on sentence starts, stickers on key words, sound effects, music ducked under the voice,
+and the channel logo watermark with a short end card.
 
-Then a quality check looks for black or frozen frames, long silences and length problems.
-If anything fails the caller keeps the engine's own video, so editing can't block an upload.
+A quality check then looks for black or frozen frames, long silences and length problems. If anything
+fails the caller keeps the engine's own video, so editing can't block an upload.
 """
 from __future__ import annotations
 
@@ -17,14 +14,21 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
-from . import brand, languages, media, style
+import requests
+
+from . import config, languages, media, style
 
 log = logging.getLogger("shortsbot")
 _NO_WINDOW = (0x08000000 | 0x00004000) if sys.platform == "win32" else 0  # no console, below normal priority
 W, H, FPS = 1080, 1920, 30
 STICKER_SECONDS = 1.3
+OUTRO_SECONDS = 2.5
+END_COLOR = "0xFFD54F"  # "subscribe" line on the end card
+# Fast preset: the target PC is weak, and YouTube re-encodes every upload anyway.
+X264 = ["-c:v", "libx264", "-preset", "superfast", "-crf", "23", "-pix_fmt", "yuv420p"]
 
 # font file -> (ASS family, bold)
 FAMILIES = {
@@ -48,6 +52,25 @@ def run(cmd: list[str], cwd: Path | None = None, timeout: int = 1200) -> subproc
                           encoding="utf-8", errors="replace", timeout=timeout, creationflags=_NO_WINDOW)
 
 
+def find_ffmpeg(cfg: dict) -> str | None:
+    """The ffmpeg that comes with the video engine, else one on PATH."""
+    folder = (cfg.get("moneyprinter", {}).get("folder") or "").strip()
+    if folder:
+        root = Path(folder)
+        for pattern in (".venv/Lib/site-packages/imageio_ffmpeg/binaries/ffmpeg*",
+                        ".venv/lib/python*/site-packages/imageio_ffmpeg/binaries/ffmpeg*",
+                        "venv/Lib/site-packages/imageio_ffmpeg/binaries/ffmpeg*",
+                        "lib/ffmpeg/ffmpeg*", "ffmpeg*.exe"):
+            for p in sorted(root.glob(pattern)):
+                if p.is_file() and not p.name.endswith((".txt", ".md")):
+                    return str(p)
+    return shutil.which("ffmpeg")
+
+
+def _threads(cfg: dict) -> str:
+    return str(max(1, min(16, int(cfg.get("moneyprinter", {}).get("threads", 2) or 2))))
+
+
 def has_filters(ffmpeg: str, *names: str) -> bool:
     try:
         out = run([ffmpeg, "-hide_banner", "-filters"], timeout=30).stdout
@@ -58,48 +81,12 @@ def has_filters(ffmpeg: str, *names: str) -> bool:
 
 def available(cfg: dict) -> bool:
     """True when this PC's ffmpeg can do the full edit (libass captions etc.)."""
-    ff = brand.find_ffmpeg(cfg)
+    ff = find_ffmpeg(cfg)
     return bool(ff) and has_filters(ff, "ass", "zoompan", "sidechaincompress", "amix")
-
-
-def font_family(path: Path) -> str:
-    """Family name from a .ttf/.otf 'name' table ('' if unreadable): libass finds fonts by family."""
-    import struct
-    try:
-        data = path.read_bytes()
-        if data[:4] == b"ttcf":
-            data_off = struct.unpack(">I", data[12:16])[0]
-        else:
-            data_off = 0
-        num = struct.unpack(">H", data[data_off + 4:data_off + 6])[0]
-        for i in range(num):
-            rec = data[data_off + 12 + i * 16: data_off + 28 + i * 16]
-            if rec[:4] != b"name":
-                continue
-            off = struct.unpack(">I", rec[8:12])[0]
-            count, str_off = struct.unpack(">HH", data[off + 2:off + 6])
-            best = ""
-            for j in range(count):
-                pid, eid, lid, nid, ln, so = struct.unpack(">HHHHHH", data[off + 6 + j * 12: off + 18 + j * 12])
-                if nid not in (1, 16):
-                    continue
-                raw = data[off + str_off + so: off + str_off + so + ln]
-                txt = raw.decode("utf-16-be", "ignore") if pid in (0, 3) else raw.decode("latin-1", "ignore")
-                if txt and (nid == 16 or not best):
-                    best = txt
-            return best
-    except (OSError, struct.error, IndexError):
-        return ""
-    return ""
 
 
 def font_choice(cfg: dict, ch: dict, st: dict) -> tuple[Path | None, str, bool]:
     """(font file, ASS family, bold) that can write the channel's language."""
-    own = Path(ch.get("caption_font") or ch.get("brand_font") or "")
-    if own.suffix.lower() in (".ttf", ".otf", ".ttc") and own.is_file():
-        fam = font_family(own)
-        if fam:
-            return own, fam, "bold" in own.stem.lower()
     folder = Path((cfg.get("moneyprinter", {}).get("folder") or "").strip() or ".") / "resource" / "fonts"
     code = ch.get("content_language", "en")
     name = st.get("font") or "BeVietnamPro-Bold.ttf"
@@ -174,17 +161,17 @@ def _stem(word: str) -> str:
 
 # ------------------------------------------------------------------ planning
 def plan_events(cues: list[dict], duration: float, emphasis: list[dict], fx: dict,
-                stickers_on: bool, sfx_on: bool, hook_seconds: float, budget_seconds: float = 0.0) -> dict:
+                stickers_on: bool, sfx_on: bool, hook_seconds: float) -> dict:
     """Decide where punches, shakes, stickers and sound effects go (balanced, never crowded)."""
-    per10 = max(duration, budget_seconds, 1.0) / 10.0
+    per10 = max(duration, 1.0) / 10.0
     want_stickers = int(round(fx["stickers"] * per10)) if stickers_on else 0
     want_punch = int(round(fx["punch"] * per10))
     want_shake = int(round(fx["shake"] * per10))
     want_sfx = max(1, int(round(fx["sfx"] * per10 / 3))) if sfx_on else 0
 
     starts = [c["start"] for i, c in enumerate(cues)
-              if i == 0 or budget_seconds or re.search(r"[.!?…]\s*$", cues[i - 1]["text"])]
-    starts = [t for t in starts if hook_seconds + 0.3 < t < duration - (0.8 if budget_seconds else 1.5)]
+              if i == 0 or re.search(r"[.!?…]\s*$", cues[i - 1]["text"])]
+    starts = [t for t in starts if hook_seconds + 0.3 < t < duration - 1.5]
 
     def spaced(times, gap, limit, taken=()):
         picked = []
@@ -202,7 +189,7 @@ def plan_events(cues: list[dict], duration: float, emphasis: list[dict], fx: dic
         if not stem:
             continue
         for c in cues:
-            if c["start"] < hook_seconds or c["start"] > duration - (1.0 if budget_seconds else 2.0):
+            if c["start"] < hook_seconds or c["start"] > duration - 2.0:
                 continue
             words = c["text"].split()
             hit = next((i for i, w in enumerate(words) if _stem(w) == stem), None)
@@ -343,7 +330,7 @@ def build_graph(n_inputs: dict, events: dict, dur: float, base_dur: float, music
     chains.append(f"{v}ass=captions.ass:fontsdir=sgs_fonts[vc]")
     v = "[vc]"
     if brand_graph:
-        chains.append(brand_graph.replace("[0:v]", v, 1))
+        chains.append(brand_graph.replace("[0:v]", v))
         v = "[vout]"
     else:
         chains.append(f"{v}null[vout]")
@@ -398,13 +385,127 @@ def length(voice: float, cues: list[dict], loop: bool) -> float:
 
 
 def duration(ffmpeg: str, path: Path) -> float:
-    return brand.duration(ffmpeg, path)
+    err = run([ffmpeg, "-hide_banner", "-i", str(path)], timeout=60).stderr or ""
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", err)
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
+
+
+# ------------------------------------------------------------------ channel logo and end card
+def logo_path(ch: dict, thumbnail_url: str = "") -> Path | None:
+    """The channel's YouTube picture, downloaded once a week."""
+    dest = config.channel_dir(ch["id"]) / "logo.jpg"
+    fresh = dest.exists() and time.time() - dest.stat().st_mtime < 7 * 86400
+    if thumbnail_url.startswith("https://") and not fresh:
+        try:
+            r = requests.get(thumbnail_url, timeout=20)
+            if r.status_code == 200 and len(r.content) > 500:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(r.content)
+        except requests.RequestException as e:
+            log.info("Channel logo download failed: %s", e)
+    return dest if dest.exists() else None
+
+
+def _brand_files(cfg: dict, ch: dict, work: Path, title: str, thumbnail_url: str) -> dict:
+    """Copy the logo, font and texts the branding filter needs into `work` (short relative names:
+    a Windows ':' cannot appear inside a filter graph)."""
+    logo = logo_path(ch, thumbnail_url)
+    code = ch.get("content_language", "en")
+    folder = (cfg.get("moneyprinter", {}).get("folder") or "").strip()
+    font = Path(folder) / "resource" / "fonts" / languages.lang(code)["font"] if folder else None
+    res = {"logo": "", "font": "", "tmp": []}
+    if logo:
+        res["logo"] = "brand_logo.jpg"
+        shutil.copy2(logo, work / res["logo"])
+        res["tmp"].append(work / res["logo"])
+    if ch.get("outro", True) and font and font.exists():
+        res["font"] = "brand_font" + font.suffix
+        shutil.copy2(font, work / res["font"])
+        name = title or ch.get("youtube_title") or ch.get("name", "")
+        (work / "brand_name.txt").write_text(name[:40], encoding="utf-8")
+        (work / "brand_sub.txt").write_text(languages.SUBSCRIBE.get(code, languages.SUBSCRIBE["en"]),
+                                            encoding="utf-8")
+        res["tmp"] += [work / res["font"], work / "brand_name.txt", work / "brand_sub.txt"]
+    return res
+
+
+def brand_filter(dur: float, watermark: bool, outro: bool, font: str = "", logo: str = "",
+                 source: str = "[0:v]") -> str:
+    """Filter chain from `source` to [vout] ('' when there is nothing to add). `logo` is its input label."""
+    start = max(0.0, dur - OUTRO_SECONDS)
+    chains, last = [], source
+    if outro:
+        chains.append(f"{last}drawbox=x=0:y=ih*0.36:w=iw:h=ih*0.28:color=black@0.6:t=fill:"
+                      f"enable='gte(t,{start:.2f})'[b1]")
+        last = "[b1]"
+    if logo and (watermark or outro):
+        mask = "geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(lte(hypot(X-W/2,Y-H/2),W/2-1),255,0)'"
+        chains.append(f"{logo}scale=240:240,format=rgba,{mask},split={int(watermark) + int(outro)}"
+                      + ("[lw]" if watermark else "") + ("[lo]" if outro else ""))
+        if watermark:
+            chains.append("[lw]scale=110:110,colorchannelmixer=aa=0.8[lw2]")
+            chains.append(f"{last}[lw2]overlay=W-w-40:70:enable='lt(t,{start:.2f})'[b2]")
+            last = "[b2]"
+        if outro:
+            chains.append(f"{last}[lo]overlay=(W-w)/2:H*0.38:enable='gte(t,{start:.2f})'[b3]")
+            last = "[b3]"
+    if outro and font:
+        common = f"fontfile='{font}':x=(w-text_w)/2:enable='gte(t,{start:.2f})'"
+        chains.append(f"{last}drawtext=textfile='brand_name.txt':fontsize=66:fontcolor=white:y=h*0.53:{common}[b4]")
+        chains.append(f"[b4]drawtext=textfile='brand_sub.txt':fontsize=54:fontcolor={END_COLOR}:y=h*0.59:{common}[b5]")
+        last = "[b5]"
+    if last == source:
+        return ""
+    chains[-1] = chains[-1].rsplit("[", 1)[0] + "[vout]"
+    return ";".join(chains)
+
+
+def brand(cfg: dict, ch: dict, video: Path, channel_title: str = "", thumbnail_url: str = "") -> bool:
+    """Watermark/end card on an unedited video, in place (used when the full edit failed).
+    True if it was changed; on any problem the original is kept."""
+    watermark, outro = bool(ch.get("watermark", True)), bool(ch.get("outro", True))
+    ffmpeg = find_ffmpeg(cfg)
+    if not (watermark or outro) or not ffmpeg:
+        return False
+    work = video.parent
+    out = work / (video.stem + ".brand.mp4")
+    tmp = [out]
+    try:
+        dur = duration(ffmpeg, video)
+        if dur < 4:
+            return False
+        files = _brand_files(cfg, ch, work, channel_title, thumbnail_url)
+        tmp += files["tmp"]
+        for font in dict.fromkeys([files["font"], ""]):  # again without text if ffmpeg has no font support
+            graph = brand_filter(dur, watermark, outro, font, "[1:v]" if files["logo"] else "")
+            if not graph:
+                return False
+            logo_in = ["-i", files["logo"]] if files["logo"] else []
+            p = run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", video.name, *logo_in,
+                     "-filter_complex", graph, "-map", "[vout]", "-map", "0:a?", *X264,
+                     "-threads", _threads(cfg), "-c:a", "copy", "-shortest", "-movflags", "+faststart",
+                     out.name], cwd=work, timeout=900)
+            if p.returncode == 0 and out.exists() and out.stat().st_size >= 10_000:
+                break
+            log.warning("Branding attempt failed: %s", (p.stderr or "")[-400:])
+        else:
+            return False
+        if abs(duration(ffmpeg, out) - dur) > 1.0:
+            return False
+        out.replace(video)
+        return True
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning("Branding skipped: %s", e)
+        return False
+    finally:
+        for f in tmp:
+            f.unlink(missing_ok=True)
 
 
 def render(cfg: dict, ch: dict, base: Path, narration: Path, srt_text: str, plan: dict, out: Path,
            channel_title: str = "", thumbnail_url: str = "", music: Path | None = None) -> dict:
     """Edit `base` into `out`. Returns {"ok": bool, "error": str, "events": {...}}."""
-    ffmpeg = brand.find_ffmpeg(cfg)
+    ffmpeg = find_ffmpeg(cfg)
     if not ffmpeg:
         return {"ok": False, "error": "ffmpeg not found"}
     st = style.resolve(ch)
@@ -433,8 +534,7 @@ def render(cfg: dict, ch: dict, base: Path, narration: Path, srt_text: str, plan
             hook_text = (plan.get("hook_text") or "").strip() or " ".join((plan.get("hook") or "").split()[:5])
             hook_text = hook_text[:48]
         events = plan_events(cues, dur, plan.get("emphasis") or [], fx, bool(ch.get("stickers", True)),
-                             bool(ch.get("sfx", True)), hook_seconds if hook_text else 0.8,
-                             budget_seconds=20.0 if plan.get("preview") else 0.0)
+                             bool(ch.get("sfx", True)), hook_seconds if hook_text else 0.8)
         if drawn:  # drawn scenes move by themselves and bring their own sounds
             events.update(punches=[], shakes=[], stickers=[])
             if ch.get("sfx", True):
@@ -481,19 +581,17 @@ def render(cfg: dict, ch: dict, base: Path, narration: Path, srt_text: str, plan
                 kept_sounds.append(dict(s, gain=max(-40.0, min(0.0, voice - SFX_BELOW - _peak(ffmpeg, p)))))
         events["sounds"] = kept_sounds
 
-        brand_graph, brand_tmp = "", []
-        if ch.get("watermark", True) or ch.get("outro", True):
-            prep = brand.prepare(cfg, ch, work, channel_title, thumbnail_url)
-            brand_tmp = prep["tmp"]
-            tmp += brand_tmp
-            if prep["has_logo"]:
-                inputs.append(["-loop", "1", "-i", prep["logo_name"]])
-            logo_idx = len(inputs) - 1
-            brand_graph = brand.build_filter(dur, prep["has_logo"], bool(ch.get("watermark", True)),
-                                             bool(ch.get("outro", True)) and not loop, prep["has_font"],
-                                             logo=f"[{logo_idx}:v]", color=prep["color"]).replace("{ext}", prep["ext"])
+        brand_graph = ""
+        watermark, outro = bool(ch.get("watermark", True)), bool(ch.get("outro", True))
+        if watermark or outro:
+            files = _brand_files(cfg, ch, work, channel_title, thumbnail_url)
+            tmp += files["tmp"]
+            label = ""
+            if files["logo"]:
+                inputs.append(["-i", files["logo"]])  # one frame: overlay repeats it
+                label = f"[{len(inputs) - 1}:v]"
+            brand_graph = brand_filter(dur, watermark, outro and not loop, files["font"], label)
 
-        threads = str(max(1, min(16, int(cfg.get("moneyprinter", {}).get("threads", 2) or 2))))
         graph = build_graph(n, events, dur, base_dur, fx["music"] * float(ch.get("bgm_volume", 0.15)) / 0.15,
                             brand_graph, loop, bool(drawn))
         (work / "edit_graph.txt").write_text(graph, encoding="utf-8")  # kept for bug reports, tiny
@@ -503,8 +601,7 @@ def render(cfg: dict, ch: dict, base: Path, narration: Path, srt_text: str, plan
         for part in inputs:
             cmd += part
         cmd += ["-filter_complex", graph, "-map", "[vout]", "-map", "[aout]", "-t", f"{dur:.2f}",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-r", str(FPS),
-                "-threads", threads, "-c:a", "aac", "-b:a", "384k", "-ar", "48000", "-movflags", "+faststart", tmp_out.name]
+                *X264, "-r", str(FPS), "-threads", _threads(cfg), "-c:a", "aac", "-b:a", "384k", "-ar", "48000", "-movflags", "+faststart", tmp_out.name]
         p = run(cmd, cwd=work)
         if p.returncode != 0 or not tmp_out.exists() or tmp_out.stat().st_size < 10_000:
             return {"ok": False, "error": (p.stderr or "ffmpeg failed")[-600:], "events": events}
@@ -529,7 +626,7 @@ def render(cfg: dict, ch: dict, base: Path, narration: Path, srt_text: str, plan
 # ------------------------------------------------------------------ quality check
 def quality_check(cfg: dict, video: Path, expected: float = 0.0) -> list[str]:
     """Problems a viewer would notice. Empty list = looks fine."""
-    ffmpeg = brand.find_ffmpeg(cfg)
+    ffmpeg = find_ffmpeg(cfg)
     if not ffmpeg or not video.exists():
         return ["video file missing"]
     issues = []
@@ -580,7 +677,7 @@ def opening_check(ffmpeg: str, video: Path) -> list[str]:
 # ------------------------------------------------------------------ thumbnail
 def thumbnail(cfg: dict, ch: dict, base: Path, text: str, out: Path, at: float = 1.0) -> Path | None:
     """A vertical thumbnail: a frame from the video with the hook text in the channel's style."""
-    ffmpeg = brand.find_ffmpeg(cfg)
+    ffmpeg = find_ffmpeg(cfg)
     if not ffmpeg or not base.exists():
         return None
     st = style.resolve(ch)
@@ -610,94 +707,3 @@ def thumbnail(cfg: dict, ch: dict, base: Path, text: str, out: Path, at: float =
     finally:
         shutil.rmtree(fonts_dir, ignore_errors=True)
         (work / "thumb.ass").unlink(missing_ok=True)
-
-
-# ------------------------------------------------------------------ style preview
-def preview(cfg: dict, ch: dict, out: Path, narration: Path | None = None, base: Path | None = None) -> dict:
-    """A ~5 second sample in the channel's style (for the "preview style" button)."""
-    ffmpeg = brand.find_ffmpeg(cfg)
-    if not ffmpeg:
-        return {"ok": False, "error": "ffmpeg not found"}
-    work = out.parent
-    work.mkdir(parents=True, exist_ok=True)
-    sample = languages.SAMPLES.get(ch.get("content_language", "en"), languages.SAMPLES["en"])
-    words = sample.split()
-    tmp = []
-    try:
-        if not base or not base.exists():
-            base = work / "preview_base.mp4"
-            tmp.append(base)
-            st = style.resolve(ch)
-            c1, c2 = st["outline"].lstrip("#"), st["accent"].lstrip("#")
-            p = run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
-                     f"gradients=s={W}x{H}:c0=0x{c1}:c1=0x{c2}:x0=0:y0=0:x1={W}:y1={H}:d=6:r={FPS}:speed=0.02",
-                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", base.name], cwd=work)
-            if p.returncode != 0:
-                run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
-                     f"color=c=0x{c1}:s={W}x{H}:d=6:r={FPS}", "-c:v", "libx264", "-preset", "ultrafast",
-                     "-pix_fmt", "yuv420p", base.name], cwd=work)
-        nar_dur = duration(ffmpeg, narration) if narration and narration.exists() else 0.0
-        if nar_dur < 1:
-            narration = work / "preview_silence.wav"
-            tmp.append(narration)
-            run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
-                 "anullsrc=r=44100:cl=stereo", "-t", "5.5", narration.name], cwd=work)
-            nar_dur = 5.5
-        step = nar_dur / max(1, len(words))
-        srt, i, t = [], 1, 0.0
-        for k in range(0, len(words), 3):
-            part = words[k:k + 3]
-            a, b = f"00:00:{t:06.3f}".replace(".", ","), f"00:00:{t + step * len(part):06.3f}".replace(".", ",")
-            srt.append(f"{i}\n{a} --> {b}\n{' '.join(part)}\n")
-            i += 1
-            t += step * len(part)
-        key = max(words, key=len).strip(".,!?")
-        plan = {"preview": True, "hook_text": (ch.get("youtube_title") or ch.get("name") or "")[:30],
-                "emphasis": [{"word": key, "emoji": "🤯", "sfx": "pop"},
-                             {"word": words[-1].strip(".,!?"), "emoji": "🔥", "sfx": "ding"}]}
-        res = render(cfg, dict(ch, outro=False), base, narration, "\n".join(srt), plan, out,
-                     channel_title=ch.get("youtube_title") or ch.get("name", ""),
-                     music=media.music(cfg, ch, style.resolve(ch)["music"]))
-        return res
-    finally:
-        for f in tmp:
-            f.unlink(missing_ok=True)
-
-
-# ------------------------------------------------------------------ 1.4: intro / outro clips (brand kit)
-def wrap_clips(cfg: dict, ch: dict, video: Path, landscape: bool = False) -> bool:
-    """Put the channel's own intro / outro clip around the video (in place). True if changed."""
-    intro, outro = Path(ch.get("intro_clip") or ""), Path(ch.get("outro_clip") or "")
-    parts = [p for p in (intro if ch.get("intro_clip") else None, video,
-                         outro if ch.get("outro_clip") else None) if p and p.is_file()]
-    if len(parts) < 2:
-        return False
-    ffmpeg = brand.find_ffmpeg(cfg)
-    if not ffmpeg:
-        return False
-    w, h = (1920, 1080) if landscape else (W, H)
-    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
-    chains, labels = [], ""
-    for i, p in enumerate(parts):
-        cmd += ["-i", str(p)]
-        has_audio = "Audio:" in run([ffmpeg, "-hide_banner", "-i", str(p)], timeout=60).stderr
-        chains.append(f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,"
-                      f"setsar=1,fps={FPS},format=yuv420p[v{i}]")
-        if has_audio:
-            chains.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo[a{i}]")
-        else:
-            chains.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{max(0.1, duration(ffmpeg, p)):.2f}[a{i}]")
-        labels += f"[v{i}][a{i}]"
-    chains.append(f"{labels}concat=n={len(parts)}:v=1:a=1[vout][aout]")
-    out = video.with_name(video.stem + ".wrap.mp4")
-    threads = str(max(1, min(16, int(cfg.get("moneyprinter", {}).get("threads", 2) or 2))))
-    cmd += ["-filter_complex", ";".join(chains), "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264",
-            "-preset", "veryfast", "-crf", "21", "-threads", threads, "-c:a", "aac", "-b:a", "160k",
-            "-movflags", "+faststart", str(out)]
-    p = run(cmd)
-    if p.returncode != 0 or not out.exists() or out.stat().st_size < 10_000:
-        log.info("Intro/outro skipped: %s", (p.stderr or "")[-300:])
-        out.unlink(missing_ok=True)
-        return False
-    out.replace(video)
-    return True

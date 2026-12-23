@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import platform
 import re
 import sys
@@ -19,6 +20,7 @@ from pathlib import Path
 
 from . import __version__, config
 
+log = logging.getLogger("shortsbot")
 MAX_ENTRIES = 50
 GITHUB_API = "https://api.github.com"
 _lock = threading.Lock()
@@ -67,11 +69,11 @@ def _load() -> dict:
 
 
 def _save(data: dict) -> None:
-    p = _path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(p)
+    """Never raises: a file locked by an antivirus or a second copy must not stop the app."""
+    try:
+        config.atomic_write(_path(), json.dumps(data, ensure_ascii=False, indent=1))
+    except Exception as e:  # noqa: BLE001
+        log.warning("errors.json could not be written: %s", type(e).__name__)
 
 
 def _signature(where: str, exc_type: str, tb_text: str) -> str:

@@ -52,24 +52,20 @@ def lang(code: str) -> dict:
     return CONTENT_LANGUAGES.get(code, CONTENT_LANGUAGES["en"])
 
 
-def default_voice(code: str) -> str:
-    return lang(code)["voices"][0]
-
-
 # A short line in each language for the "preview voice" button.
 SAMPLES = {
-    "en": "Hey! Did you know your phone can do something amazing? Stay with me, this is wild.",
-    "tr": "Selam! Telefonunun inanılmaz bir şey yapabildiğini biliyor muydun? Benimle kal, bu çok ilginç.",
-    "es": "¡Hola! ¿Sabías que tu teléfono puede hacer algo increíble? Quédate, esto es alucinante.",
-    "de": "Hey! Wusstest du, dass dein Handy etwas Unglaubliches kann? Bleib dran, das ist verrückt.",
-    "fr": "Salut ! Tu savais que ton téléphone peut faire un truc incroyable ? Reste avec moi, c'est fou.",
-    "pt": "Oi! Você sabia que seu celular pode fazer algo incrível? Fica comigo, isso é demais.",
-    "it": "Ciao! Sapevi che il tuo telefono può fare qualcosa di incredibile? Resta con me, è pazzesco.",
-    "id": "Hai! Tahukah kamu ponselmu bisa melakukan hal yang luar biasa? Tetap di sini, ini seru.",
-    "ru": "Привет! Знал, что твой телефон умеет кое-что удивительное? Оставайся, это невероятно.",
-    "hi": "नमस्ते! क्या आप जानते हैं आपका फ़ोन कुछ कमाल कर सकता है? रुकिए, यह गज़ब है।",
-    "ja": "やあ！君のスマホがすごいことをできるって知ってた？最後まで見てね、びっくりするよ。",
-    "zh": "嘿！你知道你的手机能做一件很神奇的事吗？别走开，这太酷了。",
+    "en": "Hey! Did you know this? Stay with me, because this one is wild.",
+    "tr": "Selam! Bunu biliyor muydun? Benimle kal, çünkü bu çok ilginç.",
+    "es": "¡Hola! ¿Sabías esto? Quédate, porque esto es alucinante.",
+    "de": "Hey! Wusstest du das? Bleib dran, denn das ist verrückt.",
+    "fr": "Salut ! Tu savais ça ? Reste avec moi, parce que c'est fou.",
+    "pt": "Oi! Você sabia disso? Fica comigo, porque isso é demais.",
+    "it": "Ciao! Lo sapevi? Resta con me, perché è pazzesco.",
+    "id": "Hai! Tahukah kamu ini? Tetap di sini, karena ini seru.",
+    "ru": "Привет! Ты это знал? Оставайся, потому что это невероятно.",
+    "hi": "नमस्ते! क्या आप यह जानते हैं? रुकिए, क्योंकि यह गज़ब है।",
+    "ja": "やあ！これ知ってた？最後まで見てね、びっくりするよ。",
+    "zh": "嘿！你知道这个吗？别走开，这太酷了。",
 }
 
 # Speaking speed for each energy level of the channel's voice.
@@ -106,7 +102,7 @@ SUBSCRIBE = {
     "hi": "और देखने के लिए सब्सक्राइब करें!", "ja": "チャンネル登録してね！", "zh": "订阅看更多！",
 }
 
-# "Best settings" per target country: audience time zone, video language and upload times
+# Per target country: audience time zone and video language; upload times are built from BEST_TIMES
 # in the audience's own clock (lunch break, after school/work, evening: the busiest Shorts hours).
 BEST_TIMES = {1: ["17:00"], 2: ["12:00", "18:00"], 3: ["12:00", "17:00", "20:00"], 4: ["11:00", "14:00", "17:00", "20:00"],
               5: ["09:00", "12:00", "15:00", "18:00", "21:00"], 6: ["08:00", "11:00", "13:30", "16:00", "18:30", "21:00"]}
@@ -143,8 +139,7 @@ def best_settings(region: str, gender: str = "male") -> dict:
     tz, code = REGION_PRESETS.get(region, ("", "en"))
     return {
         "region_code": region, "timezone": "", "content_language": code,
-        # the audience's busiest hours, shown and used in this PC's own time
-        "upload_times": upload_times(region, 5), "daily_report_time": "23:30",
+        "daily_report_time": "23:30",
         "voice_name": "", "voice_gender": gender if gender in ("male", "female") else "male",
         "voice_energy": "lively", "video_length": "medium", "captions": "short",
         "subtitle_position": "center", "font_size": 66, "match_visuals": True, "music": "none",

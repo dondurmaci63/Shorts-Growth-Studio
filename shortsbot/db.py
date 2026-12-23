@@ -68,19 +68,6 @@ CREATE TABLE IF NOT EXISTS topics_queue (
 CREATE INDEX IF NOT EXISTS videos_status ON videos(status, created_at);
 CREATE INDEX IF NOT EXISTS comments_vid ON comments(youtube_id);
 -- 1.4
-CREATE TABLE IF NOT EXISTS publications (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    video_id INTEGER NOT NULL,
-    platform TEXT NOT NULL,
-    remote_id TEXT,
-    status TEXT NOT NULL DEFAULT 'queued',   -- queued/uploading/processing/scheduled/live/rejected/failed/cancelled
-    detail TEXT,
-    due_at REAL,                              -- when it may be posted
-    meta TEXT,                                -- platform text (JSON)
-    updated_at REAL,
-    UNIQUE(video_id, platform)
-);
-CREATE INDEX IF NOT EXISTS pub_status ON publications(status, due_at);
 CREATE TABLE IF NOT EXISTS licenses (
     video_id INTEGER NOT NULL,
     kind TEXT NOT NULL,                       -- stock/music/sfx/sticker/voice/font
@@ -108,45 +95,12 @@ CREATE TABLE IF NOT EXISTS ideas (
     added_at REAL,
     used INTEGER DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS news (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    url TEXT UNIQUE,
-    title TEXT, source TEXT, domain TEXT,
-    published_at REAL, fetched_at REAL,
-    summary TEXT,
-    cluster TEXT,                             -- same story from different sources
-    trust REAL,                               -- source reliability 0..1
-    score REAL,                               -- freshness x reliability x confirmations
-    used INTEGER DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS news_cluster ON news(cluster);
 CREATE TABLE IF NOT EXISTS competitors (
     channel_id TEXT NOT NULL,
     taken_at REAL NOT NULL,
     data TEXT
 );
-CREATE TABLE IF NOT EXISTS faq (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    question TEXT NOT NULL,
-    answer TEXT NOT NULL,
-    uses INTEGER DEFAULT 0
-);
--- 1.5: inbox, alerts, suggestions waiting for the owner
-CREATE TABLE IF NOT EXISTS mails (
-    id TEXT PRIMARY KEY,                      -- Gmail message id
-    thread_id TEXT,
-    received_at REAL,
-    from_addr TEXT, from_name TEXT, subject TEXT, snippet TEXT, body TEXT, attachments TEXT,
-    category TEXT,                            -- sponsor/collab/fan/business/platform/spam/other
-    priority INTEGER DEFAULT 1,               -- 1 normal, 2 important, 3 urgent
-    summary TEXT,
-    offer TEXT,                               -- JSON: brand, amount, currency, deliverables, deadline
-    risk TEXT,                                -- why it may be a scam / phishing ('' = none)
-    draft TEXT,                               -- reply draft (the owner sends it)
-    status TEXT DEFAULT 'new',                -- new/seen/done
-    analyzed INTEGER DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS mails_time ON mails(received_at);
+-- 1.5: alerts waiting for the owner
 CREATE TABLE IF NOT EXISTS alerts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     key TEXT UNIQUE,                          -- one alert per problem
@@ -155,15 +109,6 @@ CREATE TABLE IF NOT EXISTS alerts (
     kind TEXT,                                -- rejected/hidden/age/region/mail/token/quota ...
     title TEXT, detail TEXT, link TEXT,
     done INTEGER DEFAULT 0
-);
-CREATE TABLE IF NOT EXISTS suggestions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    created_at REAL,
-    kind TEXT NOT NULL,                       -- refresh/community/playlist
-    video_id INTEGER,
-    youtube_id TEXT,
-    data TEXT,                                -- JSON
-    status TEXT DEFAULT 'pending'             -- pending/applied/dismissed/failed
 );
 """
 
@@ -205,6 +150,8 @@ class DB:
                 self._conn.execute(f"ALTER TABLE comments ADD COLUMN {col} TEXT")
         self._conn.execute("CREATE INDEX IF NOT EXISTS videos_yt ON videos(youtube_id)")
         self._conn.execute("CREATE INDEX IF NOT EXISTS comments_draft ON comments(draft_status)")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS videos_live ON videos(status, uploaded_at)")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS stats_time ON stats(taken_at, youtube_id, views)")
         self._conn.commit()
 
     def execute(self, sql: str, params: tuple | list = ()) -> sqlite3.Cursor:
@@ -225,6 +172,13 @@ class DB:
     def one(self, sql: str, params: tuple | list = ()) -> dict | None:
         rows = self.query(sql, params)
         return rows[0] if rows else None
+
+    def tuples(self, sql: str, params: tuple | list = ()) -> list[tuple]:
+        """Like query() without building a dict per row, for large reads."""
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.row_factory = None
+            return cur.execute(sql, params).fetchall()
 
     def kv_get(self, key: str, default: Any = None) -> Any:
         row = self.one("SELECT value FROM kv WHERE key=?", (key,))

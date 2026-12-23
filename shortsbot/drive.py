@@ -86,7 +86,6 @@ def connect(cfg: dict | None = None) -> dict:
         if st.get("account_email") != info.get("email"):
             st["root_id"], st["folders"] = "", {}
         st["account_email"] = info.get("email", "")
-        st["ask_account"] = False
         config.save(cfg)
     return info
 

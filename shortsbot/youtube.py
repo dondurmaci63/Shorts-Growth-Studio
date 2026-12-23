@@ -17,6 +17,9 @@ SCOPES = [
     "https://www.googleapis.com/auth/youtube.force-ssl",
     "https://www.googleapis.com/auth/yt-analytics.readonly",
 ]
+# What a status update must send back: a part that is left out is reset by YouTube.
+STATUS_KEYS = ("privacyStatus", "selfDeclaredMadeForKids", "containsSyntheticMedia", "license", "embeddable",
+               "publicStatsViewable")
 
 
 class YouTubeError(RuntimeError):
@@ -75,7 +78,6 @@ def _iso_seconds(d: str) -> int:
     return h * 3600 + mi * 60 + s
 
 
-
 def _expires_soon(creds, minutes: int = 10) -> bool:
     exp = getattr(creds, "expiry", None)
     return bool(exp) and exp - dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) < dt.timedelta(minutes=minutes)
@@ -128,7 +130,6 @@ class YouTube:
         self._creds = creds
         return creds
 
-
     def is_connected(self) -> bool:
         try:
             self._credentials()
@@ -136,11 +137,9 @@ class YouTube:
         except Exception:
             return False
 
-
     def connect(self) -> dict:
         self._credentials(interactive=True)
         return self.channel_info()
-
 
     def _service(self, name: str, version: str):
         """API clients are built once per thread (building one parses a large discovery file)."""
@@ -161,22 +160,6 @@ class YouTube:
 
     def _yta(self):
         return self._service("youtubeAnalytics", "v2")
-
-    # ------------------------------------------------------------ 1.4 helpers
-    def video_status(self, video_ids: list[str]) -> dict[str, dict]:
-        """Privacy and processing state: private / scheduled / public / unlisted (+ publish time)."""
-        out: dict[str, dict] = {}
-        yt = self._yt()
-        for i in range(0, len(video_ids), 50):
-            res = yt.videos().list(part="status", id=",".join(video_ids[i:i + 50])).execute()
-            for item in res.get("items", []):
-                st = item.get("status", {})
-                priv = st.get("privacyStatus", "")
-                state = "scheduled" if priv == "private" and st.get("publishAt") else priv
-                out[item["id"]] = {"state": state, "publish_at": st.get("publishAt", ""),
-                                   "upload": st.get("uploadStatus", ""),
-                                   "rejected": st.get("rejectionReason") or st.get("failureReason") or ""}
-        return out
 
     def update_video(self, video_id: str, title: str | None = None, description: str | None = None,
                      publish_at: str | None = None, privacy: str | None = None,
@@ -210,7 +193,7 @@ class YouTube:
             item_body = {"id": video_id}
         if publish_at is not None or privacy is not None:
             st = {k: v for k, v in item["status"].items()
-                  if k in ("privacyStatus", "publishAt", "selfDeclaredMadeForKids", "containsSyntheticMedia")}
+                  if k in (*STATUS_KEYS, "publishAt")}
             if privacy:
                 st["privacyStatus"] = privacy
                 if privacy != "private":
@@ -271,80 +254,6 @@ class YouTube:
         """Add a video to a playlist (50 units)."""
         self._yt().playlistItems().insert(part="snippet", body={"snippet": {
             "playlistId": playlist_id, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute()
-
-    def branding(self) -> dict:
-        """The channel's description, keywords and banner (1 unit)."""
-        items = self._yt().channels().list(part="brandingSettings,snippet", mine=True).execute().get("items") or []
-        if not items:
-            raise YouTubeError("This Google account has no YouTube channel.")
-        c = items[0]
-        bs = c.get("brandingSettings", {})
-        return {"id": c["id"], "title": c["snippet"]["title"],
-                "description": bs.get("channel", {}).get("description", c["snippet"].get("description", "")),
-                "keywords": bs.get("channel", {}).get("keywords", ""),
-                "banner": bs.get("image", {}).get("bannerExternalUrl", ""), "raw": bs}
-
-    def update_branding(self, description: str | None = None, keywords: str | None = None,
-                        banner_url: str | None = None) -> None:
-        """Change the channel description / keywords / banner; the other channel settings stay (50 units)."""
-        cur = self.branding()
-        channel = dict(cur["raw"].get("channel", {}))
-        if description is not None:
-            channel["description"] = description[:1000]
-        if keywords is not None:
-            channel["keywords"] = keywords[:500]
-        body = {"id": cur["id"], "brandingSettings": {"channel": channel}}
-        if banner_url:
-            body["brandingSettings"]["image"] = {"bannerExternalUrl": banner_url}
-        self._yt().channels().update(part="brandingSettings", body=body).execute()
-
-    def upload_banner(self, image: Path) -> str:
-        """Upload a banner picture (16:9, min 2048x1152, max 6 MB) and put it on the channel (100 units)."""
-        from googleapiclient.http import MediaFileUpload
-        mime = "image/png" if str(image).lower().endswith(".png") else "image/jpeg"
-        res = self._yt().channelBanners().insert(media_body=MediaFileUpload(str(image), mimetype=mime)).execute()
-        url = res.get("url", "")
-        if not url:
-            raise YouTubeError("YouTube did not accept the banner")
-        self.update_branding(banner_url=url)
-        return url
-
-    def public_channels(self, refs: list[str]) -> list[dict]:
-        """Public numbers of other channels (ids 'UC…' or '@handles'), 1 unit each."""
-        out = []
-        yt = self._yt()
-        for ref in refs:
-            ref = ref.strip()
-            if not ref:
-                continue
-            kw = {"forHandle": ref} if ref.startswith("@") else {"id": ref}
-            items = yt.channels().list(part="snippet,statistics,contentDetails", **kw).execute().get("items") or []
-            for c in items:
-                s = c.get("statistics", {})
-                out.append({"id": c["id"], "ref": ref, "title": c["snippet"]["title"],
-                            "subscribers": int(s.get("subscriberCount", 0)), "views": int(s.get("viewCount", 0)),
-                            "videos": int(s.get("videoCount", 0)),
-                            "uploads": c.get("contentDetails", {}).get("relatedPlaylists", {}).get("uploads", "")})
-        return out
-
-    def recent_uploads(self, playlist_id: str, n: int = 10) -> list[dict]:
-        """Latest public videos of a channel with their numbers (2 units)."""
-        yt = self._yt()
-        items = yt.playlistItems().list(part="contentDetails", playlistId=playlist_id,
-                                        maxResults=min(50, n)).execute().get("items") or []
-        ids = [i["contentDetails"]["videoId"] for i in items]
-        if not ids:
-            return []
-        res = yt.videos().list(part="snippet,statistics,contentDetails", id=",".join(ids)).execute()
-        out = []
-        for v in res.get("items", []):
-            s = v.get("statistics", {})
-            out.append({"youtube_id": v["id"], "title": v["snippet"]["title"],
-                        "published_at": v["snippet"].get("publishedAt", ""),
-                        "seconds": _iso_seconds(v.get("contentDetails", {}).get("duration", "")),
-                        "views": int(s.get("viewCount", 0)), "likes": int(s.get("likeCount", 0)),
-                        "comments": int(s.get("commentCount", 0))})
-        return out
 
     def channel_info(self) -> dict:
         res = self._yt().channels().list(part="snippet,statistics", mine=True).execute()
@@ -425,7 +334,6 @@ class YouTube:
         out.sort(key=lambda r: r["views"], reverse=True)
         return out
 
-
     # ------------------------------------------------------------------ upload
     def upload(self, video_path: Path, title: str, description: str, tags: list[str], ycfg: dict,
                on_progress=None) -> str:
@@ -468,7 +376,6 @@ class YouTube:
                 retries = _backoff(retries, e)
         return response["id"]
 
-
     # --------------------------------------------------------------- my stats
     def video_stats(self, video_ids: list[str]) -> dict[str, dict]:
         out: dict[str, dict] = {}
@@ -486,7 +393,6 @@ class YouTube:
                     "publish_at": item.get("status", {}).get("publishAt", ""),
                 }
         return out
-
 
     def analytics_per_video(self, video_ids: list[str], since: dt.date) -> dict[str, dict]:
         """Watch time metrics from the YouTube Analytics API (may lag ~2 days)."""
@@ -517,13 +423,13 @@ class YouTube:
                 }
         return out
 
-
-    def comments(self, video_id: str, max_results: int = 50) -> list[dict]:
+    def _threads(self, video_id: str, max_results: int, order: str) -> list[dict]:
+        """One page of top-level comments (1 unit)."""
         from googleapiclient.errors import HttpError
         try:
             res = self._yt().commentThreads().list(
                 part="snippet", videoId=video_id, maxResults=max_results,
-                order="relevance", textFormat="plainText").execute()
+                order=order, textFormat="plainText").execute()
         except HttpError as e:
             if e.resp.status in (403, 404):  # comments disabled / video gone
                 return []
@@ -541,6 +447,17 @@ class YouTube:
             })
         return out
 
+    def comments(self, video_id: str, max_results: int = 50) -> list[dict]:
+        return self._threads(video_id, max_results, "relevance")
+
+    def new_comments(self, video_id: str, known_ids) -> list[dict]:
+        """Comments not seen yet, newest first: stops at the first known id or the end of the page (100)."""
+        known, out = set(known_ids), []
+        for c in self._threads(video_id, 100, "time"):
+            if c["comment_id"] in known:
+                break
+            out.append(c)
+        return out
 
     # ----------------------------------------------------------------- trends
     def search_channels(self, query: str, region: str, language: str = "en", category_id: str = "",

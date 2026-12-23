@@ -31,71 +31,12 @@ def _headers(cfg: dict) -> dict:
     return h
 
 
-def releases(cfg: dict) -> list[dict]:
-    """Every published version, newest first: tag, name, date, notes, sha.
-
-    GitHub Releases when the repo has them, otherwise versions.json on the branch (exact commit per version).
-    """
+def check(cfg: dict) -> dict:
+    """Info about the newest version on GitHub."""
     u = cfg["update"]
-    out = []
-    try:
-        r = requests.get(f"{API}/repos/{u['repo']}/releases", headers=_headers(cfg), timeout=20,
-                         params={"per_page": 50})
-        r.raise_for_status()
-        for rel in r.json():
-            if rel.get("draft"):
-                continue
-            out.append({"tag": rel["tag_name"], "name": rel.get("name") or rel["tag_name"],
-                        "date": (rel.get("published_at") or "")[:10], "notes": (rel.get("body") or "").strip(),
-                        "prerelease": bool(rel.get("prerelease")), "url": rel.get("html_url", ""), "sha": ""})
-    except requests.RequestException as e:
-        log.info("Releases list: %s", e)
-    known = {x["tag"] for x in out}
-    for v in _versions_file(cfg):
-        tag = f"v{v['version']}"
-        if tag not in known:
-            out.append({"tag": tag, "name": tag, "date": v.get("date", ""), "notes": "", "prerelease": False,
-                        "url": f"https://github.com/{u['repo']}/archive/{v['sha']}.zip", "sha": v["sha"]})
-    return out
-
-
-def _versions_file(cfg: dict) -> list[dict]:
-    u = cfg["update"]
-    try:
-        r = requests.get(f"{API}/repos/{u['repo']}/contents/versions.json", params={"ref": u["branch"]},
-                         headers={**_headers(cfg), "Accept": "application/vnd.github.raw+json"}, timeout=20)
-        r.raise_for_status()
-        rows = r.json().get("versions") or []
-        return [x for x in rows if re.fullmatch(r"[0-9a-f]{40}", x.get("sha", "")) and x.get("version")]
-    except (requests.RequestException, ValueError, AttributeError) as e:
-        log.info("versions.json: %s", e)
-        return []
-
-
-def _resolve(cfg: dict, ref: str) -> str:
-    """A version name like v1.3.0 -> its commit (when the repo has no git tag for it)."""
-    if not re.fullmatch(r"v?\d+\.\d+\.\d+", ref):
-        return ref
-    want = ref.lstrip("v")
-    for v in _versions_file(cfg):
-        if v["version"] == want:
-            return v["sha"]
-    return ref
-
-
-def releases_page(cfg: dict) -> str:
-    """README's version table (every version's ZIP)."""
-    u = cfg["update"]
-    return f"https://github.com/{u['repo']}/tree/{u['branch']}#t%C3%BCm-s%C3%BCr%C3%BCmler"
-
-
-def check(cfg: dict, tag: str = "") -> dict:
-    """Info about the newest version on GitHub (or about one release tag, e.g. v1.3.0)."""
-    u = cfg["update"]
-    ref = tag or u.get("pinned_version") or u["branch"]
+    ref = u["branch"]
     if not re.fullmatch(r"[\w.\-/]+", ref):
         raise RuntimeError("Invalid version name.")
-    ref = _resolve(cfg, ref)
     r = requests.get(f"{API}/repos/{u['repo']}/commits/{ref}", headers=_headers(cfg), timeout=20)
     if r.status_code == 404:
         raise RuntimeError("Güncelleme sunucusuna erişilemedi. Repo gizliyse Ayarlar'a GitHub token gir.")
@@ -116,7 +57,6 @@ def check(cfg: dict, tag: str = "") -> dict:
             pass
     return {
         "version": version,
-        "tag": tag or u.get("pinned_version") or "",
         "notes": notes,
         "available": c["sha"] != current,
         "latest_sha": c["sha"],
@@ -141,6 +81,26 @@ def _remote_release(cfg: dict, sha: str) -> tuple[str, str]:
     except requests.RequestException:
         pass
     return version, notes
+
+
+# Modules that 2.1 no longer has. The update helper copies over old files but never deletes them.
+_LEFTOVERS = ("gui", "gui14", "gui15", "gui20", "charts", "engine14", "engine15", "webpanel", "inbox", "news",
+              "channelart", "brand", "clipcut", "account", "schema", "actions")
+
+
+def remove_leftovers(app_dir: Path | None = None) -> list[str]:
+    """Delete the files of removed modules from the app's own shortsbot folder (only these names)."""
+    folder = Path(app_dir or config.APP_DIR) / "shortsbot"
+    removed = []
+    for name in _LEFTOVERS:
+        for path in (folder / f"{name}.py", *folder.glob(f"__pycache__/{name}.*.pyc")):
+            try:
+                if path.is_file():
+                    path.unlink()
+                    removed.append(path.name)
+            except OSError as e:
+                log.info("Could not remove the old file %s: %s", path.name, e)
+    return removed
 
 
 def backup_database(db_path: Path, channel_id: str = "main", keep: int = 10) -> Path | None:

@@ -23,9 +23,9 @@ def _draw(job: dict, on_progress=None) -> None:
     a = (job["ffmpeg"],)
     rest = (job["scenes"], job["starts"], job["dur"], Path(job["out"]), job["threads"], job["seed"])
     if job["look"] == "pixel":
-        pixel.render(*a, *rest, on_progress, job["loop"])
+        pixel.render(*a, *rest, on_progress, job["loop"], job["design"])
     else:
-        motion.render(*a, job["look"], *rest, job["font"], on_progress, job["loop"])
+        motion.render(*a, job["look"], *rest, job["font"], on_progress, job["loop"], job["design"])
 
 
 def render(job: dict, on_progress=None) -> None:

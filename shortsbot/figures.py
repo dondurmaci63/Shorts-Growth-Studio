@@ -12,6 +12,7 @@ Rules
 
 from __future__ import annotations
 
+import bisect
 import datetime as dt
 import statistics
 import time
@@ -34,8 +35,10 @@ def median(vals):
     return statistics.median(vals) if vals else None
 
 
-def snapshots(d) -> dict[str, list[tuple[float, int]]]:
-    """youtube_id -> [(time, views)], beginning with 0 views at the moment the video went public."""
+def snapshots(d, since: float | None = None) -> dict[str, list[tuple[float, int]]]:
+    """youtube_id -> [(time, views)], beginning with 0 views at the moment the video went public.
+
+    `since` folds everything older into one point per video (much less to read for recent periods)."""
     from . import brain
     out: dict[str, list] = {}
     for v in d.query("SELECT youtube_id, uploaded_at, yt_publish_at FROM videos v WHERE youtube_id IS NOT NULL AND "
@@ -43,10 +46,17 @@ def snapshots(d) -> dict[str, list[tuple[float, int]]]:
         start = brain._ts(v["yt_publish_at"]) or v["uploaded_at"]
         if start:
             out[v["youtube_id"]] = [(start, 0)]
-    for r in d.query("SELECT youtube_id, taken_at, views FROM stats WHERE views IS NOT NULL ORDER BY taken_at"):
-        pts = out.get(r["youtube_id"])
-        if pts and r["taken_at"] > pts[-1][0]:
-            pts.append((r["taken_at"], max(r["views"], pts[-1][1])))  # YouTube sometimes corrects a count down
+    since = since or 0
+    # plain tuples: this is by far the largest read of the app
+    rows = d.tuples("SELECT youtube_id, MAX(taken_at), MAX(views) FROM stats WHERE views IS NOT NULL AND taken_at < ? "
+                    "GROUP BY youtube_id", (since,)) if since else []
+    rows += d.tuples("SELECT youtube_id, taken_at, views FROM stats WHERE views IS NOT NULL AND taken_at >= ? "
+                     "ORDER BY taken_at", (since,))
+    for vid, taken, views in rows:
+        pts = out.get(vid)
+        if pts and taken > pts[-1][0]:
+            last = pts[-1][1]
+            pts.append((taken, views if views > last else last))  # YouTube sometimes corrects a count down
     return {k: v for k, v in out.items() if len(v) > 1}
 
 
@@ -57,20 +67,14 @@ def total_views(d, snaps: dict | None = None) -> int:
     return max(sum(p[-1][1] for p in snaps.values()), int(info.get("views") or 0))
 
 
-def _gain(pts: list[tuple[float, int]], a: float, b: float) -> float:
-    """Views gained between two moments (straight line between measurements)."""
-    return max(0.0, _at(pts, b) - _at(pts, a))
-
-
 def _at(pts: list[tuple[float, int]], t: float) -> float:
     if t <= pts[0][0]:
         return 0.0
     if t >= pts[-1][0]:
         return float(pts[-1][1])
-    for (t0, v0), (t1, v1) in zip(pts, pts[1:]):
-        if t0 <= t <= t1:
-            return v0 + (v1 - v0) * (t - t0) / max(1.0, t1 - t0)
-    return float(pts[-1][1])
+    i = bisect.bisect_right(pts, (t, float("inf")))
+    (t0, v0), (t1, v1) = pts[i - 1], pts[i]
+    return v0 + (v1 - v0) * (t - t0) / max(1.0, t1 - t0)
 
 
 def daily(d, days: int, snaps: dict | None = None, now: float | None = None) -> list[dict]:
@@ -78,15 +82,41 @@ def daily(d, days: int, snaps: dict | None = None, now: float | None = None) -> 
     snaps = snapshots(d) if snaps is None else snaps
     today = _day(now or time.time())
     settled = {k: v for k, v in (d.kv_get("daily_official") or {}).items()}
+    dates = [today - dt.timedelta(days=i) for i in range(days - 1, -1, -1)]
+    edges = [_midnight(x) for x in (*dates, today + dt.timedelta(days=1))]
+    gained = _per_day(snaps, edges)
     out = []
-    for i in range(days - 1, -1, -1):
-        day = today - dt.timedelta(days=i)
+    for day, views in zip(dates, gained):
         key = day.isoformat()
         if key in settled and (today - day).days >= SETTLED_DAYS:
             out.append({"day": key, "views": int(settled[key]), "estimated": False})
-            continue
-        a, b = _midnight(day), _midnight(day + dt.timedelta(days=1))
-        out.append({"day": key, "views": round(sum(_gain(p, a, b) for p in snaps.values())), "estimated": True})
+        else:
+            out.append({"day": key, "views": round(views), "estimated": True})
+    return out
+
+
+def _per_day(snaps: dict, edges: list[float]) -> list[float]:
+    """Views of all videos between neighbouring edges: each gain between two measurements is shared over the
+    time between them (one pass over the measurements)."""
+    out = [0.0] * (len(edges) - 1)
+    first, last, n = edges[0], edges[-1], len(out)
+    for pts in snaps.values():
+        t0, v0 = pts[0]
+        i = 0
+        for t1, v1 in pts[1:]:
+            if v1 != v0 and t1 > first and t0 < last:
+                while i + 1 < n and edges[i + 1] <= t0:
+                    i += 1
+                if first <= t0 and t1 <= edges[i + 1]:  # the usual case: both measurements on one day
+                    out[i] += v1 - v0
+                else:
+                    rate = (v1 - v0) / max(1.0, t1 - t0)
+                    k = i
+                    while k < n and edges[k] < t1:
+                        end = edges[k + 1]
+                        out[k] += rate * ((t1 if t1 < end else end) - (t0 if t0 > edges[k] else edges[k]))
+                        k += 1
+            t0, v0 = t1, v1
     return out
 
 
@@ -109,14 +139,15 @@ def overview(d, days: int = 7, now: float | None = None) -> dict:
     """The numbers of the Home and Statistics pages, all from one reading of the data."""
     from . import brain
     now = now or time.time()
-    snaps = snapshots(d)
+    snaps = snapshots(d, now - (2 * days + 2) * 86400)
     both = daily(d, days * 2, snaps, now)
     cur, prev = both[days:], both[:days]
     total = total_views(d, snaps)
     period = min(total, sum(x["views"] for x in cur))
     before = sum(x["views"] for x in prev)
     first = min((p[0][0] for p in snaps.values()), default=now)
-    rows = brain.performance_table(d, days)
+    recent = brain.performance_table(d, max(days, 28))
+    rows = [r for r in recent if (r["uploaded_at"] or 0) >= now - days * 86400]
     subs = d.kv_get("subs_hist") or {}
     now_subs = (d.kv_get("channel") or {}).get("subscribers")
     start = (_day(now) - dt.timedelta(days=days)).isoformat()
@@ -126,12 +157,61 @@ def overview(d, days: int = 7, now: float | None = None) -> dict:
         # no comparison with a time when the channel had no videos yet
         "change": round(100 * (period - before) / before) if before >= 20 and first < now - days * 1.5 * 86400 else None,
         "videos": len(rows), "per_video": median([r.get("views") for r in rows]),
-        "watched": watched(brain.performance_table(d, max(days, 28))),
+        "watched": watched(recent), "rows": rows,
         "likes": sum(r.get("likes") or 0 for r in rows), "subscribers": now_subs,
         "subs_gain": now_subs - older[-1] if older and now_subs is not None else None,
         "estimated_days": sum(1 for x in cur if x["estimated"]),
         "updated": d.kv_get("last_stats") or 0,
     }
+
+
+def channels(cfg: dict, days: int = 7, now: float | None = None) -> list[dict]:
+    """One row per channel for the Home and comparison pages. Unknown = None, never 0."""
+    from . import brain, config, db, planner
+    now = now or time.time()
+    plan = planner.plan(cfg, now)
+    out = []
+    for ch in cfg["channels"]:
+        d = db.for_channel(ch["id"])
+        o = overview(d, days, now)
+        info = d.kv_get("channel") or {}
+        measured = d.one("SELECT 1 x FROM stats WHERE views IS NOT NULL LIMIT 1") is not None
+        since = now - days * 86400
+        rows = o["rows"]
+        known = [r for r in rows if r.get("views") is not None]
+        likes = [r["likes"] for r in known if r.get("likes") is not None]
+        comments = [r["comments"] for r in known if r.get("comments") is not None]
+        liked = sum(r["views"] for r in known if r.get("likes") is not None)
+        best = max(known, key=lambda r: r["views"], default=None)
+        counts = d.one("SELECT COUNT(*) total, MAX(COALESCE(uploaded_at,0)) up FROM videos v WHERE youtube_id IS NOT "
+                       "NULL AND " + brain.PUBLIC_SQL)
+        last = [brain._ts(r["yt_publish_at"]) or r["uploaded_at"] for r in d.query(
+            "SELECT uploaded_at, yt_publish_at FROM videos v WHERE youtube_id IS NOT NULL AND " + brain.PUBLIC_SQL
+            + " ORDER BY uploaded_at DESC LIMIT 5")]
+        nxt = planner.next_for(cfg, ch["id"], plan, now)
+        problem = d.kv_get("problem") or {}
+        quality = d.one("SELECT AVG(score) q FROM videos WHERE score IS NOT NULL AND status='uploaded' AND "
+                        "uploaded_at >= ?", (since,))["q"]
+        out.append({
+            "id": ch["id"], "name": ch["name"], "connected": (config.channel_dir(ch["id"]) / "token.json").exists(),
+            "autopilot": bool(ch.get("autopilot", True)), "subscribers": o["subscribers"], "subs_gain": o["subs_gain"],
+            "total": o["total"] if measured or info.get("views") is not None else None,
+            "period": o["period"] if measured else None,
+            "change": o["change"] if measured else None,
+            "per_video": o["per_video"], "videos_total": counts["total"], "videos_period": len(rows),
+            "watched": o["watched"]["pct"], "watched_enough": o["watched"]["enough"],
+            "likes": sum(likes) if likes else None, "comments": sum(comments) if comments else None,
+            "like_rate": round(100 * sum(likes) / liked, 2) if likes and liked else None,
+            "best_video": {"title": best["title"], "views": best["views"], "youtube_id": best["youtube_id"]}
+            if best else None,
+            "daily": [{"day": x["day"], "views": x["views"]} for x in o["daily"]] if measured else [],
+            "next_at": nxt["at"] if nxt else None, "last_at": max((t for t in last if t), default=None),
+            "waiting": d.one("SELECT COUNT(*) n FROM videos WHERE status='review'")["n"],
+            "problem": problem.get("text", "") if problem.get("until", 0) > now else "",
+            "quality": round(quality, 1) if quality is not None else None,
+            "updated": d.kv_get("last_stats") or None,
+        })
+    return out
 
 
 def groups(d, by, days: int = 90, hours: float = 48) -> list[dict]:

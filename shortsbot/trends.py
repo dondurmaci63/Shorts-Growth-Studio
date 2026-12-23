@@ -161,16 +161,7 @@ def scan(yt, ch: dict, d, quota_limit: int, on_progress=None) -> list[dict]:
     lng = ch.get("content_language", "en")
     region = ch.get("region_code") or languages.lang(lng)["region"]
 
-    # 1. the owner's own picks are always in the pool
-    refs = [x.strip() for x in ch.get("competitors") or [] if x.strip()]
-    known = {c.get("ref") for c in pool.values()} | set(pool)
-    todo = [r for r in refs if r not in known][:10]
-    if todo:
-        for c in yt.public_channels(todo):
-            pool[c["id"]] = _entry(c, now, pinned=True, ref=c.get("ref"))
-        quota.spend(units=len(todo))
-
-    # 2. a few searches (their own daily allowance: 100) find new channels, a different query each time
+    # 1. a few searches (their own daily allowance: 100) find new channels, a different query each time
     queries = [q for q in ch.get("trend_queries") or [] if q.strip()] or [ch.get("niche", "")]
     count = max(SEARCHES_PER_SCAN, 4 if len(pool) < 15 else 0)
     turn = int(d.kv_get("trend_turn") or 0)
@@ -194,8 +185,8 @@ def scan(yt, ch: dict, d, quota_limit: int, on_progress=None) -> list[dict]:
             pool[c["id"]] = _entry(c, now)
         quota.spend(units=(len(fresh) + 49) // 50)
 
-    # 3. read the latest uploads of the pool
-    order = sorted(pool.values(), key=lambda c: (not c.get("pinned"), -c.get("hits", 0), -c.get("added", 0)))[:POOL_MAX]
+    # 2. read the latest uploads of the pool
+    order = sorted(pool.values(), key=lambda c: (-c.get("hits", 0), -c.get("added", 0)))[:POOL_MAX]
     if not quota.can_spend(int(len(order) * 1.6) + 5, quota_limit):
         order = order[:15]
     channels = []
@@ -219,7 +210,7 @@ def scan(yt, ch: dict, d, quota_limit: int, on_progress=None) -> list[dict]:
         c["shorts"], c["seen"] = len(shorts), now
         same = [v for v in shorts if not cat or v.get("category") == cat]
         # a channel of another category, or one that makes no Shorts, leaves the pool
-        c["off"] = not c.get("pinned") and (len(shorts) < MIN_VIDEOS or len(same) < len(shorts) / 3)
+        c["off"] = len(shorts) < MIN_VIDEOS or len(same) < len(shorts) / 3
         if not c["off"]:
             channels.append({"id": c["id"], "title": c["title"], "videos": videos})
 
@@ -228,9 +219,9 @@ def scan(yt, ch: dict, d, quota_limit: int, on_progress=None) -> list[dict]:
     hit = {r["channel_id"] for r in rows}
     for c in order:  # channels that keep producing hits stay, quiet ones make room
         c["hits"] = round(.8 * c.get("hits", 0) + (1 if c["id"] in hit else 0), 2)
-    pool = {k: c for k, c in pool.items() if c.get("pinned") or not (c.get("off") or c.get("misses", 0) >= 3)}
+    pool = {k: c for k, c in pool.items() if not (c.get("off") or c.get("misses", 0) >= 3)}
     if len(pool) > POOL_MAX * 1.5:
-        keep = sorted(pool.values(), key=lambda c: (not c.get("pinned"), -c.get("hits", 0), -c.get("added", 0)))
+        keep = sorted(pool.values(), key=lambda c: (-c.get("hits", 0), -c.get("added", 0)))
         pool = {c["id"]: c for c in keep[:POOL_MAX]}
     d.kv_set("trend_pool", pool)
     say(85)
@@ -239,9 +230,9 @@ def scan(yt, ch: dict, d, quota_limit: int, on_progress=None) -> list[dict]:
     return rows
 
 
-def _entry(c: dict, now: float, pinned: bool = False, ref: str | None = None) -> dict:
+def _entry(c: dict, now: float) -> dict:
     return {"id": c["id"], "title": c["title"], "uploads": c["uploads"], "subs": c.get("subscribers", 0),
-            "added": now, "hits": 0, "pinned": pinned, "ref": ref or c["id"]}
+            "added": now, "hits": 0}
 
 
 def save(d, rows: list[dict], now: float) -> None:

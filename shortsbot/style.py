@@ -2,14 +2,13 @@
 
 A style pack decides how a channel's videos look and sound: caption colours and font,
 the big hook text, sticker and sound-effect density, music genre and narration tone.
-Every field can be changed per channel; the pack is only the starting point.
+Caption position, music and tone can be changed per channel.
 """
 from __future__ import annotations
 
 import re
 
 # fx levels, from calm to busy. "recommended" picks one from the channel's concept.
-FX_LEVELS = ["recommended", "minimal", "low", "balanced", "high"]
 
 # What each level means on screen. Values are per 10 seconds of video.
 FX = {
@@ -19,7 +18,6 @@ FX = {
     "high":     {"stickers": 1.6, "punch": 2.4, "shake": 0.6, "sfx": 3.0, "music": 0.12, "emoji": True},
 }
 
-MUSIC_GENRES = ["auto", "upbeat", "lofi", "electronic", "cinematic", "corporate", "acoustic", "ambient", "funny"]
 
 # Colours are ASS-friendly hex (#RRGGBB). font: a file in the video engine's resource/fonts.
 PACKS: dict[str, dict] = {
@@ -54,7 +52,6 @@ PACKS: dict[str, dict] = {
         "tone": "cheerful and silly in a kind way; talks like a fun friend",
     },
 }
-PACK_NAMES = list(PACKS)
 
 # Concept keywords -> (pack, fx level). The first group that matches wins.
 _CONCEPTS = [
@@ -107,24 +104,9 @@ def pack_name(ch: dict) -> str:
 
 
 def resolve(ch: dict) -> dict:
-    """The channel's full style: pack values with the channel's own overrides on top."""
+    """The channel's full style: pack values with the channel's settings on top."""
     s = dict(PACKS[pack_name(ch)])
     s["pack"] = pack_name(ch)
-    for key, field in (("accent", "style_accent"), ("text", "style_text"), ("font", "style_font")):
-        value = (ch.get(field) or "").strip()
-        if value and (key == "font" or re.fullmatch(r"#[0-9A-Fa-f]{6}", value)):
-            s[key] = value
-    # 1.4: caption overrides of the channel (brand kit)
-    for key, field in (("text", "caption_color"), ("outline", "caption_outline_color")):
-        value = (ch.get(field) or "").strip()
-        if re.fullmatch(r"#[0-9A-Fa-f]{6}", value):
-            s[key] = value
-    try:
-        size = int(ch.get("caption_size") or 0)
-    except (TypeError, ValueError):
-        size = 0
-    if 30 <= size <= 200:
-        s["size"] = size
     s["pos"] = {"top": 0.20, "center": 0.50, "bottom": 0.78}.get(ch.get("caption_pos") or "auto", s["pos"])
     s["highlight"] = ch.get("caption_highlight") or "keyword"
     genre = ch.get("music_genre") or "auto"
@@ -144,7 +126,7 @@ def tone_text(ch: dict) -> str:
     return f"Narration tone: {tone}. {busy}"
 
 
-TONES = {  # 1.4: the owner can pick the tone; "auto" keeps the style pack's tone
+TONES = {  # the owner can pick the tone; "auto" keeps the style pack's tone
     "auto": "",
     "educational": "clear and educational, explains step by step like a great teacher",
     "fun": "playful and funny, energetic reactions, light jokes",

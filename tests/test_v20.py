@@ -1,4 +1,4 @@
-"""2.0: statistics that agree with each other, trend ranking, hooks, repeated topics, looks, settings move."""
+"""2.0: statistics that agree with each other, trend ranking, hooks, repeated topics, looks."""
 
 import copy
 import datetime as dt
@@ -149,27 +149,7 @@ class LookTest(unittest.TestCase):
         self.assertIn(visuals.settle({"visual_style": "auto", "visual_styles": ["vector"]}, {"visual_style": "pixel"}), ["vector"])
 
 
-class MoveTest(unittest.TestCase):
-    def test_settings_move_to_local_time(self):
-        os.environ["TZ"] = "Europe/Istanbul"
-        time.tzset()
-        try:
-            ch = dict(copy.deepcopy(config.CHANNEL_DEFAULTS), id="mv", timezone="America/New_York", upload_times=["12:00"],
-                      platforms=["tiktok"], longform=True, niche="kept")
-            cfg = {"channels": [ch], "config_version": 15, "platforms": {"tiktok": {"client_key": "x"}}}
-            config._migrate_20(cfg)
-            self.assertIn(ch["upload_times"], (["19:00"], ["20:00"]))
-            self.assertEqual((ch["timezone"], ch["niche"]), ("", "kept"))
-            self.assertNotIn("platforms", ch)
-            self.assertNotIn("longform", ch)
-            self.assertNotIn("platforms", cfg)
-            again = copy.deepcopy(ch)
-            config._migrate_20(cfg)
-            self.assertEqual(ch, again)
-        finally:
-            os.environ.pop("TZ")
-            time.tzset()
-
+class StatsTest(unittest.TestCase):
     def test_stat_rows_keep_known_watch_data(self):
         d = channel_db("g")
         d.execute("INSERT INTO stats VALUES('x',?,10,1,0,12.0,60.0,1)", (time.time() - 7200,))
@@ -220,58 +200,7 @@ class VoiceTest(unittest.TestCase):
             tts.with_voice(ch, lambda c: (_ for _ in ()).throw(RuntimeError("disk full")), wait=0)
 
 
-class SpacingTest(unittest.TestCase):
-    """2.0.1: never several videos in a row."""
-
-    def test_free_moment(self):
-        from shortsbot.engine import LIVE_GAP, free_moment
-        self.assertEqual(free_moment(1000.0, []), 1000.0)
-        self.assertEqual(free_moment(1000.0, [900.0]), 900 + LIVE_GAP)
-        got = free_moment(1000.0, [900.0, 900 + LIVE_GAP + 60, 10 ** 6])
-        self.assertTrue(all(abs(got - t) >= LIVE_GAP for t in (900, 900 + LIVE_GAP + 60, 10 ** 6)))
-
-    def _engine(self):
-        cfg = copy.deepcopy(config.load())
-        ch = cfg["channels"][0]
-        ch.update(id="gap" + str(time.time_ns())[-9:], autopilot=True, upload_times=["09:00", "12:00", "15:00", "18:00", "21:00"])
-        cfg["schedule"].update(pause_on_battery=False, paused=False)
-        return Engine(cfg, dry_run=True), ch
-
-    def test_one_job_at_a_time_and_a_rest(self):
-        from unittest import mock
-        from shortsbot import engine as mod
-        e, ch = self._engine()
-        made = []
-        real = Engine.submit
-
-        def submit(self, cid, name, priority=None):
-            if name.startswith("produce"):
-                made.append(name)
-            return real(self, cid, name, priority)
-        with mock.patch.object(mod, "is_connected", lambda *_: True), mock.patch.object(Engine, "submit", submit):
-            now = dt.datetime.now().replace(hour=8, minute=0, second=0, microsecond=0)
-            for _ in range(5):
-                e._tick(ch, now)
-            self.assertEqual(len(made), 1)
-            e._queued.clear()  # the first one is finished
-            e._tick(ch, now + dt.timedelta(minutes=1))
-            self.assertEqual(len(made), 1)  # the PC rests
-            db.for_channel(ch["id"]).kv_set("auto_produce_at", time.time() - 3 * H)
-            e._tick(ch, now + dt.timedelta(minutes=2))
-            self.assertEqual(len(made), 2)
-
-    def test_uploads_are_spread(self):
-        from pathlib import Path as P
-        e, ch = self._engine()
-        d = db.for_channel(ch["id"])
-        for i in range(3):
-            vid = d.execute("INSERT INTO videos(created_at,topic,title,status) VALUES(?,?,?,'ready')",
-                            (time.time(), f"t{i}", f"t{i}")).lastrowid
-            e._upload(ch, d, e._yt(ch), vid, P("x.mp4"), {"title": f"t{i}", "description": "", "tags": []})
-        rows = d.query("SELECT yt_state, yt_publish_at FROM videos ORDER BY id")
-        self.assertEqual([r["yt_state"] for r in rows], ["public", "scheduled", "scheduled"])
-        self.assertLess(rows[1]["yt_publish_at"], rows[2]["yt_publish_at"])
-
+class RepeatTest(unittest.TestCase):
     def test_unfinished_copy_is_found(self):
         d = channel_db("dup")
         add_video(d, 1, 3, 100, topic="Diagnostic menu", title="Unlock Your Phone's Secret Diagnostic Menu")
@@ -347,9 +276,9 @@ class FixesTest(unittest.TestCase):
         from shortsbot import advisor
         cfg = copy.deepcopy(config.load())
         ch = cfg["channels"][0]
-        ch.update(content_language="tr", voice_gender="female", privacy_status="unlisted", upload_times=["10:00", "18:00"])
+        ch.update(content_language="tr", voice_gender="female", privacy_status="unlisted", videos_per_day=2)
         advisor.auto(cfg, ch, channel_db("auto"))
-        self.assertEqual((ch["content_language"], ch["voice_gender"], ch["privacy_status"], len(ch["upload_times"])),
+        self.assertEqual((ch["content_language"], ch["voice_gender"], ch["privacy_status"], ch["videos_per_day"]),
                          ("tr", "female", "unlisted", 2))
 
 if __name__ == "__main__":

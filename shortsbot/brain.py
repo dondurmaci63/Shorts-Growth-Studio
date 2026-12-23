@@ -173,12 +173,13 @@ def performance_table(d: DB, days: int = 30, kind: str = "short") -> list[dict]:
 
 def _own_highlights(d: DB) -> dict:
     rows = [r for r in performance_table(d, 30) if r.get("views") is not None and r["hours_live"] >= 24]
+    if len(rows) < figures.MIN_GROUP:
+        return {}  # too few to call anything a winner or a loser
     rows.sort(key=lambda r: r["views"] or 0, reverse=True)
 
     def pick(rs):
         return table(rs, ["title", "hook", "views", "avg_view_pct"], {"title": 70, "hook": 70})
     return {"best": pick(rows[:4]), "worst": pick(rows[-4:] if len(rows) > 4 else [])}
-
 
 
 # ---------------------------------------------------------------- compact data
@@ -431,13 +432,6 @@ def best_hours(d: DB, min_videos: int = figures.MIN_GROUP) -> list[dict]:
              "avg_vph": round(g["views_48h"] / 48, 1)} for g in rows if g["videos"] >= min_videos]
 
 
-def best_days(d: DB, min_videos: int = figures.MIN_GROUP) -> list[dict]:
-    """Weekdays (0 = Monday) ranked by the views in the first 48 hours. Only days with enough videos."""
-    rows = figures.groups(d, lambda r: dt.datetime.fromtimestamp(r["live_at"]).weekday(), 90)
-    return [{"day": g["group"], "videos": g["videos"], "views_48h": g["views_48h"],
-             "avg_vph": round(g["views_48h"] / 48, 1)} for g in rows if g["videos"] >= min_videos]
-
-
 YPP = {"subs": 1000, "shorts_views": 10_000_000, "subs_lite": 500, "shorts_views_lite": 3_000_000}
 
 
@@ -460,24 +454,14 @@ REVIEW_SCHEMA = {
         "verdict": {"type": "string", "enum": ["ok", "fixed", "risky"]},
         "issues": {"type": "array", "items": {"type": "string"}},
         "score": {"type": "integer"},
-        "scores": {
-            "type": "object",
-            "properties": {k: {"type": "integer"} for k in
-                           ("hook", "clarity", "value", "originality", "niche_fit", "retention")},
-            "required": ["hook", "clarity", "value", "originality", "niche_fit", "retention"],
-            "additionalProperties": False,
-        },
         "advertiser_friendly": {"type": "boolean"},
-        "policy_flags": {"type": "array", "items": {"type": "string"}},
         "script": {"type": "string"},
         "title": {"type": "string"},
         "hook": {"type": "string"},
     },
-    "required": ["verdict", "issues", "score", "scores", "advertiser_friendly", "policy_flags",
-                 "script", "title", "hook"],
+    "required": ["verdict", "issues", "score", "advertiser_friendly", "script", "title", "hook"],
     "additionalProperties": False,
 }
-FACT_SCHEMA = REVIEW_SCHEMA  # 1.1 name
 PASS_SCORE = 75
 
 
@@ -501,28 +485,30 @@ def review_plan(llm: LLM, ch: dict, plan: dict, similar: list[dict] | None = Non
         " value (original insight or takeaway, not just a fact list), originality, niche_fit,"
         " retention (keeps people to the end). score = overall 0-100.\n"
         "- verdict 'ok': accurate and safe"
-        + (f" and score >= {PASS_SCORE}" if improve else "") + "; return script, title and hook unchanged.\n"
+        + (f" and score >= {PASS_SCORE}" if improve else "") + "; return empty script, title and hook.\n"
         "- verdict 'fixed': you corrected claims"
         + (f" or improved a weak Short (score < {PASS_SCORE})" if improve else "")
         + ". Return the better script, title and hook in the same language, same length, same host"
         " voice, short spoken phrases, hook first.\n"
         "- verdict 'risky': the core idea is false, unverifiable, against the rules or not"
-        " advertiser-friendly and can't be fixed. Return the original text.\n"
-        "issues: short notes on what you changed or why (empty if ok). policy_flags: e.g."
-        " 'medical', 'misleading', 'copyright', 'profanity', 'not_advertiser_friendly' (empty if none)."
+        " advertiser-friendly and can't be fixed. Return empty script, title and hook.\n"
+        "score = the score of the version you hand back (after your fixes). issues: short notes on what"
+        " you changed or why (empty if ok)."
     )
     try:
         res = llm.json(system, prompt, REVIEW_SCHEMA, max_tokens=8000, heavy=True)
     except Exception as e:  # never block publishing just because the checker failed
         return {"verdict": "unchecked", "issues": [str(e)[:200]], "script": plan["script"],
-                "title": plan["title"], "hook": plan.get("hook", ""), "score": None, "policy_flags": []}
+                "title": plan["title"], "hook": plan.get("hook", ""), "score": None}
     if res.get("verdict") not in ("ok", "fixed", "risky"):  # odd answer: treat as not checked
         return {"verdict": "unchecked", "issues": ["checker gave no verdict"], "script": plan["script"],
-                "title": plan["title"], "hook": plan.get("hook", ""), "score": None, "policy_flags": []}
+                "title": plan["title"], "hook": plan.get("hook", ""), "score": None}
     res["issues"] = [str(x) for x in res.get("issues") or []]
-    res["policy_flags"] = [str(x) for x in res.get("policy_flags") or []]
     if not isinstance(res.get("score"), int):
         res["score"] = None
+    for key in ("script", "title", "hook"):  # unchanged parts come back empty
+        if res["verdict"] != "fixed" or not str(res.get(key) or "").strip():
+            res[key] = plan.get(key, "")
     if res["verdict"] == "fixed":
         words = len((res.get("script") or "").split())
         if words < len(plan["script"].split()) * 0.6:  # a broken rewrite: keep the original
@@ -531,11 +517,6 @@ def review_plan(llm: LLM, ch: dict, plan: dict, similar: list[dict] | None = Non
         res["verdict"] = "risky"
         res["issues"].append("not advertiser-friendly")
     return res
-
-
-def fact_check(llm: LLM, ch: dict, plan: dict) -> dict:
-    """1.1 entry point: a review without the quality rewrite."""
-    return review_plan(llm, ch, plan, improve=False)
 
 
 def similar_from_trends(d: DB, topic: str, limit: int = 5) -> list[dict]:
@@ -571,9 +552,8 @@ def _emphasis_count(ch: dict) -> str:
 
 
 def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = None,
-               news: dict | None = None, no_persona: bool = False) -> dict:
-    """Plan one Short. news (1.4): a verified story {title, summary, sources[{name,url,date}]} to explain
-    in our own words. no_persona: sensitive topics are told neutrally, without the host character."""
+               no_persona: bool = False) -> dict:
+    """Plan one Short. no_persona: sensitive topics are told neutrally, without the host character."""
     lang_name = _content_lang_name(ch)
     no_persona = no_persona or (ch.get("sensitive_guard", True)
                                 and policy.sensitive_kind(ch.get("niche", "")) in ("health", "finance", "legal"))
@@ -619,13 +599,12 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         brief["hit_videos_you_may_continue_as_part_2"] = series
     if avoid:
         brief["too_close_to_an_old_video_pick_something_clearly_different_from"] = avoid
-    if manual and not news:
+    if manual:
         brief["owner_requested_topic_use_this"] = manual["topic"]
-    if news:
-        brief["news_story_to_explain"] = {"title": news.get("title"), "summary": _cut(news.get("summary"), 600),
-                                          "sources": [s.get("name") for s in news.get("sources") or []]}
-    templates = ch.get("prompt_templates") or {}
-    owner_rules = "\n".join(x for x in (templates.get(fmt, "").strip(), (ch.get("custom_instructions") or "").strip()) if x)
+    # empty sections only cost tokens
+    brief["trend_insights"] = {k: v for k, v in brief["trend_insights"].items() if v}
+    brief = {k: v for k, v in brief.items() if v not in (None, "", "-", [], {})}
+    owner_rules = (ch.get("custom_instructions") or "").strip()
 
     prompt = (
         "Plan the next YouTube Short.\n\n"
@@ -653,16 +632,16 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         " language, bold and curiosity-driven (not the same as the title or the first sentence).\n"
         f"- emphasis: {_emphasis_count(ch)} key words that appear EXACTLY in the script (one word each),"
         " in script order, each with one fitting emoji and sfx: \"none\" for most of them. Name a sound only where"
-        " the viewer sees or hears that very thing happen (click = something is tapped, whoosh = something flies past,"
+        " the viewer sees or hears that very thing happen (click = something is pressed or switched, whoosh = something flies past,"
         " boom = an impact, ding = the answer appears, rise = tension before the reveal), at most 3 in a video.\n"
         "- search_terms: one per sentence, in the same order as the script (6-10 terms), in ENGLISH,"
         " 2-4 words each. Each must be something a camera can film that literally shows that"
-        " sentence AND fits the niche (e.g. 'phone tapping card reader', not 'invisible"
-        " superpower'). Never abstract or mood words like cozy, aesthetic, autumn, lifestyle, vibe,"
+        " sentence AND fits the niche (e.g. 'metal rod over flame', not 'invisible"
+        " power'). Never abstract or mood words like cozy, aesthetic, autumn, lifestyle, vibe,"
         " success, relax.\n"
         "- backup_terms: 4 extra safe, on-topic ENGLISH footage terms in case a term finds no"
         " matching clips.\n"
-        "- title: max 60 characters and the point in the first 40 (phones cut the rest); name the exact thing,"
+        "- title: max 60 characters and the point in the first 40 (the rest gets cut off); name the exact thing,"
         " use a number, name or date when the script has one; no clickbait lies, no hashtags, at most 2 words in"
         " capitals. hook_text must not repeat the title.\n"
         "- description: 2-3 engaging lines, one call to subscribe, then the comment_question."
@@ -683,9 +662,6 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         " front of the script's second sentence. No 'did you know', no greeting, no vague words like amazing.\n"
         + visuals.prompt(ch, _recent_looks(d), _looks_that_worked(d))
         + policy.banned_rule(ch)
-        + ("- NEWS: explain news_story_to_explain in your own words with your own context and takeaway; never"
-           " copy sentences from the sources, never add facts that are not in the summary, say clearly what is"
-           " confirmed. Put no links in the script.\n" if news else "")
         + (f"- OWNER'S RULES (follow them):\n{owner_rules}\n" if owner_rules else "")
     )
     plan = llm.json(system, prompt, PLAN_SCHEMA, heavy=True)
@@ -698,8 +674,6 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
     plan["no_persona"] = no_persona
     plan["title_b"] = re.sub(r"[<>#]", "", plan.get("title_b") or "").strip()[:90]
     plan["sensitive"] = plan.get("sensitive") if plan.get("sensitive") in policy.SENSITIVE else ""
-    if news:
-        plan["news"] = news
     plan["format"] = fmt
     plan.setdefault("backup_terms", [])
     plan.setdefault("comment_question", "")
@@ -707,9 +681,9 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
     plan["emphasis"] = [e for e in plan.get("emphasis") or [] if isinstance(e, dict) and e.get("word")][:10]
     plan["series"] = (plan.get("series") or "").strip() if series else ""
     plan["part"] = int(plan.get("part") or 0) if plan["series"] else 0
-    plan["source"] = "news" if news else "owner" if manual else (
+    plan["source"] = "owner" if manual else (
         "trend" if insights or latest_trends(d, 1) else "strategy")
-    if manual and not news:
+    if manual:
         d.execute("UPDATE topics_queue SET used=1 WHERE id=?", (manual["id"],))
     return plan
 
@@ -822,6 +796,7 @@ def daily_report(llm: LLM, ch: dict, d: DB, channel_info: dict | None, report_la
     rl = LANGUAGE_NAMES_EN.get(report_lang, "English")
     cl = _content_lang_name(ch)
 
+    measured = sum(1 for r in perf if r.get("views") is not None and r["hours_live"] >= 24)
     system = (
         "You are a data-driven YouTube Shorts growth coach. You study the channel's numbers and"
         f" comments, explain them simply to the owner in {rl}, and update the content strategy so"
@@ -837,7 +812,7 @@ def daily_report(llm: LLM, ch: dict, d: DB, channel_info: dict | None, report_la
         f"Top viewer comments:\n{comments_digest(comments)}\n\n"
         "Current hot themes: "
         f"{', '.join(x.get('theme', '') for x in insights.get('hot_themes') or []) or '-'}\n\n"
-        f"Previous strategy: {json.dumps(_compact_strategy(previous), ensure_ascii=False, separators=(",", ":"))}\n\n"
+        f"Previous strategy: {json.dumps(_compact_strategy(previous), ensure_ascii=False, separators=(',', ':'))}\n\n"
         f"Category benchmark (views per hour, median): {_kv_line(category_benchmark(d))}\n"
         f"Category success formula: {insights.get('success_formula') or '-'}\n"
         f"Upload hours in the owner's time zone (best first): {_hours_line(best_hours(d))}\n"
@@ -854,8 +829,12 @@ def daily_report(llm: LLM, ch: dict, d: DB, channel_info: dict | None, report_la
         " from its winners (style, not content)."
         f" monetization: in {rl}, 1-2 sentences on progress to the YouTube Partner Program and how"
         " original and advertiser-friendly our videos are."
+        + (f" Only {measured} videos are measured: too few for conclusions. Say so, and leave avoid_themes"
+           " empty." if measured < figures.MIN_GROUP else "")
     )
     rep = llm.json(system, prompt, REPORT_SCHEMA)
+    if measured < figures.MIN_GROUP:
+        rep["strategy"]["avoid_themes"] = []
     rep["strategy"]["updated_at"] = dt.datetime.now().isoformat(timespec="minutes")
     d.kv_set("strategy", rep["strategy"])
     for req in rep["strategy"].get("viewer_requests", [])[:5]:
@@ -915,47 +894,3 @@ def _ypp_line(y: dict | None) -> str:
         return "unknown"
     return (f"subscribers {y.get('subs')}/1000 ({y['subs_pct']}%), Shorts views 90d "
             f"{y.get('shorts_views')}/10M ({y['views_pct']}%)")
-
-
-# ---------------------------------------------------------------- community
-REPLY_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "replies": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {"id": {"type": "string"}, "reply": {"type": "string"},
-                               "skip": {"type": "boolean"}},
-                "required": ["id", "reply", "skip"],
-                "additionalProperties": False,
-            },
-        },
-    },
-    "required": ["replies"],
-    "additionalProperties": False,
-}
-
-
-def write_replies(llm: LLM, ch: dict, comments: list[dict]) -> dict[str, str]:
-    """Short, friendly replies as the host. Toxic, spam or pointless comments are skipped."""
-    if not comments:
-        return {}
-    rows = [{"id": c["comment_id"], "video": c.get("title", ""), "comment": c["text"]} for c in comments]
-    system = ("You answer viewer comments for a YouTube Shorts channel. " + persona_text(ch)
-              + " Replies are kind, clean, advertiser-friendly and never argue.")
-    prompt = (
-        f"Niche: {ch['niche']}.\nComments:\n{table(rows, ['id', 'video', 'comment'], {'video': 50, 'comment': 220})}\n\n"
-        "For each id: reply in the language of the comment, max 25 words, warm and specific, can ask a"
-        " small follow-up question. No links, no promises, no personal data, no swearing. Set skip=true"
-        " (reply empty) for spam, insults, hate, sexual or political fights, self-promotion, or comments"
-        " that need no answer."
-    )
-    res = llm.json(system, prompt, REPLY_SCHEMA, max_tokens=4000)
-    out = {}
-    known = {c["comment_id"] for c in comments}
-    for r in res.get("replies") or []:
-        text = (r.get("reply") or "").strip()
-        if r.get("id") in known and not r.get("skip") and text and safety.is_clean(text):
-            out[r["id"]] = text[:500]
-    return out

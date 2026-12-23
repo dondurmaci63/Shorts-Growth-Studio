@@ -14,12 +14,17 @@ import logging
 import math
 import random
 import re
+import zlib
 from functools import lru_cache
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
-from .pixel import FPS, LOOP_FRAMES, close_loop, ease, encode, mix
+from .choose import EVENTS, _EVENT_WORDS, _match, theme_of
+from .items import *  # noqa: F403 - colours and the object library
+from .items_world import OBJECTS
+from .pixel import FPS, LOOP_FRAMES, change, close_loop, ease, encode, mix
+from .pixelkit import DEFAULT_DESIGN, Pal
 
 log = logging.getLogger("shortsbot")
 
@@ -28,957 +33,20 @@ CX, CY = 360, 560
 LOOKS = ("vector", "paper")
 VIEWS = ("hero", "inside", "flow", "compare", "number", "chart", "many", "cycle")
 
-# ------------------------------------------------------------------ colours
-INK = (30, 32, 56)
-WHITE, CREAM = (255, 255, 255), (255, 243, 222)
-RED, ORANGE, GOLD = (244, 78, 84), (255, 145, 60), (255, 200, 62)
-GREEN, TEAL, SKY = (62, 198, 124), (38, 190, 190), (92, 200, 255)
-BLUE, PURPLE, PINK = (62, 112, 246), (138, 92, 246), (255, 110, 160)
-GREY, LGREY, DGREY = (150, 160, 186), (222, 228, 242), (74, 82, 112)
-BROWN, SKIN, HAIR = (150, 96, 62), (250, 196, 156), (84, 54, 50)
 
-PALETTES = (((46, 40, 120), (86, 70, 200)), ((8, 94, 110), (24, 160, 168)), ((206, 70, 84), (250, 130, 104)),
-            ((24, 62, 148), (62, 130, 240)), ((104, 44, 132), (190, 84, 180)), ((16, 98, 84), (52, 174, 120)),
-            ((214, 118, 32), (252, 182, 72)), ((36, 42, 78), (80, 92, 150)))
 
-
-# ------------------------------------------------------------------ shapes
-class Shapes:
-    """Collects the shapes of one object. Coordinates are about -100..100, y goes down.
-
-    Every shape is a polygon (points, colour, z, depth); each new shape lies on top of the ones before it,
-    which is what gives paper its thickness."""
-
-    def __init__(self):
-        self.out: list[tuple] = []
-        self.z = 0.0
-
-    def _add(self, pts, col, depth, kind="p", extra=None):
-        area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))
-        if area < 0:
-            pts = pts[::-1]
-        d = depth if depth is not None else (26 if not self.out else 5)
-        self.out.append((kind, pts, col, self.z, d, extra))
-        self.z += d if not self.out[1:] else min(d, 5)
-
-    def poly(self, pts, col, depth=None):
-        self._add([(float(x), float(y)) for x, y in pts], col, depth)
-
-    def rect(self, x0, y0, x1, y1, col, r=0, depth=None):
-        r = min(r, (x1 - x0) / 2, (y1 - y0) / 2)
-        if r <= 0:
-            pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-        else:
-            pts = []
-            for cx, cy, a0 in ((x1 - r, y0 + r, -90), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180)):
-                for i in range(5):
-                    a = math.radians(a0 + i * 22.5)
-                    pts.append((cx + math.cos(a) * r, cy + math.sin(a) * r))
-        self._add(pts, col, depth)
-
-    def oval(self, cx, cy, rx, ry, col, depth=None, a0=0, a1=360, n=28):
-        steps = max(4, int(n * (a1 - a0) / 360))
-        pts = [(cx + math.cos(math.radians(a0 + (a1 - a0) * i / steps)) * rx,
-                cy + math.sin(math.radians(a0 + (a1 - a0) * i / steps)) * ry) for i in range(steps + (a1 - a0 < 360))]
-        self._add(pts, col, depth)
-
-    def ball(self, cx, cy, r, col):
-        self.oval(cx, cy, r, r, col, 8)
-        k, pts, c, z, d, _ = self.out.pop()
-        self.out.append(("b", pts, c, z, d, (cx, cy, r)))
-
-    def line(self, pts, col, w=8, depth=None):
-        z = self.z
-        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
-            n = math.hypot(x1 - x0, y1 - y0) or 1
-            ex, ey = (x1 - x0) / n * w / 2, (y1 - y0) / n * w / 2
-            self.z = z
-            self._add([(x0 - ex - ey, y0 - ey + ex), (x0 - ex + ey, y0 - ey - ex), (x1 + ex + ey, y1 + ey - ex),
-                       (x1 + ex - ey, y1 + ey + ex)], col, depth or 6)
-
-    def ring(self, cx, cy, r, col, w=8, a0=0, a1=360, n=24):
-        steps = max(3, int(n * (a1 - a0) / 360))
-        p = [(cx + math.cos(math.radians(a0 + (a1 - a0) * i / steps)) * r,
-              cy + math.sin(math.radians(a0 + (a1 - a0) * i / steps)) * r) for i in range(steps + 1)]
-        self.line(p, col, w)
-
-
-ITEMS: dict = {}
-
-
-def item(fn):
-    ITEMS[fn.__name__.strip("_")] = fn
-    return fn
-
-
-def _apps(s, x0, y0, n, m, size, gap):
-    cols = (PINK, GOLD, GREEN, SKY, PURPLE, ORANGE)
-    for r in range(m):
-        for c in range(n):
-            x, y = x0 + c * (size + gap), y0 + r * (size + gap)
-            z = s.z
-            s.rect(x, y, x + size, y + size, cols[(r * 5 + c * 2) % 6], size * .25, 4)
-            s.z = z
-
-
-# --- technology
-@item
-def phone(s, t):
-    s.rect(-54, -100, 54, 100, INK, 16)
-    s.rect(-47, -92, 47, 92, BLUE, 10, 3)
-    _apps(s, -37, -66, 3, 4, 20, 7)
-    s.rect(-14, -86, 14, -79, INK, 3, 2)
-    s.rect(-37, 58, 37, 80, mix(BLUE, WHITE, .4), 8, 3)
-
-
-@item
-def laptop(s, t):
-    s.rect(-84, -70, 84, 44, INK, 9)
-    s.rect(-76, -62, 76, 36, SKY, 4, 3)
-    s.rect(-62, -48, 8, -34, WHITE, 4, 3)
-    s.rect(-62, -24, 34, -16, mix(SKY, WHITE, .6), 3, 3)
-    s.rect(-62, -8, 20, 0, mix(SKY, WHITE, .6), 3, 3)
-    s.oval(48, 8, 18, 18, GOLD, 4)
-    s.poly([(-104, 62), (-90, 44), (90, 44), (104, 62), (98, 70), (-98, 70)], LGREY, 26)
-    s.rect(-20, 50, 20, 57, GREY, 3, 2)
-
-
-@item
-def monitor(s, t):
-    s.rect(-14, 40, 14, 78, GREY, 0, 12)
-    s.rect(-44, 74, 44, 86, DGREY, 5, 24)
-    s.rect(-98, -72, 98, 48, INK, 8, 18)
-    s.rect(-90, -64, 90, 40, PURPLE, 4, 3)
-    s.poly([(-22, -40), (-22, 16), (30, -12)], WHITE, 5)
-
-
-@item
-def watch(s, t):
-    s.rect(-28, -100, 28, 100, ORANGE, 10, 12)
-    s.rect(-50, -54, 50, 54, INK, 20, 20)
-    s.rect(-42, -46, 42, 46, TEAL, 14, 3)
-    s.line([(0, 0), (0, -28)], WHITE, 6)
-    a = t * 2
-    s.line([(0, 0), (math.sin(a) * 24, -math.cos(a) * 24)], GOLD, 5)
-
-
-@item
-def earbuds(s, t):
-    for x in (-46, 46):
-        z = s.z
-        s.rect(x - 10, -30, x + 10, 74, LGREY, 9, 18)
-        s.oval(x, -36, 32, 34, WHITE, 22)
-        s.oval(x + (8 if x < 0 else -8), -34, 15, 18, DGREY, 6)
-        s.z = z
-
-
-@item
-def camera(s, t):
-    s.rect(-34, -72, 22, -40, DGREY, 6, 20)
-    s.rect(-92, -52, 92, 64, INK, 14)
-    s.rect(-92, -20, 92, 34, DGREY, 0, 3)
-    s.oval(0, 8, 48, 48, LGREY, 14)
-    s.oval(0, 8, 38, 38, INK, 6)
-    s.oval(0, 8, 26, 26, BLUE, 3)
-    s.oval(-9, -2, 8, 8, WHITE, 2)
-    s.rect(54, -44, 82, -28, GOLD, 4, 4)
-
-
-@item
-def battery(s, t):
-    s.rect(-18, -98, 18, -78, GREY, 4, 16)
-    s.rect(-48, -82, 48, 98, INK, 12)
-    s.rect(-40, -74, 40, 90, DGREY, 8, 3)
-    n = 1 + int(t * 1.5) % 5
-    for i in range(n):
-        z = s.z
-        s.rect(-33, 60 - i * 32, 33, 84 - i * 32, GREEN if n > 1 else RED, 5, 5)
-        s.z = z
-
-
-@item
-def chip(s, t):
-    for i in range(-3, 4):
-        z = s.z
-        s.rect(i * 20 - 5, -88, i * 20 + 5, 88, GOLD, 0, 6)
-        s.z = z
-        s.rect(-88, i * 20 - 5, 88, i * 20 + 5, GOLD, 0, 6)
-        s.z = z
-    s.rect(-70, -70, 70, 70, INK, 8, 18)
-    s.rect(-46, -46, 46, 46, DGREY, 6, 5)
-    c = mix(TEAL, WHITE, .5 + .5 * math.sin(t * 5))
-    s.rect(-24, -24, 24, 24, c, 5, 4)
-
-
-@item
-def server(s, t):
-    for i in range(3):
-        y = -84 + i * 58
-        z = s.z
-        s.rect(-78, y, 78, y + 50, INK, 8)
-        for q in range(3):
-            on = (int(t * 6) + q + i) % 3
-            s.oval(-56 + q * 20, y + 25, 6, 6, (GREEN, GOLD, SKY)[q] if on else DGREY, 3)
-        s.rect(14, y + 16, 62, y + 22, GREY, 3, 3)
-        s.rect(14, y + 29, 62, y + 35, GREY, 3, 3)
-        s.z = z
-
-
-@item
-def router(s, t):
-    for x in (-58, 0, 58):
-        s.line([(x, 26), (x * 1.15, -78)], INK, 11, 8)
-    s.z = 6
-    s.rect(-94, 20, 94, 72, WHITE, 14)
-    for i in range(5):
-        s.oval(-56 + i * 28, 46, 7, 7, GREEN if (int(t * 7) + i) % 4 else DGREY, 3)
-
-
-@item
-def wifi(s, t):
-    n = int(t * 3) % 4
-    for i, r in enumerate((88, 60, 32)):
-        s.ring(0, 58, r, SKY if 3 - i <= n or n == 0 else mix(SKY, INK, .55), 17, 222, 318)
-    s.oval(0, 56, 14, 14, SKY, 10)
-
-
-@item
-def satellite(s, t):
-    for a, b in ((-104, -34), (34, 104)):
-        s.rect(a, -26, b, 26, BLUE, 3, 8)
-        z = s.z
-        for q in range(1, 4):
-            s.rect(a + q * 17.5 - 1.5, -26, a + q * 17.5 + 1.5, 26, INK, 0, 2)
-            s.z = z
-    s.rect(-28, -42, 28, 42, GOLD, 6, 30)
-    s.oval(0, 62, 34, 26, LGREY, 10, 180, 360)
-    s.line([(0, 60), (0, 84)], RED, 6)
-
-
-@item
-def robot(s, t):
-    s.line([(0, -70), (0, -94)], GREY, 6)
-    s.ball(0, -96, 9, RED)
-    s.rect(-56, 34, 56, 98, BLUE, 16, 24)
-    s.oval(0, 66, 13, 13, GOLD, 5)
-    s.rect(-68, -72, 68, 28, LGREY, 24, 28)
-    s.rect(-54, -54, 54, 10, INK, 18, 4)
-    h = 3 if t % 2.7 < .13 else 13
-    for x in (-26, 26):
-        z = s.z
-        s.oval(x, -22, 10, h, SKY, 4)
-        s.z = z
-
-
-@item
-def drone(s, t):
-    s.line([(-70, -30), (70, 30)], DGREY, 12, 8)
-    s.line([(-70, 30), (70, -30)], DGREY, 12, 8)
-    s.rect(-34, -26, 34, 26, INK, 12, 22)
-    s.oval(0, 6, 12, 12, RED, 6)
-    w = 34 * abs(math.sin(t * 24)) + 6
-    for x, y in ((-74, -38), (74, -38), (-74, 26), (74, 26)):
-        s.oval(x, y, w, 6, LGREY, 3)
-
-
-@item
-def gamepad(s, t):
-    s.oval(-58, 28, 40, 48, PURPLE, 24)
-    s.z = 0
-    s.oval(58, 28, 40, 48, PURPLE, 24)
-    s.z = 2
-    s.rect(-80, -44, 80, 40, PURPLE, 34, 26)
-    s.rect(-58, -10, -26, 0, WHITE, 2, 5)
-    s.rect(-47, -21, -37, 11, WHITE, 2, 5)
-    for x, y, c in ((40, -20, GOLD), (56, -5, RED), (24, -5, SKY), (40, 10, GREEN)):
-        z = s.z
-        s.oval(x, y, 8, 8, c, 6)
-        s.z = z
-
-
-@item
-def keyboard(s, t):
-    s.rect(-102, -40, 102, 42, INK, 10)
-    for r in range(3):
-        for c in range(9):
-            z = s.z
-            hot = (int(t * 5) * 7) % 27 == r * 9 + c
-            s.rect(-92 + c * 20.6, -30 + r * 22, -76 + c * 20.6, -14 + r * 22, GOLD if hot else LGREY, 3, 3 if hot else 7)
-            s.z = z
-
-
-@item
-def mic(s, t):
-    s.line([(0, 40), (0, 84)], GREY, 10, 8)
-    s.rect(-34, 80, 34, 92, DGREY, 5, 20)
-    s.ring(0, -6, 48, GREY, 9, 0, 180)
-    s.rect(-28, -96, 28, 22, RED, 28, 30)
-    for i in range(3):
-        s.rect(-18, -66 + i * 18, 18, -61 + i * 18, mix(RED, INK, .4), 2, 2)
-
-
-@item
-def speaker(s, t):
-    s.rect(-56, -98, 56, 98, INK, 12, 34)
-    p = abs(math.sin(t * 11)) * 4
-    s.oval(0, 34, 42 + p, 42 + p, GREY, 5)
-    s.oval(0, 34, 30 + p, 30 + p, DGREY, 4)
-    s.oval(0, 34, 13, 13, GOLD, 5)
-    s.oval(0, -54, 23, 23, GREY, 5)
-    s.oval(0, -54, 12, 12, GOLD, 4)
-
-
-@item
-def cable(s, t):
-    s.line([(-104, 40), (-60, 40), (-34, 0), (-6, 0)], INK, 16, 12)
-    s.rect(-12, -28, 50, 28, INK, 9, 24)
-    s.rect(50, -20, 92, 20, LGREY, 4, 16)
-    s.rect(60, -10, 82, -3, DGREY, 0, 3)
-    s.rect(60, 4, 82, 11, DGREY, 0, 3)
-
-
-@item
-def plug(s, t):
-    s.line([(0, 98), (0, 40)], INK, 13, 10)
-    s.rect(-46, -20, 46, 48, WHITE, 16, 30)
-    for x in (-22, 22):
-        s.rect(x - 7, -64, x + 7, -18, GREY, 3, 10)
-    s.poly([(6, -8), (-14, 18), (0, 18), (-6, 38), (16, 10), (2, 10)], GOLD, 5)
-
-
-@item
-def disk(s, t):
-    s.rect(-66, -92, 66, 92, DGREY, 10, 20)
-    s.oval(0, -18, 52, 52, LGREY, 4)
-    s.oval(0, -18, 16, 16, DGREY, 4)
-    a = t * 5
-    s.line([(math.cos(a) * 20, -18 + math.sin(a) * 20), (math.cos(a) * 46, -18 + math.sin(a) * 46)], SKY, 5)
-    s.rect(-46, 52, 46, 78, WHITE, 4, 4)
-
-
-# --- internet, data, safety
-@item
-def cloud(s, t):
-    for x, y, r in ((-52, 16, 36), (52, 18, 34), (-14, -18, 48), (30, -8, 38)):
-        s.z = 0
-        s.oval(x, y, r, r, WHITE, 24)
-    s.z = 1
-    s.rect(-56, 10, 56, 52, WHITE, 20, 24)
-
-
-@item
-def globe(s, t):
-    s.ball(0, 0, 90, BLUE)
-    off = (t * 26) % 200 - 100
-    for k in (-1, 0, 1):
-        for x, y, rx, ry in ((-40, -34, 30, 20), (-22, 26, 18, 30), (38, -18, 30, 24), (52, 38, 18, 12)):
-            cx = x + off + k * 200
-            q = math.sqrt(max(0, 1 - (y / 90) ** 2)) * 82
-            if abs(cx) < q:
-                z = s.z
-                s.oval(cx, y, min(rx, max(4, q - abs(cx))), ry, GREEN, 3)
-                s.z = z
-
-
-@item
-def lock(s, t):
-    s.ring(0, -34, 38, GREY, 16, 180, 360)
-    s.line([(-38, -34), (-38, 0)], GREY, 16)
-    s.line([(38, -34), (38, 0)], GREY, 16)
-    s.z = 2
-    s.rect(-64, -14, 64, 90, GOLD, 14, 30)
-    s.oval(0, 28, 14, 14, INK, 4)
-    s.z -= 4
-    s.poly([(-6, 32), (6, 32), (10, 64), (-10, 64)], INK, 4)
-
-
-@item
-def key(s, t):
-    s.ring(-52, 0, 30, GOLD, 18)
-    s.z = 0
-    s.rect(-24, -9, 96, 9, GOLD, 3, 8)
-    s.z = 0
-    s.rect(58, 6, 70, 32, GOLD, 2, 8)
-    s.z = 0
-    s.rect(80, 6, 92, 26, GOLD, 2, 8)
-
-
-@item
-def shield(s, t):
-    pts = [(0, -98), (78, -68), (74, 10), (44, 62), (0, 96), (-44, 62), (-74, 10), (-78, -68)]
-    s.poly(pts, WHITE, 18)
-    s.poly([(x * .84, y * .84) for x, y in pts], GREEN, 5)
-    s.line([(-30, 0), (-6, 26), (36, -26)], WHITE, 15)
-
-
-@item
-def eye(s, t):
-    s.poly([(-100, 0), (-62, -36), (-22, -54), (22, -54), (62, -36), (100, 0), (62, 36), (22, 54), (-22, 54), (-62, 36)], WHITE, 18)
-    x = math.sin(t * 1.8) * 22
-    s.oval(x, 0, 36, 36, BLUE, 6)
-    s.oval(x, 0, 18, 18, INK, 4)
-    s.oval(x - 8, -9, 7, 7, WHITE, 2)
-
-
-@item
-def virus(s, t):
-    for i in range(8):
-        a = i * math.pi / 4 + math.sin(t * 3) * .1
-        s.z = 0
-        s.line([(math.cos(a) * 40, math.sin(a) * 40), (math.cos(a) * 82, math.sin(a) * 82)], mix(RED, INK, .3), 11)
-        s.oval(math.cos(a) * 84, math.sin(a) * 84, 13, 13, RED, 8)
-    s.z = 4
-    s.ball(0, 0, 58, RED)
-    for x in (-20, 20):
-        s.oval(x, -8, 10, 14, WHITE, 4)
-        s.oval(x + 2, -4, 5, 7, INK, 3)
-    s.line([(-18, 24), (0, 17), (18, 24)], INK, 6)
-
-
-@item
-def moth(s, t):
-    f = .75 + .25 * abs(math.sin(t * 9))
-    for m in (-1, 1):
-        s.z = 0
-        s.poly([(m * 6, -20), (m * 92 * f, -66), (m * 100 * f, -10), (m * 60 * f, 22), (m * 6, 16)], BROWN, 8)
-        s.poly([(m * 6, 8), (m * 64 * f, 26), (m * 54 * f, 66), (m * 8, 46)], mix(BROWN, WHITE, .3), 6)
-        s.oval(m * 62 * f, -30, 13 * f, 13, GOLD, 4)
-        s.line([(m * 4, -44), (m * 26, -84)], INK, 5)
-    s.z = 6
-    s.oval(0, 8, 13, 52, mix(BROWN, INK, .45), 16)
-    s.ball(0, -42, 14, mix(BROWN, INK, .45))
-
-
-@item
-def folder(s, t):
-    s.poly([(-92, -62), (-28, -62), (-10, -42), (92, -42), (92, 70), (-92, 70)], ORANGE, 14)
-    s.rect(-70, -34, 70, 40, WHITE, 3, 4)
-    s.poly([(-92, -16), (92, -16), (84, 72), (-84, 72)], GOLD, 8)
-
-
-@item
-def file(s, t):
-    s.poly([(-66, -96), (30, -96), (66, -60), (66, 96), (-66, 96)], WHITE, 12)
-    s.poly([(30, -96), (66, -60), (30, -60)], GREY, 4)
-    for i in range(5):
-        z = s.z
-        s.rect(-46, -38 + i * 25, 46 - i % 3 * 18, -29 + i * 25, SKY if i == 0 else LGREY, 3, 3)
-        s.z = z
-
-
-@item
-def mail(s, t):
-    s.rect(-94, -62, 94, 64, WHITE, 8, 14)
-    s.poly([(-92, -60), (92, -60), (0, 16)], LGREY, 5)
-    s.oval(80, -58, 25, 25, RED, 7)
-    s.rect(76, -70, 84, -52, WHITE, 2, 3)
-    s.rect(76, -48, 84, -42, WHITE, 2, 3)
-
-
-@item
-def chat(s, t):
-    s.poly([(-52, 30), (-60, 74), (-10, 34)], GREEN, 14)
-    s.z = 0
-    s.rect(-94, -76, 54, 42, GREEN, 26, 16)
-    for i in range(3):
-        z = s.z
-        s.oval(-52 + i * 32, -17 - abs(math.sin(t * 5 + i)) * 7, 9, 9, WHITE, 4)
-        s.z = z
-    s.rect(4, 26, 96, 84, SKY, 20, 12)
-    s.rect(22, 44, 78, 51, WHITE, 3, 3)
-    s.rect(22, 59, 60, 66, WHITE, 3, 3)
-
-
-@item
-def gear(s, t):
-    pts = []
-    for i in range(32):
-        a = i * math.pi / 16 + t * .9
-        r = 94 if i % 4 < 2 else 70
-        pts.append((math.cos(a) * r, math.sin(a) * r))
-    s.poly(pts, GREY, 20)
-    s.oval(0, 0, 50, 50, LGREY, 5)
-    s.oval(0, 0, 25, 25, INK, 3)
-
-
-@item
-def magnifier(s, t):
-    s.line([(34, 34), (86, 86)], BROWN, 23, 14)
-    s.z = 4
-    s.oval(-18, -18, 68, 68, INK, 14)
-    s.oval(-18, -18, 54, 54, SKY, 3)
-    s.line([(-46, -30), (-30, -48)], WHITE, 10)
-
-
-@item
-def bulb(s, t):
-    s.rect(-24, 44, 24, 90, GREY, 6, 24)
-    s.rect(-24, 58, 24, 63, DGREY, 0, 3)
-    s.rect(-24, 72, 24, 77, DGREY, 0, 3)
-    s.z = 0
-    s.poly([(-40, 20), (40, 20), (24, 48), (-24, 48)], GOLD, 24)
-    s.z = 1
-    s.ball(0, -26, 62, mix(GOLD, WHITE, .3 + .3 * math.sin(t * 5)))
-    s.line([(-18, 40), (-14, -8), (0, 8), (14, -8), (18, 40)], ORANGE, 6)
-
-
-@item
-def brain(s, t):
-    for x, y, r in ((-40, -34, 38), (0, -50, 38), (42, -32, 38), (-58, 10, 34), (58, 12, 34), (-28, 40, 36), (30, 42, 36)):
-        s.z = 0
-        s.oval(x, y, r, r, PINK, 24)
-    s.z = 1
-    s.oval(0, 0, 60, 50, PINK, 24)
-    c = mix(PINK, INK, .35)
-    s.line([(0, -84), (-4, -40), (4, 0), (-2, 40), (0, 76)], c, 6)
-    for f in (-1, 1):
-        s.ring(f * 38, -26, 20, c, 6, 20, 200)
-        s.ring(f * 36, 26, 20, c, 6, 160, 340)
-
-
-@item
-def app(s, t):
-    s.rect(-84, -84, 84, 84, PURPLE, 36, 22)
-    s.poly([(-28, -42), (-28, 42), (46, 0)], WHITE, 8)
-
-
-@item
-def browser(s, t):
-    s.rect(-100, -78, 100, 78, WHITE, 10, 14)
-    s.rect(-100, -78, 100, -46, DGREY, 10, 4)
-    for i, c in enumerate((RED, GOLD, GREEN)):
-        z = s.z
-        s.oval(-82 + i * 20, -62, 6, 6, c, 3)
-        s.z = z
-    s.rect(-82, -30, 10, 60, SKY, 6, 4)
-    for i in range(4):
-        z = s.z
-        s.rect(24, -28 + i * 23, 84 - i % 2 * 18, -18 + i * 23, LGREY, 4, 3)
-        s.z = z
-
-
-@item
-def cursor(s, t):
-    s.poly([(-44, -92), (-44, 62), (-8, 32), (16, 88), (42, 76), (18, 22), (62, 22)], WHITE, 14)
-    s.poly([(-34, -68), (-34, 40), (-4, 14), (38, 12)], INK, 4)
-
-
-# --- people
-def _person(s, shirt, hair=HAIR, mask=False, z=0):
-    s.rect(-62, 40, 62, 112, shirt, 34, 24)
-    s.rect(-14, 18, 14, 50, mix(SKIN, INK, .12), 6, 20)
-    s.z = z + 2
-    s.oval(0, -24, 46, 50, SKIN if not mask else DGREY, 26)
-    s.oval(0, -44, 49, 38, hair, 6, 180, 360)
-    for x in (-17, 17):
-        zz = s.z
-        s.oval(x, -20, 6, 8, INK if not mask else GREEN, 3)
-        s.z = zz
-    if not mask:
-        s.ring(0, -8, 16, RED, 5, 25, 155)
-
-
-@item
-def person(s, t):
-    _person(s, TEAL)
-
-
-@item
-def hacker(s, t):
-    s.oval(0, -28, 66, 72, INK, 16)
-    _person(s, INK, INK, True, 10)
-
-
-@item
-def people(s, t):
-    for x, y, k, c, h in ((-58, 4, .66, ORANGE, INK), (58, 4, .66, PURPLE, BROWN), (0, 14, .84, TEAL, HAIR)):
-        q = Shapes()
-        _person(q, c, h)
-        for kind, pts, col, z, d, ex in q.out:
-            s.out.append((kind, [(px * k + x, py * k + y) for px, py in pts], col, z + (12 if x == 0 else 0), d, ex))
-    s.z = 40
-
-
-@item
-def hand(s, t):
-    s.rect(-14, -98, 14, 30, SKIN, 14, 20)
-    s.rect(-14, -8, 62, 74, SKIN, 24, 22)
-    for i in range(3):
-        z = s.z
-        s.rect(18 + i * 16, -14, 32 + i * 16, 26, mix(SKIN, INK, .1), 7, 6)
-        s.z = z
-    s.rect(-18, 70, 66, 104, BLUE, 6, 28)
-
-
-# --- money, work, time
-@item
-def coin(s, t):
-    s.oval(0, 0, 86, 86, ORANGE, 14)
-    s.oval(0, 0, 74, 74, GOLD, 4)
-    s.rect(-7, -52, 7, 52, ORANGE, 3, 4)
-    s.line([(28, -28), (0, -38), (-26, -22), (0, 0), (26, 20), (0, 38), (-28, 28)], ORANGE, 13)
-
-
-@item
-def money(s, t):
-    for i in range(3):
-        s.rect(-96 + i * 8, -34 - i * 14, 80 + i * 8, 58 - i * 14, mix(GREEN, INK, .25 - i * .1), 6, 8)
-    s.rect(-66, -48, 82, 16, mix(GREEN, WHITE, .35), 4, 3)
-    s.oval(8, -16, 24, 24, GREEN, 4)
-    s.rect(4, -32, 12, 0, WHITE, 2, 3)
-
-
-@item
-def card(s, t):
-    s.rect(-98, -62, 98, 62, PURPLE, 14, 10)
-    s.rect(-98, -40, 98, -16, INK, 0, 2)
-    s.rect(-78, 4, -44, 28, GOLD, 5, 3)
-    for i in range(4):
-        z = s.z
-        s.rect(-78 + i * 34, 40, -54 + i * 34, 47, WHITE, 2, 2)
-        s.z = z
-
-
-@item
-def cart(s, t):
-    s.line([(-100, -66), (-70, -66), (-46, 34), (70, 34)], INK, 11, 10)
-    s.poly([(-64, -44), (92, -44), (72, 18), (-48, 18)], ORANGE, 24)
-    for x in (-30, 56):
-        z = s.z
-        s.oval(x, 62, 16, 16, INK, 10)
-        s.oval(x, 62, 6, 6, LGREY, 3)
-        s.z = z
-
-
-@item
-def box(s, t):
-    s.rect(-78, -58, 78, 80, (206, 150, 96), 4, 60)
-    s.rect(-16, -58, 16, 80, (232, 190, 140), 0, 3)
-    s.rect(34, 44, 64, 66, WHITE, 2, 2)
-
-
-@item
-def chart(s, t):
-    s.line([(-90, -84), (-90, 82), (94, 82)], INK, 9)
-    for i, (h, c) in enumerate(((40, SKY), (70, TEAL), (104, GOLD), (146, RED))):
-        z = s.z
-        s.rect(-72 + i * 42, 76 - h * min(1, .4 + t), -42 + i * 42, 76, c, 4, 18)
-        s.z = z
-
-
-@item
-def clock(s, t):
-    s.oval(0, 0, 94, 94, INK, 18)
-    s.oval(0, 0, 80, 80, WHITE, 4)
-    for i in range(12):
-        z, a = s.z, i * math.pi / 6
-        s.oval(math.cos(a) * 66, math.sin(a) * 66, 5, 5, GREY, 2)
-        s.z = z
-    s.line([(0, 0), (math.sin(t * .5) * 34, -math.cos(t * .5) * 34)], INK, 10)
-    s.line([(0, 0), (math.sin(t * 4) * 56, -math.cos(t * 4) * 56)], RED, 7)
-    s.oval(0, 0, 9, 9, INK, 3)
-
-
-@item
-def hourglass(s, t):
-    q = (t * .35) % 1
-    s.poly([(-50, -78), (50, -78), (6, 0), (50, 78), (-50, 78), (-6, 0)], mix(SKY, WHITE, .5), 16)
-    s.poly([(-40 * (1 - q), -62 * (1 - q)), (40 * (1 - q), -62 * (1 - q)), (0, 0)], ORANGE, 4)
-    s.poly([(-44, 76), (44, 76), (0, 76 - 60 * q)], ORANGE, 4)
-    for y in (-94, 78):
-        s.rect(-64, y, 64, y + 16, BROWN, 5, 24)
-
-
-@item
-def calendar(s, t):
-    s.rect(-84, -76, 84, 88, WHITE, 12, 14)
-    s.rect(-84, -76, 84, -36, RED, 12, 4)
-    for x in (-44, 44):
-        s.rect(x - 6, -94, x + 6, -60, DGREY, 5, 8)
-    for i in range(12):
-        z = s.z
-        c = GOLD if i == int(t * 3) % 12 else LGREY
-        s.rect(-66 + i % 4 * 35, -20 + i // 4 * 34, -40 + i % 4 * 35, 4 + i // 4 * 34, c, 4, 4)
-        s.z = z
-
-
-@item
-def book(s, t):
-    s.poly([(-98, -62), (-2, -46), (-2, 76), (-98, 58)], RED, 16)
-    s.z = 0
-    s.poly([(98, -62), (2, -46), (2, 76), (98, 58)], RED, 16)
-    s.poly([(-90, -68), (0, -52), (0, 64), (-90, 48)], WHITE, 5)
-    s.z -= 5
-    s.poly([(90, -68), (0, -52), (0, 64), (90, 48)], LGREY, 5)
-    for i in range(4):
-        z = s.z
-        s.poly([(-76, -44 + i * 22), (-16, -34 + i * 22), (-16, -28 + i * 22), (-76, -38 + i * 22)], GREY, 2)
-        s.poly([(76, -44 + i * 22), (16, -34 + i * 22), (16, -28 + i * 22), (76, -38 + i * 22)], GREY, 2)
-        s.z = z
-
-
-@item
-def briefcase(s, t):
-    s.ring(0, -48, 28, DGREY, 11, 180, 360)
-    s.rect(-90, -46, 90, 72, BROWN, 14, 26)
-    s.rect(-90, 0, 90, 10, mix(BROWN, INK, .4), 0, 3)
-    s.rect(-13, -8, 13, 20, GOLD, 4, 5)
-
-
-@item
-def trophy(s, t):
-    for x in (-52, 52):
-        s.ring(x, -46, 24, ORANGE, 10)
-    s.z = 4
-    s.poly([(-56, -88), (56, -88), (44, -12), (18, 14), (-18, 14), (-44, -12)], GOLD, 24)
-    s.rect(-9, 12, 9, 50, ORANGE, 0, 10)
-    s.rect(-44, 48, 44, 84, BROWN, 6, 26)
-    s.poly([(0, -72), (8, -52), (28, -50), (12, -38), (18, -18), (0, -30), (-18, -18), (-12, -38), (-28, -50), (-8, -52)], WHITE, 4)
-
-
-# --- places, vehicles
-@item
-def house(s, t):
-    s.rect(-64, -20, 64, 84, CREAM, 0, 44)
-    s.poly([(-92, -14), (0, -94), (92, -14)], RED, 48)
-    s.rect(-18, 26, 18, 84, BROWN, 3, 4)
-    for x in (-50, 28):
-        s.rect(x, 2, x + 22, 24, SKY, 2, 3)
-
-
-@item
-def office(s, t):
-    s.rect(-56, -98, 56, 96, BLUE, 4, 44)
-    for r in range(6):
-        for c in range(3):
-            z = s.z
-            on = (r * 3 + c * 5 + int(t * 2)) % 4
-            s.rect(-42 + c * 32, -84 + r * 28, -22 + c * 32, -66 + r * 28, GOLD if on else mix(BLUE, INK, .5), 2, 3)
-            s.z = z
-
-
-@item
-def factory(s, t):
-    for x in (-66, -28):
-        s.rect(x, -88, x + 22, 10, DGREY, 2, 16)
-        for q in range(3):
-            k = (t * .4 + q / 3) % 1
-            z = s.z
-            s.oval(x + 11 + k * 26, -96 - k * 50, 9 + 14 * k, 9 + 12 * k, LGREY, 4)
-            s.z = z
-    s.z = 6
-    s.poly([(-92, 84), (-92, -4), (-40, 26), (-40, -4), (12, 26), (12, -4), (92, 26), (92, 84)], RED, 40)
-    for i in range(4):
-        z = s.z
-        s.rect(-74 + i * 40, 44, -52 + i * 40, 64, GOLD, 2, 3)
-        s.z = z
-
-
-@item
-def car(s, t):
-    s.poly([(-56, -12), (-34, -56), (34, -56), (62, -12)], mix(RED, INK, .2), 30)
-    s.poly([(-42, -14), (-26, -46), (-4, -46), (-4, -14)], SKY, 4)
-    s.z -= 4
-    s.poly([(4, -14), (4, -46), (27, -46), (46, -14)], SKY, 4)
-    s.rect(-102, -16, 102, 38, RED, 18, 38)
-    s.rect(84, -4, 102, 10, GOLD, 4, 4)
-    for x in (-56, 56):
-        z = s.z
-        s.oval(x, 40, 25, 25, INK, 10)
-        s.oval(x, 40, 12, 12, LGREY, 3)
-        a = t * 8
-        s.line([(x - math.cos(a) * 11, 40 - math.sin(a) * 11), (x + math.cos(a) * 11, 40 + math.sin(a) * 11)], DGREY, 4)
-        s.z = z
-
-
-@item
-def rocket(s, t):
-    f = 26 + 10 * math.sin(t * 30)
-    s.poly([(-20, 60), (20, 60), (0, 62 + f * 1.7)], ORANGE, 10)
-    s.poly([(-11, 60), (11, 60), (0, 62 + f)], GOLD, 5)
-    s.z = 0
-    s.poly([(-30, 18), (-66, 66), (-26, 54)], RED, 12)
-    s.z = 0
-    s.poly([(30, 18), (66, 66), (26, 54)], RED, 12)
-    s.z = 2
-    s.poly([(0, -104), (24, -72), (36, -30), (34, 30), (24, 62), (-24, 62), (-34, 30), (-36, -30), (-24, -72)], WHITE, 26)
-    s.poly([(0, -104), (24, -72), (30, -52), (-30, -52), (-24, -72)], RED, 4)
-    s.oval(0, -18, 17, 17, INK, 4)
-    s.oval(0, -18, 11, 11, SKY, 3)
-
-
-@item
-def plane(s, t):
-    s.poly([(-14, -10), (-54, -80), (-26, -80), (34, -10)], GREY, 8)
-    s.z = 2
-    s.poly([(-78, -10), (-104, -48), (-84, -48), (-52, -12)], RED, 8)
-    s.poly([(-92, -14), (60, -20), (92, -8), (104, 6), (88, 18), (-70, 16)], WHITE, 22)
-    s.poly([(-14, 8), (-58, 78), (-28, 78), (36, 8)], LGREY, 8)
-    for i in range(6):
-        z = s.z
-        s.oval(-42 + i * 19, -4, 5, 5, SKY, 2)
-        s.z = z
-
-
-@item
-def pin(s, t):
-    s.poly([(-50, -14), (50, -14), (0, 92)], RED, 20)
-    s.z = 0
-    s.oval(0, -34, 58, 58, RED, 22)
-    s.oval(0, -34, 24, 24, WHITE, 5)
-
-
-@item
-def tower(s, t):
-    for a, b in (((-46, 96), (-8, -60)), ((46, 96), (8, -60)), ((-36, 56), (26, 16)), ((36, 56), (-26, 16)),
-                 ((-26, 16), (16, -24)), ((26, 16), (-16, -24))):
-        s.z = 0
-        s.line([a, b], RED, 8, 8)
-    s.rect(-15, -78, 15, -54, LGREY, 4, 16)
-    for i in range(3):
-        k = (t + i / 3) % 1
-        for a0 in (-40, 140):
-            s.ring(0, -68, 20 + k * 52, mix(SKY, WHITE, k), 6, a0, a0 + 80)
-
-
-# --- nature, energy, signs
-@item
-def fire(s, t):
-    for k, c in ((1, RED), (.68, ORANGE), (.38, GOLD)):
-        w = math.sin(t * 12 + k * 5) * 8
-        s.poly([(-54 * k, 84), (-68 * k, 84 - 60 * k), (-40 * k, 84 - 100 * k), (-20 * k + w, 84 - 84 * k), (w, 84 - 186 * k),
-                (30 * k + w, 84 - 104 * k), (48 * k, 84 - 118 * k), (66 * k, 84 - 56 * k), (52 * k, 84)], c, 12)
-
-
-@item
-def drop(s, t):
-    s.oval(0, 34, 58, 58, SKY, 22)
-    s.z = 0
-    s.poly([(-52, 10), (0, -98), (52, 10)], SKY, 22)
-    s.oval(-22, 36, 11, 18, WHITE, 4)
-
-
-@item
-def snowflake(s, t):
-    for i in range(6):
-        a = i * math.pi / 3
-        c, q = math.cos(a), math.sin(a)
-        s.z = 0
-        s.line([(0, 0), (c * 92, q * 92)], WHITE, 12, 9)
-        for b in (-.5, .5):
-            s.line([(c * 54, q * 54), (c * 54 + math.cos(a + b) * 32, q * 54 + math.sin(a + b) * 32)], SKY, 9, 9)
-
-
-@item
-def bolt(s, t):
-    s.poly([(18, -100), (-56, 14), (-6, 14), (-22, 100), (58, -26), (8, -26)], GOLD, 24)
-
-
-@item
-def sun(s, t):
-    for i in range(10):
-        a = i * math.pi / 5 + t * .6
-        s.z = 0
-        s.line([(math.cos(a) * 66, math.sin(a) * 66), (math.cos(a) * 94, math.sin(a) * 94)], ORANGE, 13)
-    s.ball(0, 0, 54, GOLD)
-
-
-@item
-def moon(s, t):
-    s.ball(0, 0, 84, LGREY)
-    for x, y, r in ((-30, -28, 18), (26, 8, 24), (-22, 40, 13), (32, -46, 10)):
-        z = s.z
-        s.oval(x, y, r, r, GREY, 3)
-        s.z = z
-
-
-@item
-def tree(s, t):
-    s.rect(-13, 30, 13, 96, BROWN, 3, 18)
-    for x, y, r in ((-34, 6, 36), (34, 6, 36), (0, -38, 48)):
-        s.z = 4
-        s.oval(x, y, r, r, GREEN, 28)
-
-
-@item
-def star(s, t):
-    s.poly([(math.sin(i * math.pi / 5) * (96 if i % 2 == 0 else 42), -math.cos(i * math.pi / 5) * (96 if i % 2 == 0 else 42))
-            for i in range(10)], GOLD, 20)
-
-
-@item
-def heart(s, t):
-    pts = []
-    for i in range(30):
-        a = i / 30 * math.tau
-        pts.append((16 * math.sin(a) ** 3 * 5.6, -(13 * math.cos(a) - 5 * math.cos(2 * a) - 2 * math.cos(3 * a) - math.cos(4 * a)) * 5.6))
-    s.poly(pts, RED, 24)
-    s.oval(-40, -34, 13, 9, WHITE, 3)
-
-
-@item
-def thumbsup(s, t):
-    s.rect(-90, -6, -48, 84, BLUE, 6, 22)
-    s.poly([(-42, 0), (-6, -88), (18, -88), (24, -64), (12, -14), (84, -14), (94, 4), (76, 78), (-42, 78)], SKIN, 24)
-
-
-@item
-def trash(s, t):
-    s.poly([(-62, -46), (62, -46), (50, 94), (-50, 94)], GREY, 28)
-    for x in (-26, 0, 26):
-        s.rect(x - 4, -26, x + 4, 76, DGREY, 3, 3)
-    s.rect(-76, -68, 76, -46, DGREY, 6, 32)
-    s.rect(-20, -84, 20, -68, DGREY, 4, 16)
-
-
-@item
-def magnet(s, t):
-    s.ring(0, 8, 56, RED, 38, 0, 180, 20)
-    for x in (-56, 56):
-        s.z = 0
-        s.rect(x - 19, -58, x + 19, 12, RED, 0, 8)
-        s.rect(x - 19, -84, x + 19, -50, LGREY, 0, 10)
-
-
-@item
-def check(s, t):
-    s.oval(0, 0, 90, 90, GREEN, 18)
-    s.line([(-42, 2), (-12, 34), (44, -30)], WHITE, 20)
-
-
-@item
-def cross(s, t):
-    s.oval(0, 0, 90, 90, RED, 18)
-    s.line([(-34, -34), (34, 34)], WHITE, 20)
-    s.z -= 5
-    s.line([(-34, 34), (34, -34)], WHITE, 20)
-
-
-@item
-def warning(s, t):
-    s.poly([(0, -92), (100, 80), (-100, 80)], INK, 14)
-    s.poly([(0, -70), (82, 70), (-82, 70)], GOLD, 5)
-    s.poly([(-9, -30), (9, -30), (5, 30), (-5, 30)], INK, 4)
-    s.oval(0, 48, 8, 8, INK, 4)
-
-
-@item
-def question(s, t):
-    s.oval(0, 0, 92, 92, PURPLE, 18)
-    s.ring(0, -22, 28, WHITE, 17, 180, 395)
-    s.line([(20, -4), (0, 16), (0, 28)], WHITE, 17)
-    s.oval(0, 54, 11, 11, WHITE, 6)
-
-
-OBJECTS = tuple(sorted(ITEMS))
-
-
-@lru_cache(maxsize=512)
+@lru_cache(maxsize=1024)
 def _shapes(name: str, tick: int) -> tuple:
     s = Shapes()
-    ITEMS[name](s, tick / 15)
+    ITEMS.get(name, ITEMS["question"])(s, tick / 15)
     return tuple(s.out)
 
+
+def shades(name: str) -> tuple:
+    """Three related backgrounds (dark, light) for one video, from its palette."""
+    pal = Pal(name)
+    top, soft = (mix(pal.top, INK, .3), mix(pal.soft, INK, .25)) if pal.light else (pal.top, pal.soft)
+    return ((top, soft), (mix(top, pal.a, .22), mix(soft, pal.a, .3)), (mix(top, pal.b, .2), mix(soft, pal.b, .28)))
 
 # ------------------------------------------------------------------ painters
 class Painter:
@@ -1083,12 +151,24 @@ def _paper_texture() -> Image.Image:
 
 
 # ------------------------------------------------------------------ backgrounds
-def backdrop(look: str, pal, seed: int) -> Image.Image:
+def backdrop(look: str, pal, seed: int, kind: int = 0) -> Image.Image:
     rng = random.Random(seed)
     a, b = pal
     img = Image.new("RGB", (W, H), a)
     d = ImageDraw.Draw(img, "RGBA")
-    if look == "paper":
+    if look == "paper" and kind % 2:  # a sheet: squared or lined, with tape at the corners
+        d.rectangle((0, 0, W, H), fill=mix(b, CREAM, .7))
+        line = mix(b, CREAM, .35)
+        for y in range(rng.randint(20, 60), H, 64):
+            d.line((0, y, W, y), fill=line, width=3)
+        if kind == 1:
+            for x in range(rng.randint(20, 60), W, 64):
+                d.line((x, 0, x, H), fill=line, width=3)
+        else:
+            d.line((76, 0, 76, H), fill=mix(RED, CREAM, .4), width=4)
+        for x, y in ((40, 40), (W - 40, H - 40)):
+            d.polygon([(x - 70, y + 20), (x + 20, y - 70), (x + 60, y - 30), (x - 30, y + 60)], fill=mix(a, CREAM, .45))
+    elif look == "paper":
         base = mix(b, CREAM, .62)
         d.rectangle((0, 0, W, H), fill=base)
         for i in range(5):  # torn paper hills, darker towards the viewer
@@ -1105,8 +185,23 @@ def backdrop(look: str, pal, seed: int) -> Image.Image:
                 d.ellipse((x + q * r - r + 5, y - r * .6 + 8, x + q * r + r + 5, y + r * .6 + 8), fill=(20, 10, 30, 40))
             for q in range(3):
                 d.ellipse((x + q * r - r, y - r * .6, x + q * r + r, y + r * .6), fill=WHITE)
+    elif kind == 1:  # slanted stripes over a floor
+        for x in range(-H, W, 150):
+            d.polygon([(x, 0), (x + 70, 0), (x + 70 + H, H), (x + H, H)], fill=mix(a, b, .4))
+        d.rectangle((0, 1040, W, H), fill=mix(a, INK, .3))
+    elif kind == 2:  # a dot grid that fades downwards
+        for j, y in enumerate(range(30, H, 66)):
+            for x in range(30 + 33 * (j % 2), W, 66):
+                r = max(3, 14 - j * .6)
+                d.ellipse((x - r, y - r, x + r, y + r), fill=mix(a, b, .8))
+    elif kind == 3:  # rays from behind the subject
+        cx, cy = 360, rng.randint(480, 600)
+        for i in range(0, 24, 2):
+            p0, p1 = i / 24 * math.tau, (i + 1) / 24 * math.tau
+            d.polygon([(cx, cy), (cx + math.cos(p0) * 1500, cy + math.sin(p0) * 1500),
+                       (cx + math.cos(p1) * 1500, cy + math.sin(p1) * 1500)], fill=mix(a, b, .45))
+        d.ellipse((cx - 300, cy - 300, cx + 300, cy + 300), fill=mix(a, b, .7))
     else:
-        d.rectangle((0, 0, W, H), fill=a)
         x, y = rng.choice((90, W - 90)), rng.randint(180, 420)
         for i, r in enumerate((620, 470, 330)):
             d.ellipse((x - r, y - r, x + r, y + r), fill=mix(a, b, (i + 1) / 3.4))
@@ -1129,21 +224,24 @@ def back(x):
 
 
 class Shot:
-    def __init__(self, spec: dict, dur: float, idx: int, look: str, p: Painter):
+    def __init__(self, spec: dict, dur: float, idx: int, look: str, p: Painter, design: dict | None = None):
+        design = design or DEFAULT_DESIGN
+        self.palettes = shades(design["pal"])
+        self.kind = zlib.crc32(f"{design['bg']}{design['fr']}".encode()) % 4  # backdrop of this video
+        self.move = design["mv"]
         self.s, self.dur, self.look, self.p = spec, max(.5, dur), look, p
         self.ev, self.a, self.b = spec["event"], spec["object"], spec["object2"]
         self.idx = idx
-        pal = PALETTES[(idx + p.seed) % len(PALETTES)]
-        self.pal = pal
-        self.bg = backdrop(look, pal, p.seed * 97 + idx)
+        self.pal = self.palettes[idx % len(self.palettes)]
+        self.bg = backdrop(look, self.pal, p.seed * 97 + idx, self.kind)
         if spec["view"] == "compare":
             self._halves()
         self.rng = random.Random(idx)
         self.nums = [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", spec["value"])]
 
     def _halves(self):
-        other = PALETTES[(self.idx + self.p.seed + 2) % len(PALETTES)]
-        right = backdrop(self.look, other, self.p.seed * 97 + self.idx + 50)
+        other = self.palettes[(self.idx + 1) % len(self.palettes)]
+        right = backdrop(self.look, other, self.p.seed * 97 + self.idx + 50, self.kind)
         self.bg.paste(right.crop((W // 2, 0, W, H)), (W // 2, 0))
         ImageDraw.Draw(self.bg).rectangle((W // 2 - 5, 0, W // 2 + 5, H), fill=WHITE)
 
@@ -1165,7 +263,12 @@ class Shot:
         name, ev = name or self.a, self.ev
         self.anchor = (x + size * .2, y - size * .12)
         rot, tint = math.sin(t * 1.6) * .05, None
-        y += math.sin(t * 2.2) * 9
+        if self.move == "sway":
+            x += math.sin(t * 1.9) * 22
+        elif self.move == "pulse":
+            size *= 1 + .05 * math.sin(t * 4)
+        elif self.move == "bob":
+            y += math.sin(t * 2.2) * 14
         s = size * pop * (1 + .05 * k)
         if ev in ("drop", "crack"):
             hit = .42
@@ -1488,6 +591,14 @@ def _c(x, y, r):
 
 # ------------------------------------------------------------------ choosing scenes
 _OBJECT_WORDS = (
+    ("dna", r"\bdna\b|\bgenes?\b"), ("bacterium", r"bacteri|germ|microbe|bakteri"), ("lungs", r"\blungs?\b|breath|akciger"),
+    ("heart", r"\bheart\b|kalp"), ("bone", r"\bbones?\b|skeleton|kemik"), ("cell", r"\bcells?\b(?! tower)|hucre"),
+    ("leaf", r"\blea(?:f|ves)\b|photosynth|yaprak"), ("tree", r"\btrees?\b|\broots?\b|trunk|agac"), ("fish", r"\bfish|balik"),
+    ("atom", r"\batoms?\b|electron|\bions?\b"), ("molecule", r"molecul|molekul|\bbonds?\b|oxygen|oksijen"),
+    ("flask", r"react|\bacid|chemi|experiment|tepkime|asit"), ("crystal", r"crystal|diamond|kristal|elmas"),
+    ("castle", r"castle|fortress|city walls?|\bwalls of\b|siege|\bkale\b"), ("ship", r"\bships?\b|fleet|\bgemi"),
+    ("scroll", r"scroll|ancient text|manuscript"), ("map", r"\bmap\b|empire|harita|imparator"), ("sword", r"\bswords?\b|\bwars?\b|\barmy\b|kilic|savas"),
+    ("pyramid", r"pyramid|piramit|pharaoh"), ("temple", r"temple|cathedral|roman|tapinak"), ("crown", r"\bking\b|queen|emperor|sultan|\bkral"),
     ("wifi", r"wi-?fi|bluetooth"), ("router", r"router|modem"), ("tower", r"5g|4g|cell tower|antenna"),
     ("laptop", r"laptop|macbook|computer|\bpc\b|windows"), ("watch", r"smart ?watch"), ("earbuds", r"earbud|airpod|headphone"),
     ("camera", r"camera|photo|selfie"), ("battery", r"batter"), ("plug", r"charg|plug|power bank"), ("chip", r"chip|processor|cpu|gpu"),
@@ -1504,13 +615,13 @@ _OBJECT_WORDS = (
     ("browser", r"browser|chrome|website|tab\b"), ("app", r"\bapps?\b"), ("globe", r"internet|world|global|earth|country"),
     ("rocket", r"rocket|launch|faster|boost|spacex"), ("car", r"\bcar\b|tesla|drive"), ("plane", r"plane|airplane mode|flight"),
     ("office", r"company|office|apple|microsoft|corporat"), ("factory", r"factory|manufactur"), ("people", r"people|users|everyone|million"),
-    ("person", r"inventor|founder|he |she |man |woman |someone"), ("bulb", r"idea|trick|tip|invent"), ("sun", r"\bsun\b|solar"),
+    ("person", r"inventor|founder|\bhe\b|\bshe\b|\bman\b|\bwoman\b|someone"), ("bulb", r"idea|trick|tip|invent"), ("sun", r"\bsun\b|solar"),
     ("snowflake", r"cold|freez"), ("fire", r"\bhot\b|heat|burn"), ("drop", r"water|rain|wet"), ("phone", r"phone|iphone|android|screen|samsung"),
 )
 
 STYLE_GUIDE = (
     "- visual_style: the look that explains THIS topic best. Decide from the topic, not from habit:\n"
-    "  pixel = what happens INSIDE a device or how hardware works (battery, chip, screen, RAM, signal, camera), gaming.\n"
+    "  pixel = how something works up close: inside a device, the body, a cell, atoms and reactions; also castles, maps, ships.\n"
     "  paper = physical things and stories: machines, vehicles, space, history, inventions, a person or a company, 'how it started', surprising true stories.\n"
     "  vector = ideas you cannot film and side-by-side comparisons: apps, settings and tips, AI, internet, privacy, money, statistics.\n"
     "  stock = real footage; only when the viewer must SEE the real thing: news, real places, people, nature.\n"
@@ -1531,6 +642,10 @@ def prompt_rules() -> str:
     )
 
 
+# what is on screen when a sentence names nothing, and what stands next to it
+_THEME_OBJECTS = {"tech": ("phone", "chip"), "life": ("cell", "dna"), "chem": ("atom", "molecule"), "history": ("scroll", "map")}
+
+
 def object_for(text: str, default: str = "phone") -> str:
     s = text.lower()
     return next((n for n, rx in _OBJECT_WORDS if re.search(rx, s)), default)
@@ -1538,17 +653,19 @@ def object_for(text: str, default: str = "phone") -> str:
 
 def clean_scenes(sentences: list[str], planned: list | None, topic: str = "") -> list[dict]:
     """One valid scene per sentence; gaps in the AI's answer are filled from the words of the script."""
-    from .pixel import EVENTS, _EVENT_WORDS, _match
     planned = [x for x in planned or [] if isinstance(x, dict)]
-    main = object_for(topic + " " + " ".join(sentences[:1]))
+    base, other = _THEME_OBJECTS[theme_of(topic + " " + " ".join(sentences))]
+    main = object_for(topic + " " + " ".join(sentences[:1]), base)
+    order = ["inside", "flow", "hero", "many", "cycle"]
+    random.Random(zlib.crc32((topic + " ".join(sentences[:1])).encode())).shuffle(order)  # each video its own rhythm
     out: list[dict] = []
     n = len(sentences)
     for i, s in enumerate(sentences):
         p = planned[min(len(planned) - 1, i * len(planned) // max(1, n))] if planned else {}
         a = p.get("object") if p.get("object") in ITEMS else object_for(s, main)
         b = p.get("object2") if p.get("object2") in ITEMS else next(
-            (x for x in (object_for(s, main), main, "chip", "globe") if x != a), "globe")
-        view = p.get("view") if p.get("view") in VIEWS else ("hero" if i == 0 else ("inside", "flow", "hero", "many", "cycle")[i % 5])
+            (x for x in (object_for(s, main), main, other, base) if x != a), "globe")
+        view = p.get("view") if p.get("view") in VIEWS else ("hero" if i in (0, n - 1) else order[i % 5])
         ev = p.get("event") if p.get("event") in EVENTS else _match(_EVENT_WORDS, s, "idle")
         sc = {"view": view, "object": a, "object2": b, "event": ev,
               **{k: re.sub(r"\s+", " ", str(p.get(k) or "")).strip()[:20] for k in ("label", "label2", "time", "value")}}
@@ -1563,24 +680,14 @@ def clean_scenes(sentences: list[str], planned: list | None, topic: str = "") ->
 
 
 # ------------------------------------------------------------------ whole video
-def _join(look, a, b, q):
-    """Change of scene, q 0..1: circle wipe (vector) or page slide (paper)."""
-    if look == "vector":
-        m = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(m).ellipse(_c(CX, CY, 900 * ease(q) + 2), fill=255)
-        return Image.composite(b, a, m)
-    y = int(H * (1 - ease(q)))
-    if y <= 0:
-        return b
-    a = a.copy()
-    ImageDraw.Draw(a, "RGBA").rectangle((0, y - 16, W, y), fill=(20, 10, 30, 80))
-    a.paste(b.crop((0, 0, W, H - y)), (0, y))
-    return a
-
-
 def frames(look: str, scenes: list[dict], starts: list[float], dur: float, seed: int = 0, font: str | None = None,
-           loop: bool = True):
+           loop: bool = True, design: dict | None = None):
     p = Painter(look, seed, font)
+    tr = (design or DEFAULT_DESIGN)["tr"]
+
+    def join(a, b, q):
+        return change(tr, a, b, q)
+
     cur, shot, last, held = -1, None, None, (None, b"")
     ends = starts[1:] + [dur]
     total, opening = int(dur * FPS), None
@@ -1591,7 +698,7 @@ def frames(look: str, scenes: list[dict], starts: list[float], dur: float, seed:
             if shot is not None:
                 last = shot.frame(now - starts[cur], cur == 0)
             cur = i
-            shot = Shot(scenes[i], ends[i] - starts[i], i, look, p)
+            shot = Shot(scenes[i], ends[i] - starts[i], i, look, p, design)
         t = now - starts[i]
         moving = i and t < .3 and last is not None
         key = (i, int(t * 12))
@@ -1601,17 +708,18 @@ def frames(look: str, scenes: list[dict], starts: list[float], dur: float, seed:
             continue
         img = shot.frame(t, i == 0)
         if moving:
-            img = _join(look, last, img, t / .3)
+            img = join(last, img, t / .3)
         if opening is None:
             opening = img.copy()
         if closing > 0:
-            img = close_loop(img, opening, scenes, closing / LOOP_FRAMES, lambda a, b, q: _join(look, a, b, q))
+            img = close_loop(img, opening, scenes, closing / LOOP_FRAMES, join)
         raw = img.tobytes()
         held = (None if moving else key, raw)
         yield raw
 
 
 def render(ffmpeg: str, look: str, scenes: list[dict], starts: list[float], dur: float, out: Path, threads: int = 2,
-           seed: int = 0, font: str | None = None, on_progress=None, loop: bool = True) -> Path:
-    return encode(ffmpeg, frames(look, scenes, starts, dur, seed, font, loop), W, H, "scale=1080:1920:flags=bicubic", dur, out,
+           seed: int = 0, font: str | None = None, on_progress=None, loop: bool = True,
+           design: dict | None = None) -> Path:
+    return encode(ffmpeg, frames(look, scenes, starts, dur, seed, font, loop, design), W, H, "scale=1080:1920:flags=bicubic", dur, out,
                   threads, on_progress)

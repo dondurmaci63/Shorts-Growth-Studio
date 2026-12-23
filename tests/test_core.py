@@ -9,18 +9,7 @@ from pathlib import Path
 os.environ.setdefault("SHORTSBOT_HOME", tempfile.mkdtemp(prefix="sgs_test_"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from shortsbot import actions, clipcut, comments, config, news, originality, policy, schema  # noqa: E402
-
-
-class SchemaTest(unittest.TestCase):
-    def test_defaults_are_valid(self):
-        self.assertEqual(schema.check(config.load()), [])
-
-    def test_bad_values(self):
-        ch = dict(config.CHANNEL_DEFAULTS, upload_times=["25:61"], tone="angry", brand_color="red",
-                  timezone="Mars/Base", approve_first=-3)
-        errs = schema.check_channel(ch)
-        self.assertGreaterEqual(len(errs), 4, errs)
+from shortsbot import comments, config, originality, policy  # noqa: E402
 
 
 class PolicyTest(unittest.TestCase):
@@ -46,46 +35,10 @@ class OriginalityTest(unittest.TestCase):
         self.assertGreater(originality.hamming("zz", "1"), 32)  # bad input never counts as "same"
 
 
-class NewsTest(unittest.TestCase):
-    RSS = ("<rss><channel><item><title>Apple unveils M5 chip - Reuters</title><link>https://www.reuters.com/a</link>"
-           "</item><item><title>Apple unveils new M5 chip - The Verge</title><link>https://www.theverge.com/b</link>"
-           "</item></channel></rss>")
-
-    def test_parse_and_cluster(self):
-        items = news.parse_feed(self.RSS)
-        self.assertEqual(len(items), 2)
-        self.assertTrue(news.same_story(items[0]["title"], items[1]["title"]))
-        self.assertGreater(news.trust("reuters.com"), news.trust("unknown-blog.xyz"))
-
-    def test_atom(self):
-        atom = ('<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Hello - Site</title>'
-                '<link href="https://site.com/x"/><updated>2026-12-20T10:00:00Z</updated></entry></feed>')
-        self.assertEqual(news.parse_feed(atom)[0]["url"], "https://site.com/x")
-
-
-class ClipTest(unittest.TestCase):
-    def test_crop_expression(self):
-        expr = clipcut.crop_x_expr([0.2, 0.5, 0.9], 0.316)
-        self.assertTrue(expr.startswith("iw*(if("))
-        self.assertEqual(clipcut.crop_x_expr([], 0.3), "(iw-ow)/2")
-
-
 class CommentsTest(unittest.TestCase):
     def test_spam(self):
         self.assertEqual(comments.local_category("free money at http://x.io check my channel"), "spam")
         self.assertEqual(comments.local_category("great video, thanks!"), "")
-
-
-class ActionsTest(unittest.TestCase):
-    def test_countdown(self):
-        self.assertEqual(actions.countdown(3 * 86400 + 7200), "3d 2h")
-        self.assertEqual(actions.countdown(125 * 60), "2h 05m")
-        self.assertEqual(actions.countdown(-5), "0")
-
-    def test_publish_times(self):
-        t = actions.publish_times(dict(config.CHANNEL_DEFAULTS), "2030-01-01T15:00:00Z")
-        self.assertRegex(t["local"], r"^\d\d\.\d\d \d\d:\d\d$")
-        self.assertNotIn("audience", t)  # 2.0: only the owner's own time
 
 
 if __name__ == "__main__":

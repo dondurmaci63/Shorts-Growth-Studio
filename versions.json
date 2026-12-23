@@ -2,6 +2,11 @@
   "note": "Older versions and their exact commits (the newest version is always the head of the desktop-app branch). Download any of them: https://github.com/dondurmaci63/Shorts-Growth-Studio/archive/<sha>.zip",
   "versions": [
     {
+      "version": "2.0.1",
+      "sha": "af1c2fe68bf63233eed1824d61cc2c5161c89afa",
+      "date": "2026-12-22"
+    },
+    {
       "version": "2.0.0",
       "sha": "f9b1964357ab845792b1d00e105dedbc60295cf6",
       "date": "2026-12-22"

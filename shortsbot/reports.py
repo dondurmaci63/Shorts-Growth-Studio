@@ -44,7 +44,7 @@ def build(ch: dict, d, report: dict | None = None) -> tuple[str, str]:
         "",
         f"- Niche: {errors.sanitize(ch.get('niche', ''))[:120]}",
         f"- Language {ch.get('content_language')} · region {ch.get('region_code')} · category {ch.get('category_id')}"
-        f" · time zone {ch.get('timezone') or 'PC'} · times {', '.join(ch.get('upload_times') or [])}",
+        f" · time zone {ch.get('timezone') or 'PC'}",
         f"- Style {st['pack']} · effects {st['fx_level']} · captions {ch.get('captions')} · voice "
         f"{ch.get('voice_gender')}/{ch.get('voice_energy')} · music {ch.get('music')}/{st['music']} · "
         f"sfx {ch.get('sfx_source') if ch.get('sfx', True) else 'off'} · stickers "
@@ -79,9 +79,9 @@ def data(ch: dict, d, report: dict | None = None) -> dict:
     rows = brain.performance_table(d, 14)
     return {"date": dt.date.today().isoformat(), "app_version": __version__, "channel": channel_tag(ch),
             "settings": {k: ch.get(k) for k in (
-                "niche", "content_language", "region_code", "category_id", "timezone", "upload_times",
+                "niche", "content_language", "region_code", "category_id", "timezone",
                 "video_length", "captions", "voice_gender", "voice_energy", "music", "sfx_source",
-                "sticker_source", "loop_end", "tone", "ab_titles", "news", "visual_style")},
+                "sticker_source", "loop_end", "tone", "ab_titles", "visual_style")},
             "style": {"pack": st["pack"], "fx_level": st["fx_level"]},
             "ai_report": {k: (report or {}).get(k) for k in ("headline", "summary")} if report else None,
             "ypp": brain.ypp_progress(d), "videos": rows[:60]}

@@ -1,4 +1,4 @@
-"""Everything to Google Drive (1.5): reports, analyses, statistics, inbox summaries and videos.
+"""Everything to Google Drive (1.5): reports, analyses, statistics and videos.
 
 Runs every few hours per channel. Each item is sent once (what was sent is remembered in the
 channel database), so a slow line or a closed PC only delays it. Failures never stop production.
@@ -18,8 +18,7 @@ from pathlib import Path
 from . import __version__, analytics, brain, drive, errors
 
 log = logging.getLogger("shortsbot")
-SUB = {"reports": "Raporlar", "analyses": "Analizler", "stats": "İstatistikler", "videos": "Videolar",
-       "inbox": "Gelen kutusu", "brand": "Marka", "errors": "Hatalar"}
+SUB = {"reports": "Raporlar", "analyses": "Analizler", "stats": "İstatistikler", "videos": "Videolar", "errors": "Hatalar"}
 
 
 def settings(cfg: dict) -> dict:
@@ -63,7 +62,7 @@ def analysis_json(ch: dict, d) -> str:
     """Today's analysis in one machine-readable file (what the developer reads to improve the app)."""
     data = {"version": __version__, "date": dt.date.today().isoformat(), "channel": d.kv_get("channel") or {},
             "settings": {k: ch.get(k) for k in ("niche", "content_language", "region_code", "style_pack", "fx_level",
-                                                 "video_length", "upload_times", "timezone", "tone", "category_id")}}
+                                                 "video_length", "videos_per_day", "tone", "category_id")}}
     for key, fn in (("health", lambda: analytics.health(d, ch)),
                     ("by_format", lambda: analytics.compare(d, "format")),
                     ("by_weekday", lambda: analytics.compare(d, "weekday")),
@@ -74,12 +73,7 @@ def analysis_json(ch: dict, d) -> str:
             data[key] = fn()
         except Exception as e:  # noqa: BLE001 - a missing part is fine
             data[key] = f"unavailable: {type(e).__name__}"
-    try:
-        from . import account
-        data["inbox"] = account.inbox_counts(d)
-        data["alerts"] = [a["title"] for a in d.query("SELECT title FROM alerts WHERE done=0 ORDER BY id DESC LIMIT 20")]
-    except Exception:  # noqa: BLE001
-        pass
+    data["alerts"] = [a["title"] for a in d.query("SELECT title FROM alerts WHERE done=0 ORDER BY id DESC LIMIT 20")]
     return json.dumps(data, ensure_ascii=False, default=str, indent=1)
 
 
@@ -88,7 +82,7 @@ def sync(cfg: dict, ch: dict, d, max_videos: int = 3) -> dict:
     st = settings(cfg)
     done = {"reports": 0, "stats": 0, "analyses": 0, "videos": 0, "errors": 0}
     today = dt.date.today().isoformat()
-    # reports (daily, trend, weekly, morning, error ...): each once
+    # reports (daily, trend, alert, error ...): each once
     last = int(d.kv_get("drive_report_id") or 0)
     for r in d.query("SELECT * FROM reports WHERE id>? ORDER BY id LIMIT 60", (last,)):
         day = dt.datetime.fromtimestamp(r["created_at"]).strftime("%Y-%m-%d_%H%M")

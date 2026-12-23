@@ -9,7 +9,7 @@ import re
 import zlib
 from pathlib import Path
 
-from . import brand, drawproc, edit, motion, pixel, style
+from . import drawproc, edit, motion, pixel, style
 
 log = logging.getLogger("shortsbot")
 
@@ -36,7 +36,8 @@ SCENES_SCHEMA = {
 _RULES = (  # used when the AI's choice is missing: the words of the topic decide
     ("stock", r"\bnews\b|breaking|announced|lawsuit|earthquake|election|recall"),
     ("paper", r"rocket|spacex|space|satellite|\bcar\b|tesla|robot|drone|plane|factory|history|invent(?:ed|or|ion)|founder|first ever|in (?:18|19)\d\d|story|once|how .* started|bankrupt|forgotten"),
-    ("pixel", r"inside|battery|chip|\bram\b|gpu|cpu|processor|screen|pixel|overheat|charg|gaming|game|console|storage|antenna|water|usb|cable"),
+    ("pixel", r"\bcells?\b|blood|\bdna\b|heart|brain|bacteri|virus|\batoms?\b|molecul|reaction|crystal|castle|empire|pyramid|"
+              r"inside|battery|chip|\bram\b|gpu|cpu|processor|screen|pixel|overheat|charg|gaming|game|console|storage|antenna|water|usb|cable"),
     ("vector", r"\bapp\b|setting|trick|\btip|\bai\b|chatgpt|google|internet|privacy|password|money|hack|scam|whatsapp|wi-?fi"),
 )
 
@@ -69,8 +70,7 @@ def prompt(ch: dict, recent: list[str], results: str = "") -> str:
     if results:
         text += f"  Average views of our own videos by style: {results}.\n"
     if "pixel" in options:
-        text += "- scenes when visual_style is pixel (object = the device; object2 = same as object):\n" + pixel.PROMPT.replace(
-            "- scenes: ", "  ").replace("device", "object")
+        text += "- scenes when visual_style is pixel (object2 = same as object):\n" + pixel.PROMPT.replace("- scenes: ", "  ")
     if any(s in options for s in ("vector", "paper")):
         text += motion.prompt_rules()
     text += ("- scenes when visual_style is stock: still fill them as for vector; they are drawn if no fitting footage"
@@ -89,9 +89,12 @@ def settle(ch: dict, plan: dict) -> str:
 
 
 def draw(cfg: dict, ch: dict, plan: dict, narration: Path, srt: str, out: Path, on_progress=None,
-         look: str | None = None) -> list[dict]:
-    """Draw the silent animation for a finished voice-over. Returns the scenes that were used."""
-    ffmpeg = brand.find_ffmpeg(cfg)
+         look: str | None = None, recent: list[str] | None = None) -> list[dict]:
+    """Draw the silent animation for a finished voice-over. Returns the scenes that were used.
+
+    recent: look signatures of the channel's last videos, newest last; this video avoids them. Its own
+    signature is left in plan["_look"]."""
+    ffmpeg = edit.find_ffmpeg(cfg)
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found")
     look = look or plan["visual_style"]
@@ -104,20 +107,22 @@ def draw(cfg: dict, ch: dict, plan: dict, narration: Path, srt: str, out: Path, 
     topic, planned = f"{plan.get('topic', '')} {plan.get('title', '')}", plan.get("scenes") or []
     threads = max(1, min(16, int(cfg.get("moneyprinter", {}).get("threads", 2) or 2)))
     seed = zlib.crc32(topic.encode()) % 1000
+    theme = pixel.theme_of(f"{topic} {plan['script']}", ch)
+    design = pixel.design(theme, seed, recent)
+    font = None
     if look == "pixel":
         planned = [dict(x, device=x.get("object")) for x in planned if isinstance(x, dict)]
-        scenes = pixel.scenes_for(sentences, planned, topic)
-        scenes, starts = _pace(scenes, starts, dur)
-        plan["_sounds"] = scene_sounds(look, scenes, starts, dur)
-        font = None
+        scenes = pixel.scenes_for(sentences, planned, topic, theme)
     else:
         scenes = motion.clean_scenes(sentences, planned, topic)
-        scenes, starts = _pace(scenes, starts, dur)
-        plan["_sounds"] = scene_sounds(look, scenes, starts, dur)
         font = edit.font_choice(cfg, ch, style.resolve(ch))[0]
+    scenes, starts = _pace(scenes, starts, dur)
+    plan["_sounds"] = scene_sounds(look, scenes, starts, dur)
     drawproc.render({"ffmpeg": ffmpeg, "look": look, "scenes": scenes, "starts": starts, "dur": dur, "out": str(out),
-                     "threads": threads, "seed": seed, "font": str(font) if font else None, "loop": loop}, on_progress)
+                     "threads": threads, "seed": seed, "font": str(font) if font else None, "loop": loop,
+                     "design": design}, on_progress)
     plan["_drawn"] = look
+    plan["_look"] = pixel.signature(design, scenes if look == "pixel" else None)
     return scenes
 
 
@@ -155,9 +160,7 @@ def _pace(scenes: list[dict], starts: list[float], dur: float, longest: float = 
         at.append(t)
         if end - t > longest and i + 1 < len(scenes):  # look ahead at the next subject, then return
             s2 = dict(s, label="", label2="", time="")
-            if "device" in s:
-                s2["view"] = {"board": "network", "outside": "board"}.get(s["view"], "outside")
-            else:
+            if "device" not in s:  # pixel scenes keep the subject: a returning view is composed differently
                 s2["view"] = {"hero": "inside", "inside": "hero", "flow": "hero"}.get(s["view"], "hero")
             out.append(s2)
             at.append(t + (end - t) / 2)
