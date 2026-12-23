@@ -18,7 +18,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
-from .. import __version__, config, engine as engine_mod, errors, lock, topics
+from .. import __version__, community as community_posts, config, engine as engine_mod, errors, lock, topics
 from . import data, theme, tools
 from .channel import ChannelPage
 from .comments import CommentsPage
@@ -32,7 +32,8 @@ from .videos import VideosPage
 
 log = logging.getLogger("shortsbot")
 APP_NAME = "SG Studio"
-NAV = ("home", "compare", "channel", "videos", "ideas", "comments", "community", "settings")
+NAV = tuple(k for k in ("home", "compare", "channel", "videos", "ideas", "comments", "community", "settings")
+            if k != "community" or community_posts.ENABLED)
 PAGES = {"home": HomePage, "compare": ComparePage, "videos": VideosPage, "ideas": IdeasPage,
          "channel": ChannelPage, "comments": CommentsPage, "community": CommunityPage, "settings": SettingsPage, "setup": SetupPage}
 READ_EVERY = 2.0     # seconds between looks at the data of the visible page

@@ -17,6 +17,7 @@ from .youtube import PostsClosed, PostUnclear, YouTubeError
 
 log = logging.getLogger("shortsbot")
 
+ENABLED = False          # off for now (the owner's wish, 2.2.3): no page, no writing, no sending, not in "Hallet"
 KINDS = ("text", "poll", "image", "news")
 _PATTERN = ("poll", "news", "poll", "text", "poll", "image")  # polls get the most answers: half of all
 TEXT_MAX, OPTION_MAX = 500, 65

@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PIL import Image, ImageChops  # noqa: E402
 
-from shortsbot import community, config, db, languages, planner, profile, profile_art, todo, trends  # noqa: E402
+from shortsbot import community, config, db, figures, languages, planner, profile, profile_art, todo, trends  # noqa: E402
 from shortsbot.youtube import PostsClosed, PostUnclear, YouTube, YouTubeError  # noqa: E402
 
 DESCRIPTION = "We explain how everyday technology really works, in short and clear videos for curious people."
@@ -322,6 +322,11 @@ class ArtTest(unittest.TestCase):
 
 class EngineTest(unittest.TestCase):
     def test_jobs_become_due_for_four_channels(self):
+        for on in (False, True):
+            with self.subTest(community=on), mock.patch.object(community, "ENABLED", on):
+                self._jobs_due(on)
+
+    def _jobs_due(self, on):
         from shortsbot import engine
         cfg = copy.deepcopy(config.DEFAULTS)
         cfg["channels"] = [config.new_channel(f"c{i}") for i in range(4)]
@@ -332,8 +337,23 @@ class EngineTest(unittest.TestCase):
                 for ch in cfg["channels"]:
                     e._due_jobs(ch, now + step * 700)
                 e._started.clear()
-        for job in ("profile", "community"):
-            self.assertEqual(len([1 for _c, j in seen if j == job]), 4, job)
+        for job, times in (("profile", 4), ("community", 4 if on else 0)):
+            self.assertEqual(len([1 for _c, j in seen if j == job]), times, job)
+
+    def test_community_off_writes_and_sends_nothing(self):
+        from shortsbot import engine
+        cfg, ch, _d = setup()
+        d, now = db.for_channel(ch["id"]), time.time()
+        d.execute("INSERT INTO posts(kind,text,options,status,created_at,due_at) VALUES('text','Hi','[]','ready',?,?)",
+                  (now, now))
+        e = engine.Engine(cfg)
+        with mock.patch.object(engine, "LLM") as llm, mock.patch.object(community, "publish_due") as send:
+            self.assertTrue(e.run_job(ch["id"], "community", {"force": True}))
+        llm.assert_not_called()
+        send.assert_not_called()
+        self.assertEqual(len(community.waiting(d)), 1)  # kept for later
+        d.kv_set("problem", {"text": "old", "until": now + 999, "job": "community"})
+        self.assertEqual(figures.channels(cfg)[0]["problem"], "")
 
     def test_old_config_gets_the_new_keys(self):
         old = config._merge(config.CHANNEL_DEFAULTS, {"id": "a", "name": "Old"})

@@ -410,7 +410,9 @@ class Engine:
         every = {"backup": int(self.cfg.get("storage", {}).get("every_hours", 6) or 6) * 3600, "upkeep": 20 * 3600}
         if ch.get("autopilot", True) and self.is_connected(cid):
             every["stats"] = float(sch.get("stats_refresh_hours", 2) or 2) * 3600
-            every["profile"], every["community"] = 24 * 3600, 6 * 3600
+            every["profile"] = 24 * 3600
+            if posts.ENABLED:
+                every["community"] = 6 * 3600
             if quota.can_search() and quota.can_spend(2 * trends.POOL_MAX, sch.get("quota_limit", 10000)):
                 every["trends"] = float(sch.get("trend_scan_hours", 8) or 8) * 3600
             if d.kv_get("analyze_due"):
@@ -458,6 +460,8 @@ class Engine:
 
     def community(self, ch: dict, payload: dict | None = None) -> None:
         """Write the next post when one is due, publish what YouTube lets us, tell the owner about the rest."""
+        if not posts.ENABLED:
+            return
         L, d, force = self.lang, db.for_channel(ch["id"]), bool((payload or {}).get("force"))
         llm = LLM(self.cfg)
         if force and not llm.ready():

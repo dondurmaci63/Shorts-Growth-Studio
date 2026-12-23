@@ -1,5 +1,8 @@
 # Yenilikler
 
+## 2.2.3
+- 🔕 **Topluluk şimdilik kapalı:** Topluluk sayfası kalktı. Uygulama artık gönderi, anket ve duyuru yazmıyor, göndermiyor ve bunun için ücretsiz yapay zeka hakkını harcamıyor. Hallet'te sadece logo ve kanal adı kaldı. Hazır bekleyen gönderilerin silinmedi, istersen ileride yeniden açılır.
+
 ## 2.2.2
 - 🩹 **"range() arg 3 must not be zero" hatası giderildi:** YouTube bazı işlere boş cevap veriyor (örneğin videoların köşesindeki küçük logo). Uygulama bu boş cevabı hata sanıp işi her seferinde baştan yapıyordu. Aynı düzeltme yorum gizleme ve Drive işlerini de kapsıyor.
 

@@ -167,7 +167,7 @@ def overview(d, days: int = 7, now: float | None = None) -> dict:
 
 def channels(cfg: dict, days: int = 7, now: float | None = None) -> list[dict]:
     """One row per channel for the Home and comparison pages. Unknown = None, never 0."""
-    from . import brain, config, db, planner
+    from . import brain, community, config, db, planner
     now = now or time.time()
     plan = planner.plan(cfg, now)
     out = []
@@ -190,6 +190,8 @@ def channels(cfg: dict, days: int = 7, now: float | None = None) -> list[dict]:
             + " ORDER BY uploaded_at DESC LIMIT 5")]
         nxt = planner.next_for(cfg, ch["id"], plan, now)
         problem = d.kv_get("problem") or {}
+        if problem.get("job") == "community" and not community.ENABLED:
+            problem = {}
         quality = d.one("SELECT AVG(score) q FROM videos WHERE score IS NOT NULL AND status='uploaded' AND "
                         "uploaded_at >= ?", (since,))["q"]
         out.append({

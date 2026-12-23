@@ -404,6 +404,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(page.off.winfo_manager(), "pack")
         load(self.app, "community", channel="")
 
+    @mock.patch.object(community, "ENABLED", True)
     def test_community_page(self):
         app = self.app
         ch = app.cfg["channels"][0]
@@ -441,6 +442,13 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(page.todo_bar.winfo_manager(), "pack")
         self.assertEqual(page.todo_lbl.cget("text"), texts.tx("todo_wait", n=len(todo.items(self.app.cfg))))
 
+    def test_community_is_off(self):
+        """2.2.3: no menu entry, and waiting posts are not asked for."""
+        self.assertNotIn("community", self.app.nav)
+        self.assertTrue(db.for_channel(self.app.cfg["channels"][0]["id"]).query("SELECT 1 FROM posts WHERE status='ready'"))
+        self.assertFalse([i for i in todo.items(self.app.cfg) if i["kind"] in ("post", "poll")])
+
+    @mock.patch.object(community, "ENABLED", True)
     def test_todo_window_walks_through_the_jobs(self):
         app, folder = self.app, Path(tempfile.mkdtemp())
         ch = app.cfg["channels"][2]

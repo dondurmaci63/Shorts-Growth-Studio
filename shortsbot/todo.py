@@ -54,7 +54,7 @@ def items(cfg: dict) -> list[dict]:
             out.append({**base, "kind": "name", "id": 0, "text": shown if shown != title else english_name(title),
                         "title": title,
                         "url": studio(yid, "details")})
-        if community.kids(ch, d):
+        if not community.ENABLED or community.kids(ch, d):
             continue
         for p in community.waiting(d):
             if community.needs_owner(ch, d, p) and p.get("error") != community._SENDING:
