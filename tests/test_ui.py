@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import tkinter as tk  # noqa: E402
 
-from shortsbot import autostart, config, db, figures  # noqa: E402
+from shortsbot import autostart, community, config, db, figures, profile  # noqa: E402
 from shortsbot.ui import data, texts, window  # noqa: E402
 
 CHANNELS = [("Bilim Kutusu", "tr", "TR", 3.1), ("Tarih Sırları", "tr", "TR", 1.6),
@@ -90,12 +90,46 @@ def seed(clip: str = "") -> dict:
                       (f"t{i}{k}", now - 600, TITLES[k], 120000 - k * 9000, 4000 - k * 300, 9 - k * 0.5))
         if i < 2:
             (config.channel_dir(ch["id"]) / "token.json").write_text("{}", encoding="utf-8")
+    seed_pages(cfg)
     return cfg
 
 
+ABOUT = ("Bilim Kutusu: her gün kısa videolarla doğanın, uzayın ve insan bedeninin şaşırtan sorularını yanıtlıyoruz. "
+         "Merak ettiğin konuyu yorumlara yaz, bir sonraki videoda anlatalım.")
+
+
+def seed_pages(cfg: dict) -> None:
+    """Channel page state of the first channel and community posts of the first two."""
+    now = time.time()
+    first, second = cfg["channels"][:2]
+    d = db.for_channel(first["id"])
+    d.kv_set("profile", {"id": "UCbilimkutusu", "title": first["name"], "description": ABOUT,
+                         "keywords": 'bilim "ilginç bilgiler" uzay doğa deney', "country": "TR", "language": "tr",
+                         "trailer": "c0v00000000", "made_for_kids": False, "banner": ""})
+    d.kv_set("profile_applied", {"description": now - 7200, "banner": now - 3600})
+    d.kv_set("profile_backup", {"description": "", "at": now - 7200})
+    first["profile_locked"] = ["keywords"]
+    profile.draw(first, d)
+    add = ("INSERT INTO posts(kind,text,options,image,video_id,status,created_at,due_at,done_at) "
+           "VALUES(?,?,?,'',NULL,?,?,?,?)")
+    d.execute(add, ("poll", "Sıradaki video ne hakkında olsun?",
+                    '["Kara delikler", "Derin deniz canlıları", "Beynimiz nasıl hatırlar?"]', "ready", now, now, None))
+    d.execute(add, ("text", "Ahtapotların üç kalbi olduğunu biliyor muydunuz? Sizi en çok şaşırtan hayvan hangisi?",
+                    "[]", "ready", now, now + 86400, None))
+    for k, (kind, status) in enumerate((("news", "published"), ("poll", "done"), ("text", "skipped"))):
+        d.execute(add, (kind, f"{TITLES[k]} Yeni videomuz yayında, izleyip fikrini yaz.", "[]", status,
+                        now - (k + 2) * 86400, now, now - (k + 2) * 86400))
+    db.for_channel(second["id"]).execute(add, ("poll", "Hangi dönemi anlatalım?", '["Roma", "Osmanlı", "Mısır"]',
+                                               "ready", now, now, None))
+    config.save(cfg)
+
+
 def make_app():
-    """The real engine, not started: nothing is produced and nothing goes to the network."""
-    return window.App(start_engine=False)
+    """The real engine, not started: nothing is produced and nothing goes to the network.
+    The first two channels count as connected."""
+    app = window.App(start_engine=False)
+    app.engine.is_connected = lambda cid, max_age=600: cid in [c["id"] for c in app.cfg["channels"][:2]]
+    return app
 
 
 def pump(app, seconds: float = 0.1) -> None:
@@ -120,6 +154,12 @@ def widgets(w):
     yield w
     for child in w.winfo_children():
         yield from widgets(child)
+
+
+def wait(app, done, seconds: float = 5) -> None:
+    end = time.time() + seconds
+    while not done() and time.time() < end:
+        pump(app, 0.02)
 
 
 class TextTests(unittest.TestCase):
@@ -313,6 +353,92 @@ class WindowTests(unittest.TestCase):
         page._add()
         load(self.app, "ideas")
         self.assertIn("Yeni konu", [page.queue.set(i, "topic") for i in page.queue.get_children()])
+
+    def test_channel_page(self):
+        app = self.app
+        ch = app.cfg["channels"][0]
+        page = load(app, "channel", channel=ch["id"])
+        self.assertEqual(page.main.winfo_manager(), "pack")
+        self.assertEqual(page.value("description"), ABOUT)
+        self.assertEqual(page.value("country"), "TR")
+        self.assertIsNotNone(page.images["banner"])
+        self.assertEqual(page.counters["description"].cget("text"), f"{len(ABOUT)}/1000")
+        self.assertEqual(page.marks["keywords"].cget("text"), texts.tx("by_hand"))
+        self.assertEqual(page.resets["keywords"].winfo_manager(), "grid")
+        self.assertEqual(page.resets["description"].winfo_manager(), "")
+
+        page._put_value("description", "Yazıyorum")
+        db.for_channel(ch["id"]).kv_set("note", time.time())  # something changed: the page is read again
+        app.changed()
+        load(app, "channel")
+        self.assertEqual(page.value("description"), "Yazıyorum", "a refresh overwrote the owner's typing")
+        other = app.cfg["channels"][1]["id"]
+        load(app, "channel", channel=other)
+        self.assertNotEqual(page.value("description"), "Yazıyorum")
+        load(app, "channel", channel=ch["id"])
+        self.assertEqual(page.value("description"), "Yazıyorum")
+
+        with mock.patch.object(profile, "apply", return_value=["description"]) as apply, \
+                mock.patch.object(app.engine, "youtube_for"):
+            page._save()
+            wait(app, lambda: not page.working)
+        self.assertEqual(apply.call_args.args[4], {"description": "Yazıyorum"})  # only what was typed
+        with mock.patch.object(app, "info") as info, mock.patch.object(profile, "apply") as apply:
+            page._put_value("description", "x" * 1001)
+            page._save()
+        info.assert_called_once()
+        apply.assert_not_called()
+        page._unlock("keywords")
+        self.assertNotIn("keywords", app.channel(ch["id"])["profile_locked"])
+        app.channel(ch["id"])["profile_locked"] = ["keywords"]
+        with mock.patch.object(app, "ask", return_value=False), mock.patch.object(profile, "restore") as restore:
+            page._restore()
+        restore.assert_not_called()
+
+    def test_not_connected_channel(self):
+        page = load(self.app, "channel", channel=self.app.cfg["channels"][3]["id"])
+        self.assertEqual(page.off.winfo_manager(), "pack")
+        self.assertEqual(page.main.winfo_manager(), "")
+        page = load(self.app, "community", channel=self.app.cfg["channels"][3]["id"])
+        self.assertEqual(page.off.winfo_manager(), "pack")
+        load(self.app, "community", channel="")
+
+    def test_community_page(self):
+        app = self.app
+        ch = app.cfg["channels"][0]
+        d = db.for_channel(ch["id"])
+        keep = d.query("SELECT * FROM posts")
+        page = load(app, "community", channel=ch["id"])
+        self.assertEqual(len(page.cards), 2)
+        self.assertEqual(len(page.history.get_children()), 3)
+        card = next(c for c in page.cards.values() if c.post["kind"] == "poll")
+        card.options[0].delete(0, "end")
+        card.options[0].insert(0, "Yıldızlar")
+        app.changed()
+        load(app, "community")
+        self.assertEqual(card.options[0].get(), "Yıldızlar")
+        with mock.patch("webbrowser.open") as browser:
+            card._copy()
+        self.assertIn("UCbilimkutusu/community", browser.call_args.args[0])
+        self.assertEqual(app.root.clipboard_get().split("\n")[:2], ["Sıradaki video ne hakkında olsun?", "Yıldızlar"])
+        self.assertEqual(community.get(d, card.post["id"])["options"][0], "Yıldızlar")
+        card._mark("done")
+        load(app, "community")
+        self.assertEqual(len(page.cards), 1)
+        next(iter(page.cards.values()))._mark("skipped")
+        load(app, "community")
+        self.assertEqual(page.empty.winfo_manager(), "pack")
+        page._new()
+        self.assertIn((ch["id"], "community"), app.engine.queued())
+        app.engine.cancel_job(ch["id"], "community")
+        d.execute("DELETE FROM posts")
+        for r in keep:
+            d.execute(f"INSERT INTO posts({','.join(r)}) VALUES({','.join('?' * len(r))})", tuple(r.values()))
+
+    def test_home_says_posts_wait(self):
+        page = load(self.app, "home")
+        self.assertEqual(page.posts.winfo_manager(), "pack")
+        self.assertEqual(page.posts_lbl.cget("text"), texts.tx("posts_wait", n=2))
 
 
 if __name__ == "__main__":

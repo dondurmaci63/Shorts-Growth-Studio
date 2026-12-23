@@ -100,6 +100,18 @@ CREATE TABLE IF NOT EXISTS competitors (
     taken_at REAL NOT NULL,
     data TEXT
 );
+-- 2.2: community posts
+CREATE TABLE IF NOT EXISTS posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,                       -- text/poll/image/news
+    text TEXT NOT NULL,
+    options TEXT,                             -- JSON list (polls)
+    image TEXT,
+    video_id INTEGER,
+    status TEXT NOT NULL DEFAULT 'ready',     -- ready/published/done (posted by hand)/skipped
+    created_at REAL, due_at REAL, done_at REAL,
+    yt_id TEXT, error TEXT
+);
 -- 1.5: alerts waiting for the owner
 CREATE TABLE IF NOT EXISTS alerts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

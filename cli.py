@@ -56,6 +56,32 @@ class DryYouTube:
     def channel_info(self) -> dict:
         return {"title": "Dry run", "thumbnail": "", "subscribers": 0, "description": ""}
 
+    def branding(self) -> dict:
+        return {"id": "dry", "title": "Dry run", "description": "", "keywords": "", "country": "", "language": "",
+                "trailer": "", "made_for_kids": False, "banner": "", "subscribers": 0}
+
+    def update_branding(self, **changes) -> None:
+        self._write(branding=changes)
+
+    def sections(self) -> list:
+        return []
+
+    def add_section(self, type, playlist_id=None) -> None:  # noqa: A002
+        self._write(section=type, playlist=playlist_id)
+
+    def post(self, text, image=None) -> str:
+        self._write(post=text, image=image)
+        return "dry"
+
+    def set_banner(self, path) -> None:
+        self._write(banner=str(path))
+
+    def set_watermark(self, path) -> None:
+        self._write(watermark=str(path))
+
+    def set_made_for_kids(self, value) -> None:
+        self._write(made_for_kids=bool(value))
+
     def search_similar(self, *_args, **_kw) -> list:
         return []
 

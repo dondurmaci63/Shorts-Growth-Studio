@@ -20,7 +20,9 @@ from tkinter import messagebox, simpledialog, ttk
 
 from .. import __version__, config, engine as engine_mod, errors, lock
 from . import data, theme, tools
+from .channel import ChannelPage
 from .comments import CommentsPage
+from .community import CommunityPage
 from .compare import ComparePage
 from .home import HomePage
 from .ideas import IdeasPage
@@ -30,9 +32,9 @@ from .videos import VideosPage
 
 log = logging.getLogger("shortsbot")
 APP_NAME = "SG Studio"
-NAV = ("home", "compare", "videos", "ideas", "comments", "settings")
+NAV = ("home", "compare", "channel", "videos", "ideas", "comments", "community", "settings")
 PAGES = {"home": HomePage, "compare": ComparePage, "videos": VideosPage, "ideas": IdeasPage,
-         "comments": CommentsPage, "settings": SettingsPage, "setup": SetupPage}
+         "channel": ChannelPage, "comments": CommentsPage, "community": CommunityPage, "settings": SettingsPage, "setup": SetupPage}
 READ_EVERY = 2.0     # seconds between looks at the data of the visible page
 TICK_MS = 1000       # how often the UI empties its queue when nothing is expected
 

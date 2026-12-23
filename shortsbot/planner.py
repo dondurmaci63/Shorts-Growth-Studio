@@ -20,7 +20,7 @@ REST = 10 * 60                  # between two productions
 LIMIT_HITS = 3                  # this many "AI limit" answers yesterday: one video less today
 # Shared services: the same kind of job starts for another channel only after this many seconds.
 SPREAD = {"trends": 30 * 60, "analyze": 20 * 60, "stats": 5 * 60, "report": 10 * 60, "upkeep": 10 * 60,
-          "backup": 10 * 60}
+          "backup": 10 * 60, "profile": 10 * 60, "community": 5 * 60}
 _TECH = re.compile(r"\btech|technolog|software|gadget|computer|smartphone|\bphone|\bai\b|teknoloji|yazılım", re.I)
 
 

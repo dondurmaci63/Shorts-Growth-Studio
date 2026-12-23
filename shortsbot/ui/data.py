@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import datetime as dt
+import functools
+import io
 import json
 import time
+from pathlib import Path
 
-from .. import brain, config, db, figures
+from .. import brain, community, config, db, figures, profile
 from ..llm import PROVIDERS
 
 
@@ -65,7 +68,12 @@ def home(cfg: dict, engine, args: dict) -> dict:
             "next_at": nxt, "done": sum(p["state"] == "done" for p in todays), "total": len(todays),
             "waiting": row.get("waiting") or 0, "problem": _problem(cfg, ch, row),
         })
-    return {"paused": paused, "channels": out,
+    posts = 0
+    for ch in cfg["channels"]:
+        store = db.for_channel(ch["id"])
+        if not community.kids(ch, store):
+            posts += sum(community.needs_owner(ch, store, p) for p in community.waiting(store))
+    return {"paused": paused, "channels": out, "posts": posts,
             "plan": [p for p in plan if dt.date.fromtimestamp(p["at"]) == today]}
 
 
@@ -215,3 +223,92 @@ def settings(cfg: dict, engine, args: dict) -> dict:
     return {"connected": bool(args["is_connected"](cid)), "title": ch.get("youtube_title") or ch["name"],
             "secret": config.find_client_secret().exists(), "drive": bool(drive.connected()),
             "drive_name": cfg.get("storage", {}).get("account_email", "")}
+
+
+# ---------------------------------------------------------------- channel page and community
+# (width, height) on screen at normal text size, the part of the picture shown, round like YouTube's logo
+_PICTURES = {"banner": ((440, 121), (507, 508, 2053, 932), False),  # what every screen shows of the banner
+             "logo": ((96, 96), None, True), "watermark": ((56, 56), None, False), "post": ((150, 150), None, False)}
+
+
+@functools.lru_cache(maxsize=64)
+def _scaled(path: str, stamp: int, name: str, scale: float) -> bytes | None:
+    """A small PNG of a picture, made in the reader thread and kept until the file changes."""
+    from PIL import Image, ImageDraw
+    (w, h), part, round_ = _PICTURES[name]
+    try:
+        with Image.open(path) as source:
+            img = source.convert("RGBA")
+        if part:  # given for a 2560x1440 banner
+            fx, fy = img.width / 2560, img.height / 1440
+            img = img.crop((round(part[0] * fx), round(part[1] * fy), round(part[2] * fx), round(part[3] * fy)))
+        img.thumbnail((int(w * scale), int(h * scale)), Image.LANCZOS)
+        if round_:
+            mask = Image.new("L", img.size, 0)
+            ImageDraw.Draw(mask).ellipse((0, 0, img.width - 1, img.height - 1), fill=255)
+            img.putalpha(mask)
+        out = io.BytesIO()
+        img.save(out, "PNG")
+        return out.getvalue()
+    except (OSError, ValueError):
+        return None
+
+
+def picture(path, name: str, scale: float = 1.0) -> bytes | None:
+    try:
+        stamp = Path(path).stat().st_mtime_ns
+    except (OSError, TypeError):
+        return None
+    return _scaled(str(path), stamp, name, scale)
+
+
+def channel_page(cfg: dict, engine, args: dict) -> dict:
+    cid = args["channel"]
+    ch, d = config.get_channel(cfg, cid), db.for_channel(cid)
+    current, plan = d.kv_get("profile") or {}, (d.kv_get("profile_plan") or {}).get("values") or {}
+    values, suggested = {}, []
+    for field in profile.FIELDS:
+        if field == "made_for_kids":
+            values[field] = "1" if (current.get(field) if field in current else ch.get(field)) else ""
+            continue
+        now, idea = str(current.get(field) or ""), str(plan.get(field) or "")
+        if not now and idea and field not in (ch.get("profile_locked") or []):
+            now = idea
+            suggested.append(field)
+        values[field] = now.replace("\r\n", "\n")
+    videos = [(v["youtube_id"], (v["title"] or v["youtube_id"])[:70]) for v in profile.public_videos(d, 30)]
+    applied = d.kv_get("profile_applied") or {}
+    return {"channel": cid, "connected": bool(args["is_connected"](cid)), "auto": bool(ch.get("profile_auto", True)),
+            "values": values, "suggested": suggested, "locked": list(ch.get("profile_locked") or []),
+            "videos": videos, "last": max(applied.values(), default=None),
+            "backup": bool(d.kv_get("profile_backup")),
+            "youtube_id": current.get("id") or (d.kv_get("channel") or {}).get("id"),
+            "pictures": {k: picture(p, k, args.get("scale", 1.0)) for k, p in profile.files(ch).items()}}
+
+
+def community_page(cfg: dict, engine, args: dict) -> dict:
+    only = args.get("channel", "")
+    posts, past, offline, kids, chosen = [], [], [], [], _channels(cfg, only)
+    for ch in chosen:
+        cid, d = ch["id"], db.for_channel(ch["id"])
+        if not args["is_connected"](cid):
+            offline.append((cid, ch["name"]))
+        if community.kids(ch, d):
+            kids.append(ch["name"])
+        else:
+            for p in community.waiting(d):
+                if p.get("error") == community._SENDING:  # on its way to YouTube right now
+                    continue
+                posts.append({**p, "key": f"{cid}:{p['id']}", "cid": cid, "channel": ch["name"],
+                              "needs": community.needs_owner(ch, d, p), "image": p["image"] or "",
+                              "picture": picture(p["image"], "post", args.get("scale", 1.0)) if p["image"] else None})
+        for p in community.history(d, 20):
+            state = "unclear" if p["status"] == "skipped" and p["error"] else p["status"]
+            past.append({"key": f"{cid}:{p['id']}", "channel": ch["name"], "kind": p["kind"], "text": p["text"],
+                         "state": state, "at": p["done_at"] or p["created_at"]})
+    posts.sort(key=lambda p: (not p["needs"], p["due_at"]))
+    past.sort(key=lambda p: -p["at"])
+    autos = {bool(c.get("community_auto", True)) for c in chosen}
+    weeks = {int(c.get("community_per_week", 3)) for c in chosen}
+    return {"channel": only, "posts": posts, "history": past[:20], "offline": offline, "kids": kids,
+            "auto": autos.pop() if len(autos) == 1 else None, "per_week": weeks.pop() if len(weeks) == 1 else None}

@@ -1,0 +1,21 @@
+# A new version on desktop-app becomes a GitHub Release with the ZIP and its notes.
+name: Release
+on:
+  push:
+    branches: [desktop-app]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' shortsbot/__init__.py)
+          test -n "$version"
+          if gh release view "v$version" >/dev/null 2>&1; then echo "v$version is already released"; exit 0; fi
+          git archive --format=zip --prefix="sg-studio-v$version/" -o "sg-studio-v$version.zip" HEAD
+          awk -v h="## $version" '$0==h{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          gh release create "v$version" "sg-studio-v$version.zip" --target "$GITHUB_SHA" --title "SG Studio $version" --notes-file notes.md

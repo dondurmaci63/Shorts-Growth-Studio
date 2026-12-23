@@ -21,7 +21,8 @@ from pathlib import Path
 import requests
 
 from . import (advisor, analytics, brain, comments, config, db, edit, errors, languages, media, originality, planner,
-               policy, power, quota, reports, stock, style, trends, tts, updater, upkeep, visuals)
+               policy, power, profile, community as posts, quota, reports, stock, style, trends, tts, updater,
+               upkeep, visuals)
 from .drive import DriveError
 from .i18n import pct, t
 from .llm import LLM, LLMBusy
@@ -33,8 +34,8 @@ log = logging.getLogger("shortsbot")
 
 MUSIC_TYPES = (".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus")
 FIRST = {"connect": 0, "produce": 1}          # queue order; every other job waits behind these
-AI_JOBS = ("produce", "trends", "analyze", "report")
-YT_JOBS = ("produce", "trends", "stats", "report", "upkeep", "connect")
+AI_JOBS = ("produce", "trends", "analyze", "report", "profile", "community")
+YT_JOBS = ("produce", "trends", "stats", "report", "upkeep", "connect", "profile", "community")
 REVIEW_HOLD = 5                                # this many videos waiting for the owner: make no more
 SENSITIVE = ("health", "finance", "legal")
 
@@ -292,6 +293,8 @@ class Engine:
             if job == "produce":
                 with self._render_lock:
                     fn(ch, payload)
+            elif job == "community":
+                fn(ch, payload)
             else:
                 fn(ch)
             self._succeeded(cid, job)
@@ -407,6 +410,7 @@ class Engine:
         every = {"backup": int(self.cfg.get("storage", {}).get("every_hours", 6) or 6) * 3600, "upkeep": 20 * 3600}
         if ch.get("autopilot", True) and self.is_connected(cid):
             every["stats"] = float(sch.get("stats_refresh_hours", 2) or 2) * 3600
+            every["profile"], every["community"] = 24 * 3600, 6 * 3600
             if quota.can_search() and quota.can_spend(2 * trends.POOL_MAX, sch.get("quota_limit", 10000)):
                 every["trends"] = float(sch.get("trend_scan_hours", 8) or 8) * 3600
             if d.kv_get("analyze_due"):
@@ -442,6 +446,39 @@ class Engine:
             waiting = db.for_channel(ch["id"]).one("SELECT COUNT(*) n FROM videos WHERE status='review'")["n"]
             if waiting < REVIEW_HOLD and self.submit(ch["id"], "produce", {"at": e["at"]}):
                 return
+
+    # ------------------------------------------------------------ channel page and community
+    def profile(self, ch: dict) -> None:
+        self._set(ch, t("st_profile", self.lang))
+        try:
+            profile.run(self.cfg, ch, db.for_channel(ch["id"]), self._yt(ch), self.lang, llm=LLM(self.cfg))
+        finally:
+            config.save(self.cfg)
+        self._set(ch, t("st_profile_done", self.lang))
+
+    def community(self, ch: dict, payload: dict | None = None) -> None:
+        """Write the next post when one is due, publish what YouTube lets us, tell the owner about the rest."""
+        L, d, force = self.lang, db.for_channel(ch["id"]), bool((payload or {}).get("force"))
+        llm = LLM(self.cfg)
+        if force and not llm.ready():
+            raise SetupError(t("err_no_ai", L))
+        self._set(ch, t("st_community", L))
+        error = None
+        try:
+            if llm.ready():
+                try:
+                    posts.plan(self.cfg, ch, d, llm, L, force=force)
+                except Exception as e:  # noqa: BLE001 - posts that wait are still published
+                    error = e
+            if self.is_connected(ch["id"]):
+                posts.publish_due(self.cfg, ch, d, self._yt(ch))
+            if posts.to_tell(ch, d):
+                self.toasts.append((ch["id"], "community", f"{ch['name']}: {t('toast_post', L)}"))
+        finally:
+            config.save(self.cfg)
+        if error:
+            raise error
+        self._set(ch, t("st_community_done", L))
 
     # ------------------------------------------------------------ produce
     def _yt(self, ch: dict):

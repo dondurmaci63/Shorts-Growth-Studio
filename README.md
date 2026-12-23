@@ -1,6 +1,6 @@
 <p align="center"><img src="logo.png" width="96" alt="SG Studio logosu"></p>
 
-# SG Studio 2.1
+# SG Studio 2.2
 
 *(eski adı: Shorts Growth Studio)*
 
@@ -33,9 +33,11 @@ YouTube kanallarına otomatik Shorts üretip yükleyen Windows uygulaması. Aray
 |---|---|
 | Kanallar | Her kanalın durumu, sıradaki videosu, bugünün planı, **Şimdi video yap**, **Hepsini durdur** |
 | Karşılaştır | Kanalların sayıları yan yana |
+| Kanal | Banner, logo, filigran, açıklama, anahtar kelimeler, ülke, dil, tanıtım videosu; en iyisini uygulama seçer |
 | Videolar | Onay bekleyen, sıradaki, yayındaki ve yapılamayan videolar |
 | Fikirler | Trend konular, konu sıran, yorumlardan fikirler |
 | Yorumlar | Yorumlar ve cevap taslakları |
+| Topluluk | Uygulamanın yazdığı gönderiler, anketler ve duyurular |
 | Ayarlar | Kanal ayarları, anahtarlar, görünüm, kayıtlar, hata bildirme, güncelleme, yedek, Google Drive |
 
 ## Bilmen gerekenler
@@ -44,6 +46,7 @@ YouTube kanallarına otomatik Shorts üretip yükleyen Windows uygulaması. Aray
 - Bilgisayar kapalıyken video üretilmez. YouTube'a önceden planlı yüklenmiş videolar yine saatinde yayınlanır. Laptop pildeyken üretim şarj aletini bekler.
 - Gemini anahtarı ve YouTube kotası bütün kanallarda ortaktır. Sınır dolarsa işler sonra devam eder.
 - Drive bağlıysa yedekler ve günlük istatistikler kendi Google Drive'ına gider. GitHub anahtarı girersen yeni hata raporları geliştiriciye gönderilir; anahtarların ve şifrelerin rapora girmez.
+- YouTube logo ve kanal adını uygulamalara açmıyor, gönderi paylaşmayı da şimdilik yalnızca seçili ortaklara açıyor. Bunlarda uygulama her şeyi hazırlar, son tıklama sende kalır.
 - YouTube tekrar eden ya da düşük emekli videoları para kazanmaya kabul etmeyebilir. Videolarını ara ara kontrol et.
 - Pencere olmadan: `.venv\Scripts\python cli.py run`. Diğer komutlar `cli.py` dosyasının başında yazar. `produce --dry-run` internetsiz, örnek bir video ile dener; hiçbir şey yüklenmez.
 

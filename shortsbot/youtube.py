@@ -29,6 +29,32 @@ class YouTubeError(RuntimeError):
 ANALYTICS_LIBRARY = "https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com"
 
 
+class PostsClosed(YouTubeError):
+    """YouTube does not let this app publish community posts (yet)."""
+
+
+class PostUnclear(YouTubeError):
+    """The post was sent but no clear answer came back: it may be online, so it is never sent again."""
+
+
+POSTS_URL = "https://youtube.googleapis.com/youtube/v3/posts"
+POST_IMAGE_URL = "https://youtube.googleapis.com/upload/youtube/v3/posts/image"
+# The channel settings YouTube lets an app write; one that is left out of an update is cleared.
+BRANDING_KEYS = ("country", "defaultLanguage", "description", "keywords", "trackingAnalyticsAccountId",
+                 "unsubscribedTrailer")
+BRANDING_NAMES = {"language": "defaultLanguage", "trailer": "unsubscribedTrailer"}
+BANNER_MAX, WATERMARK_MAX = 6 * 1024 * 1024, 1024 * 1024
+
+
+def _image_type(path: Path, limit: int) -> str:
+    kind = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}.get(Path(path).suffix.lower())
+    if not kind:
+        raise YouTubeError("Only JPEG or PNG pictures can be sent to YouTube.")
+    if Path(path).stat().st_size > limit:
+        raise YouTubeError(f"Picture too large for YouTube (limit {limit // (1024 * 1024)} MB).")
+    return kind
+
+
 class AnalyticsDisabled(YouTubeError):
     """The YouTube Analytics API is not enabled in the user's Google Cloud project."""
 
@@ -138,6 +164,7 @@ class YouTube:
             return False
 
     def connect(self) -> dict:
+        self.__dict__.pop("_cid", None)  # another account may sign in
         self._credentials(interactive=True)
         return self.channel_info()
 
@@ -273,6 +300,142 @@ class YouTube:
             "thumbnail": thumb,
             "description": (c["snippet"].get("description") or "")[:600],
         }
+
+    # ------------------------------------------------------------ channel profile
+    def _my_channel(self, part: str) -> dict:
+        items = self._yt().channels().list(part=part, mine=True).execute().get("items") or []
+        if not items:
+            raise YouTubeError("This Google account has no YouTube channel.")
+        self._cid = items[0]["id"]
+        return items[0]
+
+    def _channel_id(self) -> str:
+        return self.__dict__.get("_cid") or self._my_channel("id")["id"]
+
+    def branding(self) -> dict:
+        """What the channel page shows now (1 unit)."""
+        c = self._my_channel("snippet,statistics,brandingSettings,status")
+        sn, st = c.get("snippet", {}), c.get("status", {})
+        brand = c.get("brandingSettings", {})
+        ch = brand.get("channel", {})
+        thumbs = sn.get("thumbnails", {})
+        thumb = (thumbs.get("high") or thumbs.get("medium") or thumbs.get("default") or {}).get("url", "")
+        handle = sn.get("customUrl", "")
+        return {
+            "id": c["id"], "title": sn.get("title", ""), "handle": handle,
+            "url": "https://www.youtube.com/" + (handle if handle.startswith("@") else f"channel/{c['id']}"),
+            "description": ch.get("description", ""), "keywords": ch.get("keywords", ""),
+            "country": ch.get("country", ""), "language": ch.get("defaultLanguage", ""),
+            "trailer": ch.get("unsubscribedTrailer", ""),
+            "made_for_kids": bool(st.get("selfDeclaredMadeForKids", st.get("madeForKids", False))),
+            "thumbnail": thumb, "banner": brand.get("image", {}).get("bannerExternalUrl", ""),
+            "subscribers": int(c.get("statistics", {}).get("subscriberCount", 0)),
+        }
+
+    def update_branding(self, **changes) -> None:
+        """Change channel settings (description, keywords, country, language, trailer): read, merge and
+        send everything back, because a left out setting is cleared (50 units). "" clears one."""
+        unknown = [k for k in changes if BRANDING_NAMES.get(k, k) not in BRANDING_KEYS]
+        if unknown:
+            raise YouTubeError("Unknown channel setting: " + ", ".join(unknown))
+        c = self._my_channel("snippet,statistics,brandingSettings,status")
+        cur = c.get("brandingSettings", {}).get("channel", {})
+        merged = {k: cur[k] for k in BRANDING_KEYS if cur.get(k)}
+        for key, value in changes.items():
+            key = BRANDING_NAMES.get(key, key)
+            if value:
+                merged[key] = value
+            else:
+                merged.pop(key, None)
+        self._yt().channels().update(part="brandingSettings", body={
+            "id": c["id"], "brandingSettings": {"channel": merged}}).execute()
+
+    def set_made_for_kids(self, value: bool) -> None:
+        self._yt().channels().update(part="status", body={
+            "id": self._channel_id(), "status": {"selfDeclaredMadeForKids": bool(value)}}).execute()
+
+    def set_banner(self, path: Path) -> None:
+        """Upload and set the banner (50 units)."""
+        from googleapiclient.http import MediaFileUpload
+        media = MediaFileUpload(str(path), mimetype=_image_type(path, BANNER_MAX))
+        self._yt().channelBanners().insert(channelId=self._channel_id(), body={}, media_body=media).execute()
+
+    def set_watermark(self, path: Path) -> None:
+        """The small picture in the corner of every video, for its whole length (50 units)."""
+        from googleapiclient.http import MediaFileUpload
+        media = MediaFileUpload(str(path), mimetype=_image_type(path, WATERMARK_MAX))
+        body = {"timing": {"type": "offsetFromStart", "offsetMs": "0", "durationMs": "86400000"}}
+        self._yt().watermarks().set(channelId=self._channel_id(), body=body, media_body=media).execute()
+
+    def sections(self) -> list[dict]:
+        """The rows of the channel's home page (1 unit)."""
+        res = self._yt().channelSections().list(part="snippet,contentDetails", mine=True).execute()
+        return [{"id": s.get("id", ""), "type": s.get("snippet", {}).get("type", ""),
+                 "title": s.get("snippet", {}).get("title", ""),
+                 "playlists": s.get("contentDetails", {}).get("playlists") or []} for s in res.get("items", [])]
+
+    def add_section(self, type: str, playlist_id: str | None = None) -> None:  # noqa: A002
+        body: dict = {"snippet": {"type": type}}
+        if playlist_id:
+            body["contentDetails"] = {"playlists": [playlist_id]}
+        part = "snippet,contentDetails" if playlist_id else "snippet"
+        self._yt().channelSections().insert(part=part, body=body).execute()
+
+    # --------------------------------------------------------------- posts
+    def _post_request(self, url: str, **kw):
+        """One call of the posts API (no discovery document for it). Raises what the answer means."""
+        import requests
+        try:
+            token = self._credentials().token
+        except YouTubeError:
+            raise
+        except Exception as e:  # noqa: BLE001 - nothing was sent yet
+            raise YouTubeError(f"Sign-in: {e.__class__.__name__}") from None
+        headers = {"Authorization": f"Bearer {token}", **kw.pop("headers", {})}
+        try:
+            r = requests.post(url, headers=headers, timeout=60, **kw)
+        except requests.ConnectTimeout as e:  # nothing was sent
+            raise YouTubeError(f"Network: {e.__class__.__name__}") from None
+        except requests.RequestException as e:
+            raise PostUnclear(f"Network: {e.__class__.__name__}") from None
+        if r.status_code >= 500:
+            raise PostUnclear(f"YouTube posts: HTTP {r.status_code}")
+        if r.status_code >= 400:
+            try:
+                err = r.json()["error"]
+                reason = (err.get("errors") or [{}])[0].get("reason") or err.get("status") or ""
+            except (ValueError, KeyError, TypeError, AttributeError):
+                reason = ""
+            text = f"YouTube posts: HTTP {r.status_code} {reason}".strip()
+            if r.status_code == 401:
+                raise YouTubeError(text)
+            raise PostsClosed(text)  # a closed API may also answer "limit reached"; uploads must go on
+        try:
+            return r.json()
+        except ValueError:
+            raise PostUnclear("YouTube posts: unreadable answer") from None
+
+    def post(self, text: str, image: Path | None = None) -> str:
+        """Publish a community post now; YouTube has no scheduling and no polls for apps."""
+        try:  # everything up to the final call is safe to try again
+            cid = self._channel_id()
+            data = Path(image).read_bytes() if image else b""
+        except YouTubeError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise YouTubeError(f"Post not sent: {_reason(e) if hasattr(e, 'resp') else e}") from None
+        body: dict = {"snippet": {"channelId": cid, "textDisplay": text}}
+        part = "snippet"
+        if image:
+            kind = _image_type(image, BANNER_MAX)
+            try:
+                token = self._post_request(POST_IMAGE_URL, params={"channelId": cid}, data=data,
+                                           headers={"Content-Type": kind})["imageUploadToken"]
+            except (PostUnclear, KeyError) as e:  # the picture alone shows nothing: safe to try again
+                raise YouTubeError(f"Picture upload failed: {e}") from None
+            body["attachments"] = {"imageAttachments": [{"uploadToken": token}]}
+            part = "snippet,attachments"
+        return self._post_request(POSTS_URL, params={"part": part}, json=body).get("id", "")
 
     def set_thumbnail(self, video_id: str, image: Path) -> None:
         """Custom thumbnail (50 quota units). Needs a phone-verified channel."""

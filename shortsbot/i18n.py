@@ -79,6 +79,33 @@ job_report|report|rapor
 job_upkeep|Channel check|Kanal kontrolü
 job_connect|Connecting|Bağlanma
 job_backup|Backup|Yedekleme
+job_profile|channel page|kanal sayfası
+job_community|community posts|topluluk gönderileri
+st_profile|Looking after the channel page…|Kanal sayfası düzenleniyor…
+st_profile_done|Channel page is up to date.|Kanal sayfası güncel.
+st_community|Preparing community posts…|Topluluk gönderileri hazırlanıyor…
+st_community_done|Community is up to date.|Topluluk güncel.
+toast_post|A community post is waiting for you.|Bir topluluk gönderisi seni bekliyor.
+why_description|Written for your topic and audience.|Konuna ve izleyicine göre yazıldı.
+why_keywords|Words people search for on your topic.|Konunu arayanların kullandığı kelimeler.
+why_kept|Already set on YouTube, kept.|YouTube'da zaten ayarlı, korundu.
+why_country|From the channel's audience country.|Kanalın izleyici ülkesine göre.
+why_language|The language of your videos.|Videolarının dili.
+why_trailer|Your most watched video.|En çok izlenen videon.
+tag_tech|How technology works|Teknoloji nasıl çalışır
+tag_biology|The science of life|Hayatın bilimi
+tag_chemistry|Chemistry made simple|Kimya artık çok kolay
+tag_history|Stories from the past|Geçmişten hikayeler
+tag_generic|Something new every day|Her gün yeni bir bilgi
+err_description|The description can be at most 1000 characters and can't contain < or >.|Açıklama en fazla 1000 karakter olabilir; < ve > kullanılamaz.
+err_keywords|Keywords can be at most 500 characters and can't contain < or >.|Anahtar kelimeler en fazla 500 karakter olabilir; < ve > kullanılamaz.
+err_country|The country is a two-letter code, such as TR or US.|Ülke iki harfli bir koddur (TR, US gibi).
+err_language|The language is a short code, such as tr or en.|Dil kısa bir koddur (tr, en gibi).
+err_trailer|Pick the trailer from your uploaded videos.|Tanıtım videosunu yüklediğin videolardan seç.
+err_no_backup|Nothing to restore: the app has not changed the channel yet.|Geri alınacak bir şey yok: uygulama kanalı henüz değiştirmedi.
+err_old_banner|The old banner couldn't be saved, so it wasn't replaced. Try again later.|Eski kapak resmi kaydedilemediği için değiştirilmedi. Sonra tekrar dene.
+err_post_text|Write the post first (at most 500 characters).|Önce gönderiyi yaz (en fazla 500 karakter).
+err_post_options|A poll needs 2 to 4 answers of at most 65 characters.|Ankette her biri en fazla 65 karakter olan 2-4 seçenek olmalı.
 warn_quota_full|YouTube quota is used up for today; work continues after midnight (Pacific time).|YouTube kotası bugün doldu; iş gece yarısından (Pasifik saati) sonra devam eder.
 warn_quota_high|YouTube quota is 80% used today; only uploads continue.|YouTube kotasının %80'i bugün kullanıldı; sadece yüklemeler sürüyor.
 hc_copyright|copyright|telif

@@ -112,6 +112,13 @@ class HomePage(Page):
         self.master_lbl.pack(side="right")
         self._master()
 
+        self.posts = ttk.Frame(self, style="Card.TFrame", padding=10)
+        ttk.Button(self.posts, text=tx("b_community"), command=lambda: self.app.open("community", channel="")).pack(
+            side="right", padx=(10, 0))
+        self.posts_lbl = theme.wrap(ttk.Label(self.posts, style="Card.Warn.TLabel", width=1, anchor="w",
+                                              justify="left"))
+        self.posts_lbl.pack(side="left", fill="x", expand=True)
+
         self.scroll = theme.ScrollFrame(self, self.c["bg"])
         self.scroll.pack(fill="both", expand=True)
         self.grid_host = ttk.Frame(self.scroll.body)
@@ -140,6 +147,11 @@ class HomePage(Page):
     def show(self, d: dict) -> None:
         super().show(d)
         self._master()
+        if d["posts"]:
+            self.posts_lbl.configure(text=tx("posts_wait", n=d["posts"]))
+            self.posts.pack(fill="x", pady=(0, 8), before=self.scroll)
+        else:
+            self.posts.pack_forget()
         ids = [c["id"] for c in d["channels"]]
         if ids != self.order:
             for card in self.cards.values():

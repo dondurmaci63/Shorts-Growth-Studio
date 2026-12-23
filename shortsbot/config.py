@@ -138,6 +138,11 @@ CHANNEL_DEFAULTS: dict = {
     "reply_drafts": True,        # write reply drafts that wait for approval
     "health_check": True,        # look for rejected / hidden / age-restricted / blocked videos daily
     "auto_playlists": True,      # put new videos into topic playlists
+    # 2.2: channel page and community posts
+    "profile_auto": True,        # the app fills in the channel page (description, banner, ...)
+    "profile_locked": [],        # settings the owner typed or chose by hand: never changed automatically
+    "community_auto": True,      # publish community posts by itself where YouTube allows it
+    "community_per_week": 3,     # 0 = the app decides
 }
 
 DEFAULTS: dict = {
