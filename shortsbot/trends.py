@@ -35,6 +35,7 @@ KEEP = 40
 _STOP = set("""a an and are as at be but by can did do does for from get got has have how i if in into is it its just
 like made make me more most my new no not of on one only or our out over really should so some than that the their them then there
 these they this to too up use used using video videos vs was we were what when where which who why will with
+don doesn didn isn aren wasn weren won couldn shouldn wouldn haven hasn makes making
 without you your shorts short viral fyp trending part full best top
 bir bu da de için ile mi ne nasıl neden ve ya çok daha en gibi her var yok şey""".split())
 # too common in one niche to say what a video is about
@@ -51,6 +52,7 @@ happens happened cause causes change changes changed turn turns turned create cr
 hide hides hiding need needs keep keeps look looks see show shows start starts body human history science while during before
 after against between behind under around near back away right wrong better worse truth lie lies myth popular ancient modern
 simple easy hard long short high low hot cold million billion thousand second seconds minute minutes hour hours century
+feel feels feeling overnight tonight today daily takes gets goes comes come tell tells happening
 once twice again always almost never nobody everyone someone people man men woman women reason reasons explained story""".split())
 
 
@@ -265,9 +267,11 @@ def save(d, rows: list[dict], now: float) -> None:
 def repeats(plan: dict, old: list[dict]) -> str | None:
     """The earlier video with the same subject, even when the words around it are different
     ("Virtual RAM is a lie" = "Why virtual RAM doesn't help")."""
+    filler = {stem(w) for w in FILLER}
+
     def pairs(text):
         ws = [stem(w) for w in words(text) if w not in GENERIC]
-        return set(zip(ws, ws[1:]))
+        return {(a, b) for a, b in zip(ws, ws[1:]) if not (a in filler and b in filler)}  # not "happens to your body"
     new_pairs = pairs(plan.get("topic")) | pairs(plan.get("title"))
     def everything(text):  # common words count too: "3 phone settings to turn off" has no other ones
         return {stem(w) for w in words(text)}
@@ -284,7 +288,7 @@ def repeats(plan: dict, old: list[dict]) -> str | None:
         for a in new:
             for b in (subject(r.get("topic")), subject(r.get("title"))):
                 both = len(a & b)
-                if both >= 2 and both / min(len(a), len(b)) >= .6:
+                if both >= 2 and a & b - filler and both / min(len(a), len(b)) >= .6:
                     return name
     return None
 

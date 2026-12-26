@@ -122,6 +122,7 @@ def manage(cfg: dict, ch: dict, d, yt, llm: LLM, persona: str, max_batch: int = 
     fresh = fresh_videos(d)
     if not fresh:
         return counts
+    brain.mark_own(d)
     me = (ch.get("youtube_title") or "").strip().lower()
     rows = d.query(
         "SELECT c.comment_id, c.text, c.author, v.title FROM comments c LEFT JOIN videos v ON v.youtube_id=c.youtube_id "

@@ -1,5 +1,14 @@
 # Yenilikler
 
+## 2.3.0
+- 🔁 **Aynı konu tekrar video olmuyor:** yapay zekanın kendi önerileri "senin isteğin" sayılıp tekrar kontrolünü atlıyordu. Artık her fikir kanalın eski videolarıyla karşılaştırılıyor, benzeri yapılmışsa seçilmiyor. Senin yazdığın fikirler yine her zaman yapılır.
+- 🖼 **Resim, anlatılan cümleye uyuyor:** çizim o an söylenen şeyi gösteriyor. Uygun çizim yoksa alakasız şekil yerine stok görüntü kullanılıyor. Yeni nesneler ve moleküller eklendi.
+- 🧭 **Video tarzını sıra değil konu belirliyor:** yapay zeka konuya en uygun anlatımı seçiyor, son kullanılan iki tarzı tekrar etmiyor.
+- 🏷 **Daha iyi başlıklar:** en fazla 60 harf, içinde etiket yok, sürekli aynı kelimelerle ("Secret", "Why") başlamıyor. İlk cümle başlıktaki konuyu hemen söylüyor.
+- 📉 **İzlenmeyen kanal uyarısı:** bir kanalın videoları neredeyse hiç izlenmiyorsa uygulama ne yapman gerektiğini söylüyor.
+- ⬆ **Güncelleme haberi:** yeni sürüm artık sadece açılışta değil, 6 saatte bir aranıyor. İnternet yoksa 15 dakika sonra yeniden bakıyor, bulunca bildirim geliyor.
+- 💬 **Yorumlar:** günlük rapor senin kendi yorumlarını ve spam yorumları izleyici isteği saymıyor.
+
 ## 2.2.4
 - 🎨 **Animasyon yarıda kalmıyor:** bir videoda ikinci kez sayı ya da karşılaştırma sahnesi gelince çizim duruyor, video stok görüntüye dönüyordu. Büyüyen nesnelerdeki benzer bir hata da düzeldi.
 - 🧹 **Eski sorun yazısı ekranda kalmıyor:** güncellemeden sonra önceki sürümün hatası siliniyor ve o iş 24 saat beklemeden yeniden deneniyor.

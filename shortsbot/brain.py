@@ -844,11 +844,19 @@ def _trend_text(ins: dict, trends: list[dict], lang: str) -> str:
 
 
 # ---------------------------------------------------------------- report
+def mark_own(d) -> None:
+    """Our own first comments are not viewers. YouTube names their author by @handle, so the text tells."""
+    d.execute("UPDATE comments SET category='own', replied='-' WHERE COALESCE(category,'') != 'own' AND EXISTS "
+              "(SELECT 1 FROM videos v WHERE v.youtube_id=comments.youtube_id AND LENGTH(v.first_comment) > 1 "
+              "AND TRIM(LTRIM(v.first_comment, '✓')) = TRIM(comments.text))")
+
+
 def daily_report(llm: LLM, ch: dict, d: DB, channel_info: dict | None, report_lang: str) -> dict:
     perf = performance_table(d, 30)
     if not perf:
         raise RuntimeError("No uploaded videos to analyse yet.")
     since = time.time() - 3 * 86400
+    mark_own(d)
     comments = d.query(
         "SELECT c.text, c.likes, v.title FROM comments c JOIN videos v ON v.youtube_id=c.youtube_id "
         "WHERE c.fetched_at>=? AND COALESCE(c.category,'') NOT IN ('own','spam','abuse') "

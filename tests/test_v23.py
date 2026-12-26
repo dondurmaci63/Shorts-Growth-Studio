@@ -1,6 +1,7 @@
 """2.3: topics are not repeated, the format fits the topic, clean titles, update checks, silent channels."""
 
 import copy
+import json
 import os
 import sys
 import tempfile
@@ -68,6 +69,32 @@ class TopicTest(Base):
         self.assertEqual(trends.near({"title": "Unlock NFC Magic"}, old), old[0]["title"])
         self.assertIsNone(trends.near({"title": "What Really Works Inside Your Router"}, old))
         self.assertIsNone(trends.near({"title": "The Secret Chemistry of Ice Melters"}, old, "everyday chemistry"))
+
+    def test_ordinary_words_are_not_a_shared_subject(self):
+        for new, old in (("Why You Don't Feel Your Brain", "Why Cats Don't Like Water"),
+                         ("Salt Makes Ice Colder", "Coffee Makes You Alert"),
+                         ("What Your Liver Does Overnight", "How Sharks Sleep Overnight")):
+            self.assertIsNone(trends.near({"title": new}, [{"title": old}]), new)
+        self.assertIsNone(trends.repeats({"topic": "", "title": "What Happens to Your Body When You Sleep"},
+                                         [{"topic": "", "title": "What Happens to Your Body When You Fast"}]))
+
+    def test_our_first_comment_is_not_a_viewer(self):
+        self.old("Glass")
+        self.d.execute("UPDATE videos SET first_comment='✓Which one surprised you?'")
+        for cid, text in (("a", "Which one surprised you?"), ("b", "Do plastic next")):
+            self.d.execute("INSERT INTO comments(comment_id,youtube_id,author,text,likes,fetched_at) VALUES(?,'v1','@x-q1',?,0,?)",
+                           (cid, text, time.time()))
+        brain.mark_own(self.d)
+        self.assertEqual([r["comment_id"] for r in self.d.query("SELECT comment_id FROM comments WHERE category='own'")], ["a"])
+
+    def test_interrupted_owner_idea_is_kept(self):
+        self.old("Why Virtual RAM Is Slowing Down Your Phone")
+        for source in ("strategy", "owner"):
+            self.d.execute("INSERT INTO videos(created_at,topic,title,status,plan_json) VALUES(?,?,?,'interrupted',?)",
+                           (time.time(), "Virtual RAM", "Virtual RAM once more",
+                            json.dumps(dict(PLAN, topic="Virtual RAM", title="Virtual RAM once more", source=source))))
+        kept = mod.Engine._resumable(None, self.d)
+        self.assertEqual(json.loads(kept["plan_json"])["source"], "owner")
 
     def test_repeat_far_back_is_found(self):
         self.old("Virtual RAM is a lie", *[f"Subject{chr(97 + i % 26)}{chr(97 + i // 26)} alone" for i in range(120)])

@@ -578,7 +578,9 @@ class Engine:
     def _resumable(self, d) -> dict | None:
         for v in d.query("SELECT * FROM videos WHERE status='interrupted' AND plan_json IS NOT NULL AND created_at > ? "
                          "AND COALESCE(error_count,0) < 3 ORDER BY priority DESC, id", (time.time() - 2 * 86400,)):
-            same = brain.too_similar(json.loads(v["plan_json"]), d, skip=v["id"], made_only=True)
+            plan = json.loads(v["plan_json"])
+            # the owner's own idea is made even when it resembles an older video
+            same = None if plan.get("source") == "owner" else brain.too_similar(plan, d, skip=v["id"], made_only=True)
             if not same:
                 return v
             log.info("Unfinished video dropped, its subject is already published: %s", v["title"])
