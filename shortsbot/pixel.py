@@ -153,15 +153,19 @@ def _frame_of(look: dict) -> Image.Image | None:
 
 def _art(sc, t: float, scene: dict, look: dict, border) -> Image.Image:
     img = sc.frame(t)
+    sc.view_of = None  # the close-up taken of this frame, so the label lines can follow it
     if type(sc) is KINDS[scene["view"]] and scene["view"] in TECH_VIEWS and scene["view"] != "outside" and sc.pal.hue:
         img = img.convert("RGB", hue_matrix(sc.pal.hue))
     # a view that comes back is also framed differently: closer, then drifting sideways
     # (a number or a comparison has no single part to go closer to, and must stay readable: it keeps its frame)
     if sc.repeat and sc.anchor:
-        if sc.repeat % 2:
-            img = _zoom(img, 1.45, *sc.anchor)
+        if scene["view"] == "molecule":  # a molecule is only itself when it is whole: barely closer
+            sc.view_of = (1.1, W // 2, 180)
+        elif sc.repeat % 2:
+            sc.view_of = (1.45, *sc.anchor)
         else:
-            img = _zoom(img, 1.3, int(105 + 60 * min(1, t / sc.dur)), 200)
+            sc.view_of = (1.3, int(105 + 60 * min(1, t / sc.dur)), 200)
+        img = _zoom(img, *sc.view_of)
     if border is not None and not (look["fr"] == "lens" and scene["view"] in ("outside", "number", "compare", "timeline", "map", "microbe")):
         img.paste(border, (0, 0), border)
     return img
@@ -189,7 +193,11 @@ def _overlay(img, sc, t: float) -> None:
         if not lab or not anchor or t < start or s["view"] == "outside" and i:
             continue
         q = ease((t - start) / .3)
+        if getattr(sc, "view_of", None):
+            x0, y0, x1, y1 = _zoom_box(*sc.view_of)
+            anchor = (int((anchor[0] - x0) * sc.view_of[0]), int((anchor[1] - y0) * sc.view_of[0]))
         ax, ay = max(6, min(236, anchor[0])), max(40, min(300, anchor[1]))
+        off = (ax, ay) != tuple(anchor)  # the part is out of the picture: a plain name, no line to nowhere
         w = text_w(lab, 2)
         if look["lb"] == "banner":  # one plate above the subject, one under it
             y, half = (262, 68)[i], int((w / 2 + 14) * q)
@@ -201,13 +209,16 @@ def _overlay(img, sc, t: float) -> None:
         if look["lb"] == "tag":
             x = max(12, min(230 - w, ax - w / 2))
             y = max(70, ay - 58) if i == 0 else min(262, ay + 34)
+            if s["view"] == "molecule":  # the drawing fills the middle: name it above or below, not across
+                y = (70, 262)[i]
         else:  # leader: at the side, joined to the part with a line
             x = 230 - w if ax > W // 2 else 12
             y = 76 if i == 0 else 258
         ex, ey = x + w / 2, y + (18 if ay > y else -3)
-        d.line((ax, ay, ax + (ex - ax) * q, ay + (ey - ay) * q), fill=INK, width=4)
-        d.line((ax, ay, ax + (ex - ax) * q, ay + (ey - ay) * q), fill=WHITE, width=2)
-        d.ellipse((ax - 3, ay - 3, ax + 3, ay + 3), fill=WHITE, outline=INK)
+        if not off:
+            d.line((ax, ay, ax + (ex - ax) * q, ay + (ey - ay) * q), fill=INK, width=4)
+            d.line((ax, ay, ax + (ex - ax) * q, ay + (ey - ay) * q), fill=WHITE, width=2)
+            d.ellipse((ax - 3, ay - 3, ax + 3, ay + 3), fill=WHITE, outline=INK)
         if q >= 1:
             d.rectangle((x - 5, y - 4, x + w + 5, y + 17), fill=INK)
             d.rectangle((x - 5, y - 4, x + w + 5, y - 3), fill=accent)
@@ -269,10 +280,14 @@ def close_loop(img, opening, scenes: list[dict], q: float, join, shown: list[tup
     return Image.blend(img, opening, ease(q)) if same else join(img, opening, q)
 
 
-def _zoom(img: Image.Image, z: float, cx: int = W // 2, cy: int = 190) -> Image.Image:
+def _zoom_box(z: float, cx: int = W // 2, cy: int = 190) -> tuple:
     w, h = W / z, H / z
     x, y = min(max(cx - w / 2, 0), W - w), min(max(cy - h / 2, 0), H - h)
-    return img.resize((W, H), Image.NEAREST, box=(x, y, x + w, y + h))
+    return x, y, x + w, y + h
+
+
+def _zoom(img: Image.Image, z: float, cx: int = W // 2, cy: int = 190) -> Image.Image:
+    return img.resize((W, H), Image.NEAREST, box=_zoom_box(z, cx, cy))
 
 
 # ------------------------------------------------------------------ whole video

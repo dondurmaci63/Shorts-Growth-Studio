@@ -95,6 +95,48 @@ class LooksTest(unittest.TestCase):
         got = pixel.scenes_for(["Platelets form a clot.", "Red blood cells pass."], [], "cut finger", "life")
         self.assertEqual([(s["view"], s["device"]) for s in got], [("blood", "clot"), ("blood", "flow")])
 
+    def test_an_unknown_object_is_not_replaced_by_the_first_one(self):
+        ai = [{"view": "molecule", "device": "enzyme_blob"}, {"view": "atom", "device": "XX"}, {"view": "organ", "device": "gut"}]
+        got = pixel.scenes_for(["Your stomach squeezes.", "It waits.", "Then it leaves."], ai, "a small thing", "life")
+        self.assertEqual((got[0]["view"], got[0]["device"]), ("organ", "stomach"))
+        self.assertNotIn(("molecule", "water"), [(s["view"], s["device"]) for s in got])
+        self.assertNotIn("atom", [s["view"] for s in got])
+
+    def test_a_label_names_what_is_drawn(self):
+        ai = [{"view": "molecule", "device": "water", "label": x} for x in ("CITRIC ACID", "ENZYMES", "MUSCLES", "OXYGEN")]
+        got = pixel.scenes_for(["One.", "Two.", "Three.", "Four."], ai, "x", "chem")
+        self.assertEqual([(s["device"], s["label"]) for s in got],
+                         [("citric", "CITRIC ACID"), ("protein", "ENZYMES"), ("water", ""), ("water", "OXYGEN")])
+
+    def test_the_thing_of_the_title_is_seen_early(self):
+        sents = ["A small one slips down.", "Your stomach squeezes."]
+        topic = "What if you swallow a coin"
+        got = pixel.scenes_for(sents, [{"view": "organ", "device": "stomach"}], topic, "life")
+        self.assertIn(("tool", "coin"), [(s["view"], s["device"]) for s in got[:2]])
+        got = motion.clean_scenes(sents, [{"view": "hero", "object": "stomach", "object2": "stomach"}], topic)
+        self.assertIn("coin", [s["object"] for s in got[:2]])
+
+    def test_a_chart_needs_a_trend(self):
+        ai = [{"view": "chart", "object": "chart", "object2": "chart"}]
+        flat = motion.clean_scenes(["The door opened."], ai, "x")[0]
+        self.assertEqual((flat["view"], flat["object"] == "chart"), ("hero", False))
+        self.assertEqual(motion.clean_scenes(["Sales grew by 50 percent."], ai, "x")[0]["view"], "chart")
+
+    def test_label_lines_end_on_the_object(self):
+        for name in motion.OBJECTS:
+            x, y = motion.on_object(name, 360, 560, 450, (450, 506))
+            shapes = [s[1] for s in motion._shapes(name, 0)]
+            self.assertTrue(any(motion._covers(p, (x - 360) / 2.25, (y - 560) / 2.25) for p in shapes), name)
+
+    def test_drawings_that_miss_the_sentences_give_way_to_footage(self):
+        script = "Nobody expected it. Silence followed. Then everything changed. All of it vanished."
+        plan = {"topic": "a strange tale", "script": script, "visual_style": "paper"}
+        self.assertLess(visuals.fit({}, plan), .5)
+        self.assertEqual(visuals.settle({}, dict(plan)), "stock")
+        self.assertEqual(visuals.settle({"visual_style": "paper"}, dict(plan)), "paper")
+        good = dict(plan, scenes=[{"view": "hero", "object": "house", "object2": "house"}])
+        self.assertEqual(visuals.settle({}, good), "paper")
+
     def test_same_topic_same_video_and_loop(self):
         for look, size in (("pixel", (270, 480)), ("vector", (720, 1280))):
             _, topic, script = TOPICS[1]

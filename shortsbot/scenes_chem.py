@@ -18,12 +18,41 @@ MOLECULES = {
                 ((0, 1, 1), (0, 2, 1), (0, 3, 1), (0, 4, 1))),
     "sugar": ((("C", -44, -30), ("C", 16, -44), ("C", 52, 4), ("C", 14, 46), ("O", -40, 30), ("O", 40, -92), ("H", -84, -54)),
               ((0, 1, 1), (1, 2, 1), (2, 3, 1), (3, 4, 1), (4, 0, 1), (1, 5, 1), (0, 6, 1))),
+    "ammonia": ((("N", 0, -22), ("H", -62, 24), ("H", 62, 24), ("H", 0, 48)), ((0, 1, 1), (0, 2, 1), (0, 3, 1))),
+    "peroxide": ((("O", -30, 0), ("O", 30, 0), ("H", -68, -46), ("H", 68, 46)), ((0, 1, 1), (0, 2, 1), (1, 3, 1))),
+    "ozone": ((("O", 0, -28), ("O", -66, 24), ("O", 66, 24)), ((0, 1, 2), (0, 2, 1))),
+    "ethanol": ((("C", -50, 12), ("C", 6, -20), ("O", 60, 12), ("H", 98, -18), ("H", -92, -12), ("H", -66, 62),
+                 ("H", -38, -42), ("H", -14, -70), ("H", 40, -66)),
+                ((0, 1, 1), (1, 2, 1), (2, 3, 1), (0, 4, 1), (0, 5, 1), (0, 6, 1), (1, 7, 1), (1, 8, 1))),
+    "acetic": ((("C", -40, 8), ("C", 20, 8), ("O", 34, -54), ("O", 68, 46), ("H", 104, 20), ("H", -92, 8),
+                ("H", -48, -46), ("H", -48, 62)),
+               ((0, 1, 1), (1, 2, 2), (1, 3, 1), (3, 4, 1), (0, 5, 1), (0, 6, 1), (0, 7, 1))),
+    "carbonic": ((("C", 0, 0), ("O", 0, -66), ("O", -56, 34), ("O", 56, 34), ("H", -100, 8), ("H", 100, 8)),
+                 ((0, 1, 2), (0, 2, 1), (0, 3, 1), (2, 4, 1), (3, 5, 1))),
+    # HOOC-CH2-C(OH)(COOH)-CH2-COOH (C6H8O7)
+    "citric": ((("C", 0, 0), ("C", -40, 26), ("C", -76, -2), ("C", 40, 26), ("C", 76, -2), ("C", 0, -44),
+                ("O", -80, -44), ("O", -108, 24), ("O", 80, -44), ("O", 108, 24), ("O", -32, -68), ("O", 32, -68),
+                ("O", 0, 62), ("H", -108, 58), ("H", 108, 58), ("H", 56, -90), ("H", 0, 96),
+                ("H", -62, 58), ("H", -34, 68), ("H", 62, 58), ("H", 34, 68)),
+               ((0, 1, 1), (1, 2, 1), (0, 3, 1), (3, 4, 1), (0, 5, 1), (2, 6, 2), (2, 7, 1), (4, 8, 2), (4, 9, 1),
+                (5, 10, 2), (5, 11, 1), (0, 12, 1), (7, 13, 1), (9, 14, 1), (11, 15, 1), (12, 16, 1),
+                (1, 17, 1), (1, 18, 1), (3, 19, 1), (3, 20, 1))),
+    # a protein (or enzyme): one chain of building blocks, folded up
+    "protein": (tuple((("aa", "ab", "ac")[i % 3], x, y) for i, (x, y) in enumerate(
+                    ((-96, 62), (-66, 76), (-36, 60), (-48, 28), (-82, 16), (-86, -20), (-60, -46), (-26, -38),
+                     (-10, -6), (18, 14), (34, 46), (66, 56), (88, 30), (70, 2), (40, -14), (30, -48), (52, -74),
+                     (86, -66)))),
+                tuple((i, i + 1, 1) for i in range(17))),
 }
+# colours of the building blocks of a protein: not elements, so they carry no letter
+ATOMS_CHAIN = {"aa": (168, 110, 240), "ab": (90, 210, 110), "ac": (240, 210, 60)}
 
 
 def atom_ball(d, x, y, r, sym):
-    col = ATOMS.get(sym, (150, 160, 200))
+    col = ATOMS.get(sym) or ATOMS_CHAIN.get(sym, (150, 160, 200))
     ball(d, x, y, r, col)
+    if sym in ATOMS_CHAIN:
+        return
     k = 2 if r >= 14 else 1
     text(d, x - text_w(sym, k) / 2, y - 3 * k, sym, INK if is_light(col) else WHITE, k, None)
 
@@ -80,7 +109,8 @@ class Molecule(Scene):
                 d.line((x0, y0 + off, x1, y1 + off), fill=INK, width=9)
                 d.line((x0, y0 + off, x1, y1 + off), fill=(214, 220, 236), width=5)
         for (sym, _, _), (x, y) in zip(atoms, pts):
-            atom_ball(d, x, y, 17 if sym == "H" else 25, sym)
+            big = len(atoms) > 12
+            atom_ball(d, x, y, (10 if big else 17) if sym == "H" else 15 if big else 25, sym)
         if self.ev == "water":
             for i in range(10):
                 q = (t * .7 + i / 10) % 1
@@ -250,7 +280,7 @@ class Flame(Scene):
 
 
 class Sample(Scene):
-    """The thing the reaction happens to, seen close up: an iron nail, an ice cube, a salted road, a metal coin."""
+    """The thing the reaction happens to, seen close up: an iron nail, an ice cube, a salted road, a lemon."""
 
     def prepare(self):
         img = self.backdrop()
@@ -283,6 +313,19 @@ class Sample(Scene):
                 q = (t + i * .2) % 1
                 ball(d, 135 - s + 12 + i * s * .45, 262 - s + q * s, 3, WHITE)
             self.anchor, self.anchor2 = (150 + dx, int(262 - s) + dy), (100, 262)
+        elif self.dev == "lemon":  # a whole lemon and a cut half, the juice dripping
+            yellow, pale = (250, 214, 60), (255, 244, 170)
+            d.ellipse((34 + dx, 132 + dy, 176 + dx, 240 + dy), fill=yellow, outline=INK, width=4)
+            d.polygon([(172 + dx, 172 + dy), (192 + dx, 186 + dy), (172 + dx, 200 + dy)], fill=yellow, outline=INK)
+            d.ellipse((64 + dx, 148 + dy, 112 + dx, 170 + dy), fill=pale)
+            d.ellipse((132, 176, 236, 280), fill=yellow, outline=INK, width=4)
+            d.ellipse((141, 185, 227, 271), fill=pale)
+            for i in range(8):
+                d.pieslice((148, 192, 220, 264), i * 45 + 5, i * 45 + 40, fill=(255, 226, 90))
+            for i in range(4):
+                q = (t * .8 + i / 4) % 1
+                ball(d, 150 + i * 22, 272 + q * 34, 3, pale)
+            self.anchor, self.anchor2 = (184, 228), (90 + dx, 186 + dy)
         else:  # an iron nail that rusts
             rust = ease(k * 1.3) if self.ev not in ("off", "block") else .1
             iron = (170, 180, 200)

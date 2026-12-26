@@ -84,8 +84,36 @@ def settle(ch: dict, plan: dict) -> str:
     want = plan.get("visual_style")
     if want not in options:
         want = guess(f"{plan.get('topic', '')} {plan.get('title', '')} {plan.get('script', '')}", options)
+    if want in DRAWN:
+        fits = {want: fit(ch, plan, want)}
+        if fits[want] < MIN_FIT:  # another drawing style may know the things this video is about
+            fits.update((x, fit(ch, plan, x)) for x in DRAWN if x in options and x != want)
+            best = max(fits, key=fits.get)
+            log.info("%s drawings would match %d%% of the sentences, %s %d%%", want, fits[want] * 100, best, fits[best] * 100)
+            want = "stock" if fits[best] < MIN_FIT and "stock" in options else best
+        plan["_fit"] = round(max(fits.values()), 2)
     plan["visual_style"] = want
     return want
+
+
+MIN_FIT = .65
+
+
+def scenes_of(ch: dict, plan: dict, look: str, sentences: list[str]) -> list[dict]:
+    topic, planned = f"{plan.get('topic', '')} {plan.get('title', '')}", plan.get("scenes") or []
+    if look != "pixel":
+        return motion.clean_scenes(sentences, planned, topic)
+    planned = [dict(x, device=x.get("object")) for x in planned if isinstance(x, dict)]
+    return pixel.scenes_for(sentences, planned, topic, pixel.theme_of(f"{topic} {plan.get('script', '')}", ch))
+
+
+def fit(ch: dict, plan: dict, look: str | None = None) -> float:
+    """0..1: the share of sentences whose picture is what the AI asked for or what the sentence names."""
+    sentences = pixel.split_sentences(plan.get("script") or "")
+    if not sentences:
+        return 1.0
+    scenes = scenes_of(ch, plan, look or plan.get("visual_style") or "vector", sentences)
+    return sum(bool(s.get("fit")) for s in scenes) / len(scenes)
 
 
 def draw(cfg: dict, ch: dict, plan: dict, narration: Path, srt: str, out: Path, on_progress=None,
@@ -104,18 +132,13 @@ def draw(cfg: dict, ch: dict, plan: dict, narration: Path, srt: str, out: Path, 
         raise RuntimeError("no voice timings for the animation")
     sentences = pixel.split_sentences(plan["script"])
     starts = pixel.cut_points(cues, sentences, dur)
-    topic, planned = f"{plan.get('topic', '')} {plan.get('title', '')}", plan.get("scenes") or []
+    topic = f"{plan.get('topic', '')} {plan.get('title', '')}"
     threads = max(1, min(16, int(cfg.get("moneyprinter", {}).get("threads", 2) or 2)))
     seed = zlib.crc32(topic.encode()) % 1000
     theme = pixel.theme_of(f"{topic} {plan['script']}", ch)
     design = pixel.design(theme, seed, recent)
-    font = None
-    if look == "pixel":
-        planned = [dict(x, device=x.get("object")) for x in planned if isinstance(x, dict)]
-        scenes = pixel.scenes_for(sentences, planned, topic, theme)
-    else:
-        scenes = motion.clean_scenes(sentences, planned, topic)
-        font = edit.font_choice(cfg, ch, style.resolve(ch))[0]
+    scenes = scenes_of(ch, plan, look, sentences)
+    font = None if look == "pixel" else edit.font_choice(cfg, ch, style.resolve(ch))[0]
     scenes, starts = _pace(scenes, starts, dur)
     plan["_sounds"] = scene_sounds(look, scenes, starts, dur)
     drawproc.render({"ffmpeg": ffmpeg, "look": look, "scenes": scenes, "starts": starts, "dur": dur, "out": str(out),

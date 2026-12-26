@@ -196,6 +196,7 @@ class Organ(Scene):
 
     def o_bone(self, img, d, t, k, cx, cy, beat):
         col = (238, 232, 208)
+        self.anchor, self.anchor2 = (cx + 34, cy - 10), (cx - 40, cy + 10)
         for s in (-1, 1):
             for o in (-1, 1):
                 ball(d, cx + s * 80, cy + o * 18, 24, col)

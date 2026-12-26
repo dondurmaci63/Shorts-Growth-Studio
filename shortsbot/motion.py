@@ -20,7 +20,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
-from .choose import EVENTS, _EVENT_WORDS, _match, theme_of
+from .choose import EVENTS, _EVENT_WORDS, _match, chem_label, plain, theme_of
 from .items import *  # noqa: F403 - colours and the object library
 from .items_world import OBJECTS
 from .pixel import FPS, LOOP_FRAMES, change, close_loop, ease, encode, mix
@@ -224,6 +224,26 @@ def back(x):
     return 1 + 2.7 * x ** 3 + 1.7 * x ** 2
 
 
+def _covers(pts, x, y) -> bool:
+    inside = False
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
+        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) / (y1 - y0) * (x1 - x0):
+            inside = not inside
+    return inside
+
+
+def on_object(name: str, x: float, y: float, size: float, point: tuple, t: float = 0.0) -> tuple:
+    """The wanted end of a label line if the object is drawn there, else the middle of its nearest shape."""
+    k = max(size, 1) / 200
+    shapes = [s[1] for s in _shapes(name, int(t * 15) % 900)]
+    u, v = (point[0] - x) / k, (point[1] - y) / k
+    if not any(_covers(pts, u, v) for pts in shapes):
+        mids = [(sum(a for a, _ in pts) / len(pts), sum(b for _, b in pts) / len(pts)) for pts in shapes]
+        solid = [m for m, pts in zip(mids, shapes) if _covers(pts, *m)]
+        u, v = min(solid or mids, key=lambda m: (m[0] - u) ** 2 + (m[1] - v) ** 2)
+    return x + u * k, y + v * k
+
+
 class Shot:
     def __init__(self, spec: dict, dur: float, idx: int, look: str, p: Painter, design: dict | None = None):
         design = design or DEFAULT_DESIGN
@@ -262,7 +282,6 @@ class Shot:
     # -- views
     def hero(self, p, t, k, pop, x=CX, y=CY, size=450, name=None):
         name, ev = name or self.a, self.ev
-        self.anchor = (x + size * .2, y - size * .12)
         rot, tint = math.sin(t * 1.6) * .05, None
         if self.move == "sway":
             x += math.sin(t * 1.9) * 22
@@ -311,6 +330,7 @@ class Shot:
                 xx = W - (t * 1300 + i * 211) % (W + 300)
                 p.d.rounded_rectangle((xx, yy, xx + ln, yy + 8), 4, fill=(255, 255, 255, 150))
         p.item(name, x, y, s, t, rot, tint=tint)
+        self.anchor = on_object(name, x, y, s, (x + s * .2, y - s * .12), t)
         self._effect(p, x, y, size, t, k)
 
     def _glow(self, p, x, y, size, t):
@@ -402,7 +422,7 @@ class Shot:
     def inside(self, p, t, k, pop):
         """The object, and a magnifier circle that opens to show what is inside it."""
         p.item(self.a, CX - 90, CY - 70, 400 * pop, t, math.sin(t * 1.5) * .03)
-        self.anchor = (CX - 130, CY - 150)
+        self.anchor = on_object(self.a, CX - 90, CY - 70, 400, (CX - 130, CY - 150), t)
         q = back((t - .35) / .5) if t > .35 else 0
         if q > .02:
             x, y, r = CX + 130, CY + 150, 172 * q
@@ -458,7 +478,8 @@ class Shot:
         p.item(self.b, x1, y1, 290 * q2, t + .4, tint=(DGREY, .55) if self.ev in ("block", "off") else None)
         if self.ev in ("block", "off") and t > .8:
             p.item("cross", *at(.5), 130 * back((t - .8) / .3), t)
-        self.anchor, self.anchor2 = (x0 + 40, y0 - 60), (x1 - 30, y1 + 60)
+        self.anchor = on_object(self.a, x0, y0, 290, (x0 + 40, y0 - 60), t)
+        self.anchor2 = on_object(self.b, x1, y1, 290, (x1 - 30, y1 + 60), t)
 
     def compare(self, p, t, k, pop):
         v = self.nums[:2] if len(self.nums) >= 2 and max(self.nums[:2]) > 0 else None
@@ -592,6 +613,15 @@ def _c(x, y, r):
 
 # ------------------------------------------------------------------ choosing scenes
 _OBJECT_WORDS = (
+    ("lemon", r"\blemons?\b|\blimon"), ("vending_machine", r"vending|automat\b"),
+    ("burger", r"burger|sandwich|\bfoods?\b|\bmeals?\b|\beat(?:s|ing|en)?\b|lunch|dinner|restaurant|yemek"),
+    ("bottle", r"\bbottles?\b|soda|sise"), ("glass", r"\bglass of\b|\bdrinks?\b|bardak"), ("cup", r"\bcups?\b|coffee|\btea\b|kahve"),
+    ("door", r"\bdoors?\b|\bkapi"), ("knife", r"\bkni(?:fe|ves)\b|bicak"), ("skull", r"skull|\bdeath|\bdied\b|poison|olum|zehir"),
+    ("horse", r"\bhorses?\b|\bat(?:lar|li)\b"), ("train", r"\btrains?\b|railway|railroad|\btren"),
+    ("cannon", r"\bcannons?\b|\bguns?\b|artillery|\btoplar"), ("medal", r"\bmedals?\b|champion|olympic|madalya"),
+    ("runner", r"\brun(?:s|ner|ners|ning)?\b|marathon|\brac(?:e|ed|ing)\b|kosu"),
+    ("stomach", r"stomach|digest|\bgut\b|mide|sindir"),
+    ("coin", r"\bcoins?\b|swallow\w* (?:\w+ )?money|\bpara(?:yi)?\b"),
     ("dna", r"\bdna\b|\bgenes?\b"), ("bacterium", r"bacteri|germ|microbe|bakteri"), ("lungs", r"\blungs?\b|breath|akciger"),
     ("heart", r"\bheart\b|kalp"), ("bone", r"\bbones?\b|skeleton|kemik"), ("cell", r"\bcells?\b(?! tower)|hucre"),
     ("leaf", r"\blea(?:f|ves)\b|photosynth|yaprak"), ("tree", r"\btrees?\b|\broots?\b|trunk|agac"), ("fish", r"\bfish|balik"),
@@ -637,7 +667,7 @@ def prompt_rules() -> str:
         " the last scene shows the same object as the first so the video loops.\n"
         "  view: hero (one object and an event) / inside (object, and object2 is what is inside or behind it) / flow"
         " (something goes from object to object2) / compare (object against object2) / number (one number from the script in"
-        " value) / chart (rises, or falls with event slow) / many (the object multiplies) / cycle (object and object2 in a loop).\n"
+        " value) / chart (only for a sentence about a number or a rise; falls with event slow) / many (the object multiplies) / cycle (object and object2 in a loop).\n"
         f"  object, object2: only from this list: {', '.join(OBJECTS)}.\n"
         "  label, label2, time, value: as described for pixel.\n"
     )
@@ -647,8 +677,17 @@ def prompt_rules() -> str:
 _THEME_OBJECTS = {"tech": ("phone", "chip"), "life": ("cell", "dna"), "chem": ("atom", "molecule"), "history": ("scroll", "map")}
 
 
+# things a title can be about: one of the first two scenes must show it
+_MAIN_THINGS = ("coin", "lemon", "vending_machine", "burger", "bottle", "cup", "door", "knife", "skull", "horse", "train",
+                "cannon", "medal")
+# a chart needs a sentence that speaks of a number or of something going up or down; a year alone is not one
+_YEAR = r"\b(?:1[5-9]|20)\d\d\b(?! ?(?:%|percent))"
+_TREND = (r"\d|percent|%|million|billion|\bris(?:e|es|ing)\b|\brose\b|grow|grew|increas|decreas|\b(?:f[ae]ll(?:s|ing)?|drop(?:s|ped|ping)?) (?:by|to)\b|"
+          r"doubl|tripl|\bmore\b|\bless\b|fewer|sales|market|\bart(?:ti|is|iyor)|\bazal|yuzde")
+
+
 def object_for(text: str, default: str = "phone") -> str:
-    s = text.lower()
+    s = plain(text)
     return next((n for n, rx in _OBJECT_WORDS if re.search(rx, s)), default)
 
 
@@ -663,10 +702,17 @@ def clean_scenes(sentences: list[str], planned: list | None, topic: str = "") ->
     n = len(sentences)
     for i, s in enumerate(sentences):
         p = planned[min(len(planned) - 1, i * len(planned) // max(1, n))] if planned else {}
+        trend = bool(re.search(_TREND, re.sub(_YEAR, "", plain(s))))
         a = p.get("object") if p.get("object") in ITEMS else object_for(s, main)
+        if a == "chart" and not trend:
+            a = object_for(s, main) if object_for(s, main) != "chart" else base
         b = p.get("object2") if p.get("object2") in ITEMS else next(
             (x for x in (object_for(s, main), main, other, base) if x != a), "globe")
+        if b == "chart" and not trend:
+            b = other if other != a else base
         view = p.get("view") if p.get("view") in VIEWS else ("hero" if i in (0, n - 1) else order[i % 5])
+        if view == "chart" and not trend:
+            view = "hero"
         ev = p.get("event") if p.get("event") in EVENTS else _match(_EVENT_WORDS, s, "idle")
         sc = {"view": view, "object": a, "object2": b, "event": ev,
               **{k: re.sub(r"\s+", " ", str(p.get(k) or "")).strip()[:20] for k in ("label", "label2", "time", "value")}}
@@ -676,8 +722,25 @@ def clean_scenes(sentences: list[str], planned: list | None, topic: str = "") ->
             sc["view"] = "number" if m else "hero"
         if out and [out[-1][q] for q in ("view", "object", "event")] == [sc[q] for q in ("view", "object", "event")]:
             sc["view"] = {"hero": "inside", "inside": "flow", "flow": "hero"}.get(sc["view"], "hero")
+        for key, obj in (("label", a), ("label2", b)):  # the generic molecule and atom carry only chemistry names
+            if obj in ("molecule", "atom"):
+                kind, subject = ("atom", "O") if obj == "atom" else ("molecule", "water")
+                if not chem_label(sc[key], kind, subject)[2]:
+                    sc[key] = ""
+        sc["fit"] = p.get("object") == a or object_for(s, "") == a or object_for(topic, "") == a
         out.append(sc)
+    _show_main_thing(out, sentences, topic)
     return out
+
+
+def _show_main_thing(out: list[dict], sentences: list[str], topic: str) -> None:
+    """The coin or lemon of the title is seen in the first or second scene, whatever was planned."""
+    thing = next((n for n, rx in _OBJECT_WORDS if n in _MAIN_THINGS and re.search(rx, plain(topic))), "")
+    if not thing or any(thing in (x["object"], x["object2"]) for x in out[:2]) or not out:
+        return
+    rx = dict(_OBJECT_WORDS)[thing]
+    i = next((i for i in range(min(2, len(out))) if re.search(rx, plain(sentences[i]))), 0)
+    out[i].update(object=thing, label="", fit=True, view="hero" if out[i]["view"] == "chart" else out[i]["view"])
 
 
 # ------------------------------------------------------------------ whole video

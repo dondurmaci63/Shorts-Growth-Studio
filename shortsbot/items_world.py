@@ -427,4 +427,197 @@ def crown(s, t):
         s.ball(x, 24, 12, col)
 
 
+# --- food and everyday things
+@item
+def lemon(s, t):
+    s.oval(-6, 0, 80, 60, GOLD, 30)
+    s.poly([(68, -16), (96, 0), (68, 16)], GOLD, 6)
+    s.oval(-34, -26, 26, 13, (255, 232, 130), 3)
+    s.poly([(-20, -58), (8, -94), (46, -80), (18, -56)], GREEN, 6)
+
+
+@item
+def burger(s, t):
+    s.oval(0, -14, 86, 66, (232, 160, 76), 30, 180, 360)
+    for x, y in ((-44, -44), (-8, -60), (30, -48), (8, -32), (52, -28), (-58, -26)):
+        s.oval(x, y, 7, 4, CREAM, 3)
+    s.poly([(-92, -14), (92, -14), (76, 6), (48, -4), (20, 10), (-14, -4), (-46, 10), (-72, -4)], GREEN, 8)
+    s.rect(-84, 4, 84, 32, BROWN, 12, 18)
+    s.poly([(-80, 4), (80, 4), (42, 26)], GOLD, 4)
+    s.rect(-86, 36, 86, 70, (232, 160, 76), 16, 26)
+
+
+@item
+def bottle(s, t):
+    s.rect(-18, -96, 18, -76, RED, 4, 20)
+    s.rect(-14, -78, 14, -40, SKY, 0, 18)
+    s.rect(-42, -48, 42, 94, SKY, 24, 30)
+    s.rect(-42, -4, 42, 48, WHITE, 0, 4)
+    s.oval(0, 22, 18, 18, BLUE, 3)
+    s.rect(-30, -34, -20, -12, WHITE, 4, 3)
+
+
+@item
+def cup(s, t):
+    s.ring(52, 16, 28, WHITE, 14, -100, 100)
+    s.poly([(-62, -30), (58, -30), (42, 80), (-46, 80)], WHITE, 32)
+    s.oval(-2, -30, 60, 12, BROWN, 4)
+    s.rect(-78, 82, 74, 94, LGREY, 5, 8)
+    for i, x in enumerate((-30, 0, 30)):
+        w = math.sin(t * 3 + i * 2) * 8
+        s.line([(x, -50), (x + w, -68), (x - w, -88)], LGREY, 7)
+
+
+@item
+def glass(s, t):
+    s.poly([(-58, -82), (58, -82), (40, 90), (-40, 90)], (214, 240, 255), 24)
+    s.poly([(-49, -38), (49, -38), (36, 80), (-36, 80)], SKY, 4)
+    s.line([(14, -96), (-10, 60)], RED, 9)
+    for i in range(4):
+        y = 66 - (t * 40 + i * 28) % 96
+        s.oval(-18 + i * 12, y, 5, 5, WHITE, 3)
+
+
+@item
+def door(s, t):
+    s.rect(-66, -98, 66, 94, BROWN, 3, 34)
+    s.rect(-52, -84, 52, 94, (196, 132, 80), 2, 6)
+    for y in (-68, 14):
+        z = s.z
+        s.rect(-34, y, 34, y + 58, BROWN, 4, 4)
+        s.z = z
+    s.ball(36, 6, 9, GOLD)
+
+
+@item
+def vending_machine(s, t):
+    s.rect(-70, -98, 70, 92, RED, 8, 40)
+    s.rect(-56, -84, 24, 34, (214, 240, 255), 4, 4)
+    for r in range(3):
+        for c in range(3):
+            z = s.z
+            s.rect(-48 + c * 25, -72 + r * 36, -32 + c * 25, -48 + r * 36, (GOLD, GREEN, PURPLE)[(r + c) % 3], 4, 4)
+            s.z = z
+    s.rect(34, -80, 58, -44, INK, 3, 4)
+    for y in (-28, -10, 8):
+        z = s.z
+        s.oval(46, y, 6, 6, WHITE, 3)
+        s.z = z
+    s.rect(-52, 50, 28, 76, INK, 4, 4)
+    for x in (-56, 34):
+        z = s.z
+        s.rect(x, 92, x + 22, 100, INK, 2, 6)
+        s.z = z
+
+
+@item
+def knife(s, t):
+    s.poly([(-16, 24), (-16, -96), (4, -78), (18, -50), (22, 24)], LGREY, 14)
+    s.line([(-6, -76), (-6, 18)], WHITE, 5)
+    s.rect(-26, 22, 32, 36, GREY, 4, 16)
+    s.rect(-19, 36, 25, 96, BROWN, 14, 20)
+    for y in (52, 76):
+        z = s.z
+        s.oval(3, y, 6, 6, GOLD, 3)
+        s.z = z
+
+
+@item
+def skull(s, t):
+    s.oval(0, -20, 74, 68, CREAM, 30)
+    s.rect(-42, 24, 42, 78, CREAM, 14, 6)
+    for x in (-30, 30):
+        z = s.z
+        s.oval(x, -12, 20, 23, INK, 4)
+        s.z = z
+    s.poly([(0, 12), (-11, 34), (11, 34)], INK, 4)
+    for x in (-24, -8, 8, 24):
+        s.line([(x, 52), (x, 76)], INK, 5)
+
+
+# --- travel, war, sport, body
+@item
+def horse(s, t):
+    for i, x in enumerate((-50, -26, 26, 48)):
+        swing = math.sin(t * 6 + i * 2) * 10
+        s.line([(x, 22), (x + swing, 86)], mix(BROWN, INK, .3), 14)
+    s.line([(-64, -4), (-90, 12), (-94, 48)], HAIR, 16)
+    s.oval(-8, 8, 66, 34, BROWN, 22)
+    s.poly([(22, -6), (48, -72), (70, -66), (56, 18)], BROWN, 8)
+    s.poly([(44, -76), (68, -86), (98, -48), (86, -34), (56, -48)], BROWN, 8)
+    s.poly([(52, -78), (56, -98), (66, -82)], BROWN, 4)
+    s.line([(46, -72), (26, -10)], HAIR, 13)
+    s.oval(68, -66, 5, 5, INK, 3)
+
+
+@item
+def train(s, t):
+    s.rect(-98, 56, 98, 66, DGREY, 0, 8)
+    for q in range(3):
+        k = (t * .5 + q / 3) % 1
+        z = s.z
+        s.oval(46 - k * 64, -78 - k * 20, 9 + 14 * k, 9 + 11 * k, LGREY, 4)
+        s.z = z
+    s.rect(36, -66, 60, -28, INK, 2, 14)
+    s.rect(-90, -62, -26, 36, RED, 6, 34)
+    s.rect(-28, -30, 76, 36, TEAL, 18, 30)
+    s.rect(-78, -48, -40, -14, SKY, 4, 4)
+    s.poly([(74, 10), (98, 56), (74, 56)], GOLD, 10)
+    for x, r in ((-60, 26), (0, 19), (48, 19)):
+        z = s.z
+        s.oval(x, 58 - r + 12, r, r, INK, 10)
+        s.oval(x, 58 - r + 12, r * .4, r * .4, LGREY, 3)
+        s.z = z
+
+
+@item
+def cannon(s, t):
+    s.poly([(-68, 0), (-52, -30), (88, -62), (98, -24), (-40, 30)], DGREY, 26)
+    s.line([(84, -66), (96, -20)], INK, 12)
+    s.poly([(-24, 14), (-96, 76), (-74, 84), (4, 30)], BROWN, 14)
+    s.oval(-6, 40, 50, 50, BROWN, 14)
+    s.oval(-6, 40, 38, 38, (196, 132, 80), 3)
+    for i in range(4):
+        a = i * math.pi / 4
+        z = s.z
+        s.line([(-6 - math.cos(a) * 38, 40 - math.sin(a) * 38), (-6 + math.cos(a) * 38, 40 + math.sin(a) * 38)], BROWN, 7)
+        s.z = z
+    s.oval(-6, 40, 11, 11, INK, 4)
+    s.ball(70, 72, 17, INK)
+
+
+@item
+def medal(s, t):
+    s.poly([(-62, -96), (-24, -96), (16, -8), (-18, 6)], BLUE, 10)
+    s.poly([(62, -96), (24, -96), (-16, -8), (18, 6)], RED, 10)
+    s.oval(0, 36, 58, 58, ORANGE, 20)
+    s.oval(0, 36, 46, 46, GOLD, 4)
+    s.poly([(0, 4), (9, 26), (32, 27), (14, 42), (21, 66), (0, 52), (-21, 66), (-14, 42), (-32, 27), (-9, 26)], WHITE, 6)
+
+
+@item
+def runner(s, t):
+    a = math.sin(t * 9) * 16
+    s.line([(-4, -30), (-34, -8 + a), (-58, -28 + a)], SKIN, 14)
+    s.line([(-10, 22), (-42 + a, 50), (-76 + a, 48)], INK, 18)
+    s.line([(14, -34), (-10, 26)], RED, 36)
+    s.line([(-6, 24), (34 - a, 44), (30 - a, 88), (48 - a, 90)], INK, 18)
+    s.line([(14, -30), (46, -8 - a), (66, -34 - a)], SKIN, 14)
+    s.oval(32, -66, 23, 23, SKIN, 12)
+    s.oval(30, -76, 24, 15, HAIR, 4, 180, 360)
+    for y in (-20, 10, 40):
+        s.line([(-96, y), (-74, y)], LGREY, 6)
+
+
+@item
+def stomach(s, t):
+    s.line([(-18, -98), (-16, -46)], PINK, 24)
+    s.line([(52, 46), (84, 62), (88, 94)], PINK, 22)
+    s.poly([(-30, -52), (6, -62), (16, -34), (48, -48), (78, -22), (78, 22), (56, 56), (12, 74), (-36, 68), (-60, 44),
+            (-44, 30), (-18, 36), (8, 24), (-4, -6), (-28, -30)], PINK, 26)
+    s.poly([(-42, 42), (-14, 46), (22, 34), (60, 22), (48, 50), (12, 64), (-30, 60)], (190, 214, 70), 4)
+    for i in range(5):
+        s.oval(-24 + i * 17, 46 - (t * 18 + i * 9) % 22, 4, 4, (232, 244, 140), 3)
+
+
 OBJECTS = tuple(sorted(ITEMS))
