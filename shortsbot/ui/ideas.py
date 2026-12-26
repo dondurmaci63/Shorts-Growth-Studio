@@ -101,7 +101,7 @@ class IdeasPage(Page):
 
     def _from_idea(self) -> None:
         for iid in self.ideas.selection():
-            self._queue(self.ideas.set(iid, "text"), "comment")
+            self._queue(self.ideas.set(iid, "text"), "you")
             self._db().execute("UPDATE ideas SET used=1 WHERE id=?", (int(iid),))
 
     def _scan(self) -> None:

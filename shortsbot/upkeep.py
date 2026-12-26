@@ -65,6 +65,21 @@ def health_check(d, yt, lang: str) -> list[str]:
     return new
 
 
+# ------------------------------------------------------------------ nobody sees the channel
+STUCK_VIDEOS, STUCK_VIEWS = 8, 20
+
+
+def no_views(ch: dict, d, lang: str) -> list[str]:
+    """Many public videos and nearly no views at all is not about one video. Told once a month."""
+    rows = [r for r in brain.performance_table(d, 30) if r["hours_live"] >= 24 and r["views"] is not None]
+    views = sum(r["views"] for r in rows)
+    if len(rows) < STUCK_VIDEOS or views >= STUCK_VIEWS:
+        return []
+    return _alert(d, f"noviews:{time.strftime('%Y-%m')}", "high", "views",
+                  t("al_noviews", lang).format(n=len(rows), views=views), t("al_noviews_d", lang),
+                  "https://studio.youtube.com")
+
+
 # ------------------------------------------------------------------ playlists
 PL_SCHEMA = {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {
     "id": {"type": "string"}, "playlist": {"type": "string"}}, "required": ["id", "playlist"],
@@ -161,10 +176,11 @@ def run(cfg: dict, ch: dict, d, yt, mpt, lang: str) -> list[str]:
     cleanup(cfg, d, mpt)
     if yt is None:
         return new
+    new += no_views(ch, d, lang)
     error = None
     if ch.get("health_check", True):
         try:
-            new = health_check(d, yt, lang)
+            new += health_check(d, yt, lang)
         except Exception as e:  # noqa: BLE001
             error = e
     if ch.get("auto_playlists", True) and quota.can_spend(600, cfg["schedule"].get("quota_limit", 10000)):

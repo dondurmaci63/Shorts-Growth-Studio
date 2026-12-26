@@ -69,6 +69,8 @@ al_gone|Video not found on YouTube: {title}|Video YouTube'da bulunamadı: {title
 al_rejected|Rejected: {title} ({reason})|Reddedildi: {title} ({reason})
 al_age|Age-restricted: {title}|Yaş sınırı kondu: {title}
 al_blocked|Blocked in {n} countries: {title}|{n} ülkede engellendi: {title}
+al_noviews|YouTube is barely showing this channel: {n} videos, {views} views|YouTube bu kanalı neredeyse hiç göstermiyor: {n} video, {views} izlenme
+al_noviews_d|Don't delete or re-upload videos. In YouTube Studio check Settings > Channel > Feature eligibility (verify your phone number) and look for warnings. Keep uploading; if nothing changes in 2 weeks, use Help > Send feedback in Studio.|Videoları silme, yeniden yükleme. YouTube Studio'da Ayarlar > Kanal > Özellik uygunluğu bölümünden telefonunu doğrula ve uyarı var mı bak. Yüklemeye devam et; 2 haftada değişmezse Studio'da Yardım > Geri bildirim gönder'i kullan.
 al_hidden|No longer public: {title}|Artık herkese açık değil: {title}
 pl_desc|Every video of this topic from {name}, in one place.|{name} kanalının bu konudaki tüm videoları tek yerde.
 job_produce|making a video|video üretimi

@@ -194,6 +194,7 @@ T: dict[str, tuple[str, str]] = {
     "bug_hint": ("Ne oldu? Kısaca yaz. Anahtarların gönderilmez.", "What happened? Write briefly. Your keys are never sent."),
     "bug_logs": ("Son kayıtları da ekle", "Attach the recent log"), "send": ("Gönder", "Send"), "bug_sent": ("Gönderildi, teşekkürler.", "Sent, thank you."),
     "up_to_date": ("Program güncel.", "The app is up to date."), "update_ready": ("Güncelleme var", "Update available"),
+    "update_tray": ("Yeni sürüm hazır: {v}. Pencereyi açıp Güncelle'ye bas.", "New version ready: {v}. Open the window and press Update."),
     "update_ask": ("Yeni sürüm: {v}\n\n{notes}\n\nŞimdi kurulsun mu? Program kapanıp açılacak.", "New version: {v}\n\n{notes}\n\nInstall now? The app will restart."),
     "downloading": ("Güncelleme indiriliyor…", "Downloading the update…"), "whats_new": ("Yenilikler", "What's new"),
     "quit_busy": ("Bir iş sürüyor. Yine de kapatılsın mı?", "A job is running. Quit anyway?"),

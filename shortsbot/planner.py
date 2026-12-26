@@ -26,7 +26,8 @@ _TECH = re.compile(r"\btech|technolog|software|gadget|computer|smartphone|\bphon
 
 
 def is_tech(ch: dict) -> bool:
-    return str(ch.get("category_id")) == "28" or bool(_TECH.search(f"{ch.get('name', '')} {ch.get('niche', '')}"))
+    """By name and subject: YouTube's category 28 is "Science & Technology", so biology has it too."""
+    return bool(_TECH.search(f"{ch.get('name', '')} {ch.get('niche', '')}"))
 
 
 def count(ch: dict, d) -> int:

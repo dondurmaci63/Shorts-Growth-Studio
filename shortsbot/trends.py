@@ -44,6 +44,16 @@ real truth slow slower slowing down stop stopped turn turning off setting settin
 teknoloji telefon telefonun cihaz uygulama gizli gerçek""".split())
 
 
+# filler of titles: shared by two titles it says nothing about their subject
+FILLER = set("""inside work works working secretly really without within way ways live lives living ate eat eats kill kills killed
+could would every first last ever even still new old big small huge tiny strange weird crazy insane amazing surprising happen
+happens happened cause causes change changes changed turn turns turned create creates created build builds built find finds found
+hide hides hiding need needs keep keeps look looks see show shows start starts body human history science while during before
+after against between behind under around near back away right wrong better worse truth lie lies myth popular ancient modern
+simple easy hard long short high low hot cold million billion thousand second seconds minute minutes hour hours century
+once twice again always almost never nobody everyone someone people man men woman women reason reasons explained story""".split())
+
+
 def words(text: str) -> list[str]:
     """Meaningful words in order, lower case, without filler and hashtags signs."""
     out = []
@@ -259,9 +269,16 @@ def repeats(plan: dict, old: list[dict]) -> str | None:
         ws = [stem(w) for w in words(text) if w not in GENERIC]
         return set(zip(ws, ws[1:]))
     new_pairs = pairs(plan.get("topic")) | pairs(plan.get("title"))
+    def everything(text):  # common words count too: "3 phone settings to turn off" has no other ones
+        return {stem(w) for w in words(text)}
     new = [subject(plan.get("topic")), subject(plan.get("title"))]
+    new_all = [everything(plan.get("topic")), everything(plan.get("title"))]
     for r in old:
         name = r.get("title") or r.get("topic")
+        for a in new_all:
+            for b in (everything(r.get("topic")), everything(r.get("title"))):
+                if len(a & b) >= 3 and len(a & b) / len(a | b) >= .55:
+                    return name
         if new_pairs & (pairs(r.get("topic")) | pairs(r.get("title"))):
             return name
         for a in new:
@@ -270,6 +287,14 @@ def repeats(plan: dict, old: list[dict]) -> str | None:
                 if both >= 2 and both / min(len(a), len(b)) >= .6:
                     return name
     return None
+
+
+def near(plan: dict, old: list[dict], niche: str = "") -> str | None:
+    """An earlier video about the same main thing (one telling word is shared: "NFC", "stomach"). Not a
+    repeat, but the next video should be about something else."""
+    dull = {stem(w) for w in FILLER} | {stem(w) for w in words(niche)}
+    mine = {w for w in subject(plan.get("title")) - dull if len(w) > 2}
+    return next((r.get("title") or r.get("topic") for r in old if mine & subject(r.get("title"))), None)
 
 
 def dumps(rows: list[dict]) -> str:

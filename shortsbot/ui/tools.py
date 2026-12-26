@@ -131,16 +131,50 @@ def auto_report(app) -> None:
 
 
 # ---------------------------------------------------------------- updates
-def check_update(app, silent: bool = False) -> None:
+CHECK_EVERY, RETRY = 6 * 3600 * 1000, 15 * 60 * 1000   # ms; the app stays open in the tray for days
+
+
+def _found(app, info: dict) -> bool:
+    """Remember the new version and show the button; from the tray say it once per version."""
+    known = (app.update_info or {}).get("latest_sha")
+    app.update_info = info if info.get("available") else None
+    if not app.update_info:
+        return False
+    app.show_update_button()
+    if app.hidden and app.tray is not None and info["latest_sha"] != known:
+        app.tray.notify(tx("update_tray", v=info.get("version") or ""), "SG Studio")
+    return True
+
+
+def watch_updates(app) -> None:
+    """Look for a new version now and every few hours (sooner when there was no internet)."""
+    def look():
+        try:
+            return updater.check(app.cfg)
+        except Exception as e:  # noqa: BLE001 - no internet is not a fault to report
+            log.info("Update check: %s", e)
+            return None
+
     def done(info):
-        app.update_info = info if info.get("available") else None
-        if app.update_info:
-            app.show_update_button()
-            if not silent:
-                do_update(app)
-        elif not silent:
-            app.info(tx("up_to_date"))
-    app.background(lambda: updater.check(app.cfg), done, (lambda e: log.info("Update check: %s", e)) if silent else None)
+        if info:
+            _found(app, info)
+        again(CHECK_EVERY if info else RETRY)
+
+    def again(ms):
+        if not app.closed.is_set():
+            app.root.after(ms, lambda: watch_updates(app))
+    if app.closed.is_set():
+        return
+    if app.cfg["update"].get("check_on_start", True):
+        app.background(look, done)
+    else:
+        again(CHECK_EVERY)
+
+
+def check_update(app) -> None:
+    """The owner's own click."""
+    app.background(lambda: updater.check(app.cfg),
+                   lambda info: do_update(app) if _found(app, info) else app.info(tx("up_to_date")))
 
 
 def do_update(app) -> None:
@@ -184,8 +218,7 @@ def startup_tasks(app) -> None:
         sections = _changelog()
         if sections and (seen or config.installed_version()) and not app.hidden:
             text_window(app, tx("whats_new"), "v" + sections[0].strip())
-    if app.cfg["update"].get("check_on_start", True):
-        check_update(app, silent=True)
+    watch_updates(app)
     app.background(lambda: auto_report(app), failed=lambda e: log.warning("Automatic error report failed: %s", e))
 
 

@@ -618,7 +618,7 @@ class Engine:
     def _plan_checked(self, ch: dict, d, llm) -> tuple[dict, dict]:
         """Plan, avoid repeats, look at similar hits, then the editor checks and improves the plan
         (at most 2 editor rounds to save AI quota). Risky plans are planned once more."""
-        avoid, no_persona = None, False
+        avoid, no_persona, reworked = None, False, False
         check: dict = {"verdict": "off", "issues": [], "score": None}
         for attempt in range(3):
             plan = brain.plan_video(llm, ch, d, self.lang, avoid=avoid, no_persona=no_persona)
@@ -634,10 +634,16 @@ class Engine:
             banned = policy.banned_found(ch, plan.get("script", ""), plan.get("title", ""), plan.get("topic", ""))
             persona = (ch.get("sensitive_guard", True) and plan.get("sensitive") in SENSITIVE
                        and not plan.get("no_persona"))
-            if attempt == 0 and not owner and (not orig["ok"] or banned or persona):
+            if attempt < 2 and not reworked and not owner and (not orig["ok"] or banned or persona):
+                reworked = True
                 avoid = originality.variation_hint(orig, plan.get("title", "")) if not orig["ok"] else (
                     f"do not use: {', '.join(banned)}" if banned else None)
                 no_persona = no_persona or persona
+                continue
+            near = None if owner or attempt or plan.get("source") == "comment" else brain.near_recent(plan, ch, d)
+            if near:
+                log.info("Plan about the same thing as a recent video (%s), planning once more", near)
+                avoid = near
                 continue
             improve = bool(ch.get("quality_loop", True))
             if ch.get("fact_check", True) or improve:
@@ -1012,8 +1018,7 @@ class Engine:
             plan = {}
         title_b = plan.get("title_b")
         if ch.get("ab_titles", True) and title_b:
-            if "#shorts" not in title_b.lower() and len(title_b) + 8 <= 100:
-                title_b += " #Shorts"
+            title_b = brain.clean_title(title_b)
             analytics.start_ab(d, vid, yt_id, "title", [md["title"], title_b])
         if ch.get("ab_thumbnails", True) and row.get("thumb") and Path(row["thumb"]).exists():
             b = Path(row["thumb"]).with_name(Path(row["thumb"]).stem + "_b.jpg")

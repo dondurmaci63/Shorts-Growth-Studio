@@ -26,6 +26,7 @@ PLAN_SCHEMA = {
     "properties": {
         "topic": {"type": "string"},
         "angle": {"type": "string"},
+        "format": {"type": "string"},
         "hook": {"type": "string"},
         "script": {"type": "string"},
         "search_terms": {"type": "array", "items": {"type": "string"}},
@@ -55,7 +56,7 @@ PLAN_SCHEMA = {
             },
         },
     },
-    "required": ["topic", "angle", "hook", "script", "search_terms", "title",
+    "required": ["topic", "angle", "format", "hook", "script", "search_terms", "title",
                  "description", "hashtags", "tags", "why", "backup_terms", "comment_question",
                  "series", "part", "hook_text", "emphasis", "title_b", "sensitive", "hooks", "visual_style", "scenes"],
     "additionalProperties": False,
@@ -279,6 +280,18 @@ FORMATS = {
 }
 
 
+def format_choices(d: DB) -> list[str]:
+    """Formats the next video may use: all but the last two."""
+    recent = (d.kv_get("recent_formats", []) or [])[-2:]
+    return [f for f in FORMATS if f not in recent]
+
+
+def _formats_that_worked(d: DB) -> str:
+    from . import analytics
+    rows = [r for r in analytics.compare(d, "format") if r["enough"]]
+    return ", ".join(f"{r['group']} {r['views_48h']}" for r in rows) if len(rows) > 1 else ""
+
+
 def pick_format(d: DB) -> str:
     """The format used least recently (new formats first)."""
     recent = d.kv_get("recent_formats", []) or []
@@ -298,17 +311,38 @@ def _norm(text: str) -> str:
     return re.sub(r"[^\w ]+", " ", (text or "").lower()).strip()
 
 
+def worn_title_words(ch: dict, d: DB, n: int = 10, times: int = 3) -> list[str]:
+    """Words that open or fill too many of the last titles ("Secret", "Why"); the niche's own words are fine."""
+    niche = {trends.stem(w) for w in trends.words(f"{ch.get('niche', '')} {ch.get('name', '')}")}
+    count: dict[str, int] = {}
+    for r in d.query("SELECT title FROM videos WHERE title != '' AND status NOT IN ('failed','cancelled') "
+                     "ORDER BY id DESC LIMIT ?", (n,)):
+        for w in set(_norm(r["title"]).split()):
+            telling = w in ("why", "how", "what", "best", "top") or trends.words(w)
+            if telling and len(w) > 2 and trends.stem(w) not in niche:
+                count[w] = count.get(w, 0) + 1
+    return sorted((w for w, c in count.items() if c >= times), key=lambda w: (-count[w], w))
+
+
+def near_recent(plan: dict, ch: dict, d: DB, n: int = 12) -> str | None:
+    """One of the last videos about the same main thing (not a repeat, but too soon for another one)."""
+    if plan.get("series"):
+        return None
+    return trends.near(plan, d.query("SELECT topic, title FROM videos WHERE status NOT IN ('failed','cancelled') "
+                                     "ORDER BY id DESC LIMIT ?", (n,)), f"{ch.get('niche', '')} {ch.get('name', '')}")
+
+
 def too_similar(plan: dict, d: DB, threshold: float = 0.78, skip: int = 0, made_only: bool = False) -> str | None:
     """Return the earlier topic/title this plan repeats, if any."""
     import difflib
     only = "status IN ('uploaded','ready','review')" if made_only else "status NOT IN ('failed','cancelled')"
     if not plan.get("series"):  # a planned follow-up is about the same subject on purpose
         same = trends.repeats(plan, d.query(f"SELECT topic, title FROM videos WHERE {only} AND id != ? "
-                                            "ORDER BY id DESC LIMIT 60", (skip,)))
+                                            "ORDER BY id DESC LIMIT 200", (skip,)))
         if same:
             return same
     new = [_norm(plan.get("topic")), _norm(plan.get("title"))]
-    for r in d.query(f"SELECT topic, title FROM videos WHERE {only} AND id != ? ORDER BY id DESC LIMIT 60", (skip,)):
+    for r in d.query(f"SELECT topic, title FROM videos WHERE {only} AND id != ? ORDER BY id DESC LIMIT 200", (skip,)):
         for old in (_norm(r["topic"]), _norm(r["title"])):
             if not old:
                 continue
@@ -489,7 +523,8 @@ def review_plan(llm: LLM, ch: dict, plan: dict, similar: list[dict] | None = Non
         "- verdict 'fixed': you corrected claims"
         + (f" or improved a weak Short (score < {PASS_SCORE})" if improve else "")
         + ". Return the better script, title and hook in the same language, same length, same host"
-        " voice, short spoken phrases, hook first.\n"
+        " voice, short spoken phrases, hook first. The title has at most 60 characters, no hashtags, and names"
+        " the exact thing; the first sentence names it too.\n"
         "- verdict 'risky': the core idea is false, unverifiable, against the rules or not"
         " advertiser-friendly and can't be fixed. Return empty script, title and hook.\n"
         "score = the score of the version you hand back (after your fixes). issues: short notes on what"
@@ -551,6 +586,20 @@ def _emphasis_count(ch: dict) -> str:
     return {"minimal": "2-3", "low": "3-4", "balanced": "4-6", "high": "6-8"}[style.fx_level(ch)]
 
 
+OWNER_SOURCES = ("you", "sen", "followup", "trend")  # picked by the owner; "comment" is the AI's reading of comments
+
+
+def _next_request(d: DB) -> dict | None:
+    """The next waiting topic: the owner's first, then viewer requests we have not made a video about yet."""
+    marks = ",".join("?" * len(OWNER_SOURCES))
+    for r in d.query(f"SELECT * FROM topics_queue WHERE used=0 ORDER BY source='followup' DESC, "
+                     f"source IN ({marks}) DESC, id", OWNER_SOURCES):
+        if r["source"] in OWNER_SOURCES or not too_similar({"topic": r["topic"]}, d):
+            return r
+        d.execute("UPDATE topics_queue SET used=1 WHERE id=?", (r["id"],))
+    return None
+
+
 def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = None,
                no_persona: bool = False) -> dict:
     """Plan one Short. no_persona: sensitive topics are told neutrally, without the host character."""
@@ -560,7 +609,8 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
     lo, hi, secs = languages.LENGTHS.get(ch.get("video_length", "medium"), languages.LENGTHS["medium"])
     strategy = d.kv_get("strategy", {})
     insights = d.kv_get("trend_insights", {})
-    manual = d.one("SELECT * FROM topics_queue WHERE used=0 ORDER BY source='followup' DESC, id LIMIT 1")
+    manual = _next_request(d)
+    owner = bool(manual) and manual["source"] in OWNER_SOURCES
 
     system = (
         f"You are the head of content for a fast-growing YouTube Shorts channel that publishes in "
@@ -584,7 +634,8 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
             "topic_ideas": insights.get("topic_ideas"),
             "category_success_formula": insights.get("success_formula"),
         },
-        "our_strategy_learned_from_data": _compact_strategy(strategy),
+        "our_strategy_learned_from_data": _compact_strategy(
+            {k: v for k, v in strategy.items() if k != "viewer_requests"}),  # those wait in the queue, once each
         "our_best_and_worst_videos": _own_highlights(d),
         "host_memory_our_last_videos": host_memory(d),
         "topics_already_used_do_not_repeat": [_cut(x, 60) for x in _recent_topics(d, 50)],
@@ -592,15 +643,16 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         "popular_hashtags_in_our_category": category_hashtags(d),
         "our_hashtags_that_worked": [f"{r['tag']} ({r['avg_views']})" for r in hashtag_performance(d)[:8]],
     }
-    fmt = pick_format(d)
-    brief["video_format_for_this_short"] = f"{fmt}: {FORMATS[fmt]}"
+    brief["video_formats_to_choose_from"] = {f: FORMATS[f] for f in format_choices(d)}
+    brief["median_views_48h_per_format"] = _formats_that_worked(d)
+    brief["overused_title_words_avoid"] = worn_title_words(ch, d)
     series = series_candidates(d) if ch.get("series", True) and not manual else []
     if series:
         brief["hit_videos_you_may_continue_as_part_2"] = series
     if avoid:
         brief["too_close_to_an_old_video_pick_something_clearly_different_from"] = avoid
     if manual:
-        brief["owner_requested_topic_use_this"] = manual["topic"]
+        brief["owner_requested_topic_use_this" if owner else "viewers_asked_for_this_topic_use_it"] = manual["topic"]
     # empty sections only cost tokens
     brief["trend_insights"] = {k: v for k, v in brief["trend_insights"].items() if v}
     brief = {k: v for k, v in brief.items() if v not in (None, "", "-", [], {})}
@@ -613,13 +665,15 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         f"- Write topic, angle, hook, script, title, description, hashtags, tags and comment_question"
         f" in {lang_name}.\n"
         "- Pick a topic inside the niche that rides a current trend or a proven winner from our"
-        " data; prefer viewer requests when available.\n"
-        "- Use the given video_format. The topic, angle and hook must be clearly different from"
-        " our earlier videos (no re-runs, no template feel). Add original value in the host's own"
+        " data.\n"
+        "- format: the name of the one format in video_formats_to_choose_from that tells this topic best."
+        " The topic, angle and hook must be clearly different from"
+        " our earlier videos: another main object, not only another angle (no re-runs, no template feel). Add original value in the host's own"
         " words: an insight, opinion or practical takeaway, not just a list of facts.\n"
         "- You may refer back to one earlier video from host_memory if it fits naturally (rarely).\n"
         f"- script: spoken narration only, {lo}-{hi} words ({secs} seconds), written as the host."
-        " The first sentence is the hook and must create curiosity in under 2 seconds. Speak in"
+        " The first sentence is the hook, names the main thing of the title and must create curiosity in under"
+        " 2 seconds. Speak in"
         " short phrases: put a comma or full stop every 2-5 words so on-screen captions stay short."
         + (" Build to a payoff. The LAST sentence must flow straight back into the FIRST sentence, so"
            " the video loops seamlessly when it restarts (e.g. end with '...and that is why' when the"
@@ -643,8 +697,10 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
         " matching clips.\n"
         "- title: max 60 characters and the point in the first 40 (the rest gets cut off); name the exact thing,"
         " use a number, name or date when the script has one; no clickbait lies, no hashtags, at most 2 words in"
-        " capitals. hook_text must not repeat the title.\n"
-        "- description: 2-3 engaging lines, one call to subscribe, then the comment_question."
+        " capitals, none of the overused_title_words, and not the same sentence pattern as our last titles."
+        " hook_text must not repeat the title.\n"
+        "- description: 2-3 engaging lines, one call to subscribe that says what the viewer gets here"
+        " every day (the channel's subject, in plain words), then the comment_question."
         " No hashtags here.\n"
         "- comment_question: one short question viewers will want to answer.\n"
         "- hashtags: 3-5, the first must be #shorts, the rest specific to the topic; prefer ones"
@@ -672,16 +728,17 @@ def plan_video(llm: LLM, ch: dict, d: DB, report_lang: str, avoid: str | None = 
     plan["scenes"] = [s for s in plan.get("scenes") or [] if isinstance(s, dict)][:14]
     visuals.settle(ch, plan)
     plan["no_persona"] = no_persona
-    plan["title_b"] = re.sub(r"[<>#]", "", plan.get("title_b") or "").strip()[:90]
+    plan["title_b"] = clean_title(plan.get("title_b"))[:90]
     plan["sensitive"] = plan.get("sensitive") if plan.get("sensitive") in policy.SENSITIVE else ""
-    plan["format"] = fmt
+    fmt = re.sub(r"[^a-z]+", "_", str(plan.get("format") or "").lower()).strip("_")
+    plan["format"] = fmt if fmt in format_choices(d) else pick_format(d)
     plan.setdefault("backup_terms", [])
     plan.setdefault("comment_question", "")
     plan["hook_text"] = re.sub(r"[#<>]", "", plan.get("hook_text") or "").strip()[:48]
     plan["emphasis"] = [e for e in plan.get("emphasis") or [] if isinstance(e, dict) and e.get("word")][:10]
     plan["series"] = (plan.get("series") or "").strip() if series else ""
     plan["part"] = int(plan.get("part") or 0) if plan["series"] else 0
-    plan["source"] = "owner" if manual else (
+    plan["source"] = "owner" if owner else "comment" if manual else (
         "trend" if insights or latest_trends(d, 1) else "strategy")
     if manual:
         d.execute("UPDATE topics_queue SET used=1 WHERE id=?", (manual["id"],))
@@ -704,14 +761,18 @@ def clean_plan(plan: dict) -> list[str]:
     return found
 
 
+def clean_title(text: str) -> str:
+    """A title without hashtags: they take room and do nothing there (YouTube knows a Short by its shape)."""
+    text = re.sub(r"[<>]", "", text or "")
+    bare = re.sub(r"(?<!\w)#(?=[^\W\d])\w+", "", text)  # "#1" and "C#" stay
+    return re.sub(r"\s+", " ", bare if bare.strip() else text.replace("#", "")).strip()
+
+
 def finalize_metadata(plan: dict) -> dict:
     """Clean title/description/tags so YouTube accepts them."""
     def clean(text):
         return re.sub(r"[<>]", "", text or "").strip()
-    title = re.sub(r"(?i)#shorts", "", clean(plan["title"])).strip()
-    if len(title) + 8 <= 100:
-        title = f"{title} #Shorts"
-    title = title[:100]
+    title = clean_title(plan["title"])[:100]
 
     tags_raw = [re.sub(r"[^\w #]", "", h).strip() for h in plan.get("hashtags", [])]
     hashtags = ["#" + h.lstrip("#").replace(" ", "") for h in tags_raw if h.lstrip("#")]
@@ -790,7 +851,8 @@ def daily_report(llm: LLM, ch: dict, d: DB, channel_info: dict | None, report_la
     since = time.time() - 3 * 86400
     comments = d.query(
         "SELECT c.text, c.likes, v.title FROM comments c JOIN videos v ON v.youtube_id=c.youtube_id "
-        "WHERE c.fetched_at>=? ORDER BY c.likes DESC LIMIT 80", (since,))
+        "WHERE c.fetched_at>=? AND COALESCE(c.category,'') NOT IN ('own','spam','abuse') "
+        "ORDER BY c.likes DESC LIMIT 80", (since,))
     previous = d.kv_get("strategy", {})
     insights = d.kv_get("trend_insights", {})
     rl = LANGUAGE_NAMES_EN.get(report_lang, "English")
@@ -824,7 +886,7 @@ def daily_report(llm: LLM, ch: dict, d: DB, channel_info: dict | None, report_la
         " Be concise: headline under 10 words, summary 2-3 short sentences, wins and problems"
         " at most 3 short items each, audience_voice 1-2 sentences, actions exactly 3 short steps,"
         " each strategy list at most 4 short items."
-        " viewer_requests: in-niche topics viewers asked for in comments (may be empty)."
+        " viewer_requests: in-niche topics viewers asked for in comments (empty when no comment asks for one)."
         f" category_formula: in {rl}, 1-2 sentences comparing us with the category and what to copy"
         " from its winners (style, not content)."
         f" monetization: in {rl}, 1-2 sentences on progress to the YouTube Partner Program and how"
@@ -838,7 +900,8 @@ def daily_report(llm: LLM, ch: dict, d: DB, channel_info: dict | None, report_la
     rep["strategy"]["updated_at"] = dt.datetime.now().isoformat(timespec="minutes")
     d.kv_set("strategy", rep["strategy"])
     for req in rep["strategy"].get("viewer_requests", [])[:5]:
-        if not d.one("SELECT id FROM topics_queue WHERE lower(topic)=lower(?)", (req,)):
+        if (not d.one("SELECT id FROM topics_queue WHERE lower(topic)=lower(?)", (req,))
+                and not too_similar({"topic": req}, d)):
             d.execute("INSERT INTO topics_queue(topic,source,added_at) VALUES(?,?,?)",
                       (req, "comment", time.time()))
     d.add_report("daily", rep["headline"], _report_text(rep, perf, channel_info, report_lang), rep)

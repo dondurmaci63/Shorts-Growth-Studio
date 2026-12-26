@@ -275,7 +275,7 @@ class App:
                 cid, kind, text = self.engine.toasts.popleft()
                 ch = next((c["name"] for c in self.cfg["channels"] if c["id"] == cid), "")
                 self.say(f"{ch}: {text}" if ch else text)
-                if self.hidden and self.tray is not None and kind == "error":
+                if self.hidden and self.tray is not None and kind in ("error", "alert"):
                     self.tray.notify(text[:200], APP_NAME)
         except Exception as e:  # noqa: BLE001 - the loop must survive
             self._report("tick", e)
