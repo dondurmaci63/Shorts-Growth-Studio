@@ -101,9 +101,11 @@ MIN_FIT = .65
 
 def scenes_of(ch: dict, plan: dict, look: str, sentences: list[str]) -> list[dict]:
     topic, planned = f"{plan.get('topic', '')} {plan.get('title', '')}", plan.get("scenes") or []
+    # an AI that ignores the asked form may send a list where a word belongs
+    planned = [{k: v if isinstance(v, (str, int, float)) else "" for k, v in x.items()} for x in planned if isinstance(x, dict)]
     if look != "pixel":
         return motion.clean_scenes(sentences, planned, topic)
-    planned = [dict(x, device=x.get("object")) for x in planned if isinstance(x, dict)]
+    planned = [dict(x, device=x.get("object")) for x in planned]
     return pixel.scenes_for(sentences, planned, topic, pixel.theme_of(f"{topic} {plan.get('script', '')}", ch))
 
 

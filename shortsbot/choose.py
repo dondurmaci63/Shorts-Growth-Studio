@@ -291,7 +291,7 @@ def chem_label(label: str, view: str, subject: str) -> tuple[str, str, str]:
 
 # ------------------------------------------------------------------ the thing the title is about
 _THINGS = (
-    (("tool", "coin"), r"\bcoins?\b|swallow\w* (?:\w+ )?money|madeni para|\bpara(?:yi)?\b"),
+    (("tool", "coin"), r"\bcoins?\b|swallow\w* (?:\w+ )?money|madeni para|\bparayi\b"),
     (("sample", "lemon"), r"\blemons?\b|\blimon"),
     (("tool", "crown"), r"\bcrown|\btac\b"), (("tool", "sword"), r"\bswords?\b|kilic"),
     (("tool", "cannon"), r"\bcannons?\b"), (("tool", "hammer"), r"\bhammer|cekic"),

@@ -614,14 +614,14 @@ def _c(x, y, r):
 # ------------------------------------------------------------------ choosing scenes
 _OBJECT_WORDS = (
     ("lemon", r"\blemons?\b|\blimon"), ("vending_machine", r"vending|automat\b"),
-    ("burger", r"burger|sandwich|\bfoods?\b|\bmeals?\b|\beat(?:s|ing|en)?\b|lunch|dinner|restaurant|yemek"),
-    ("bottle", r"\bbottles?\b|soda|sise"), ("glass", r"\bglass of\b|\bdrinks?\b|bardak"), ("cup", r"\bcups?\b|coffee|\btea\b|kahve"),
+    ("burger", r"burger|sandwich|\bfoods?\b|\bmeals?\b|\beat(?:s|ing|en)?\b(?! (?:up|into|(?:your |the )?(?:battery|data|storage|memory|ram))\b)|lunch|dinner|restaurant|yemek"),
+    ("bottle", r"\bbottles?\b|soda|sise"), ("glass", r"\bglass of\b|\bdrinks?\b|bardak"), ("cup", r"(?<!world )\bcups?\b|coffee|\btea\b|kahve"),
     ("door", r"\bdoors?\b|\bkapi"), ("knife", r"\bkni(?:fe|ves)\b|bicak"), ("skull", r"skull|\bdeath|\bdied\b|poison|olum|zehir"),
-    ("horse", r"\bhorses?\b|\bat(?:lar|li)\b"), ("train", r"\btrains?\b|railway|railroad|\btren"),
+    ("horse", r"\bhorses?\b|\bat(?:lar|li)\b"), ("train", r"\btrains?\b(?! (?:your|the|an?|its?|ai|for)\b)|railway|railroad|\btren(?:ler|i|in)?\b"),
     ("cannon", r"\bcannons?\b|\bguns?\b|artillery|\btoplar"), ("medal", r"\bmedals?\b|champion|olympic|madalya"),
-    ("runner", r"\brun(?:s|ner|ners|ning)?\b|marathon|\brac(?:e|ed|ing)\b|kosu"),
+    ("runner", r"\brunners?\b|marathon|\bjogg|\bsprint|(?<!arms )(?<!space )(?<!human )\brace\b|kosu"),
     ("stomach", r"stomach|digest|\bgut\b|mide|sindir"),
-    ("coin", r"\bcoins?\b|swallow\w* (?:\w+ )?money|\bpara(?:yi)?\b"),
+    ("coin", r"\bcoins?\b|swallow\w* (?:\w+ )?money|madeni para|\bparayi\b"),
     ("dna", r"\bdna\b|\bgenes?\b"), ("bacterium", r"bacteri|germ|microbe|bakteri"), ("lungs", r"\blungs?\b|breath|akciger"),
     ("heart", r"\bheart\b|kalp"), ("bone", r"\bbones?\b|skeleton|kemik"), ("cell", r"\bcells?\b(?! tower)|hucre"),
     ("leaf", r"\blea(?:f|ves)\b|photosynth|yaprak"), ("tree", r"\btrees?\b|\broots?\b|trunk|agac"), ("fish", r"\bfish|balik"),
@@ -678,8 +678,8 @@ _THEME_OBJECTS = {"tech": ("phone", "chip"), "life": ("cell", "dna"), "chem": ("
 
 
 # things a title can be about: one of the first two scenes must show it
-_MAIN_THINGS = ("coin", "lemon", "vending_machine", "burger", "bottle", "cup", "door", "knife", "skull", "horse", "train",
-                "cannon", "medal")
+# (not cup, skull and burger: "World Cup", "death of the headphone jack" and "eats your battery" are not about them)
+_MAIN_THINGS = ("coin", "lemon", "vending_machine", "bottle", "door", "knife", "horse", "train", "cannon", "medal")
 # a chart needs a sentence that speaks of a number or of something going up or down; a year alone is not one
 _YEAR = r"\b(?:1[5-9]|20)\d\d\b(?! ?(?:%|percent))"
 _TREND = (r"\d|percent|%|million|billion|\bris(?:e|es|ing)\b|\brose\b|grow|grew|increas|decreas|\b(?:f[ae]ll(?:s|ing)?|drop(?:s|ped|ping)?) (?:by|to)\b|"
@@ -727,7 +727,8 @@ def clean_scenes(sentences: list[str], planned: list | None, topic: str = "") ->
                 kind, subject = ("atom", "O") if obj == "atom" else ("molecule", "water")
                 if not chem_label(sc[key], kind, subject)[2]:
                     sc[key] = ""
-        sc["fit"] = p.get("object") == a or object_for(s, "") == a or object_for(topic, "") == a
+        sc["fit"] = p.get("object") == a or object_for(s, "") == a or (
+            i in (0, len(sentences) - 1) and object_for(topic, "") == a)
         out.append(sc)
     _show_main_thing(out, sentences, topic)
     return out

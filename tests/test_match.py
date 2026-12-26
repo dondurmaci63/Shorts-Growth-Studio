@@ -71,6 +71,27 @@ class MatchTest(unittest.TestCase):
         self.assertEqual(visuals.settle(ch, dict(vague)), "stock")
         self.assertEqual(visuals.settle(dict(ch, visual_style="pixel"), dict(vague)), "pixel")
 
+    def test_a_word_with_another_meaning_draws_nothing_wrong(self):
+        for sentence, wrong in (("The latest phone trend", "train"), ("How to train your brain", "train"),
+                                ("Para que sirve el modo avion", "coin"), ("Your phone runs hot", "runner"),
+                                ("Why the World Cup matters", "cup"), ("What eats your battery", "burger")):
+            self.assertNotEqual(motion.object_for(sentence, ""), wrong, sentence)
+            first = motion.clean_scenes([sentence, "Nobody knew that."], [], sentence)[:2]
+            self.assertNotIn(wrong, [s["object"] for s in first], sentence)
+        self.assertNotIn("skull", [s["object"] for s in motion.clean_scenes(
+            ["They cut a small hole.", "It saved space."], [{"object": "phone"}], "The death of the headphone jack")])
+
+    def test_the_topic_alone_does_not_prove_a_match(self):
+        script = "It gets slower over time. Nobody told you. It just happens. They know it. That is it."
+        plan = {"topic": "Your phone", "title": "Your phone", "script": script, "scenes": []}
+        self.assertLess(visuals.fit({"niche": "tech"}, plan, "vector"), visuals.MIN_FIT)
+
+    def test_a_list_from_the_ai_does_not_crash(self):
+        plan = {"topic": "Lemon", "script": "Lemons are sour. They fizz.", "visual_style": "vector",
+                "scenes": [{"object": ["lemon"], "object2": {}, "view": ["hero"], "event": None}]}
+        for look in ("vector", "paper", "pixel"):
+            self.assertIn(visuals.settle({}, dict(plan, visual_style=look)), ("vector", "paper", "pixel", "stock"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -275,14 +275,14 @@ class UpdaterTest(Home):
         cfg, sha = config.load(), "a" * 40
         commit = {"sha": sha, "commit": {"message": "2.2: more\n\nbody", "committer": {"date": "2026-12-20T10:00:00Z"}}}
         pages = {f"commits/{cfg['update']['branch']}": self.answer(data=commit),
-                 "__init__.py": self.answer(text='__version__ = "2.3.0"'),
-                 "CHANGELOG.md": self.answer(text="# Log\n\n## 2.3.0\n- new\n\n## 2.2.0\n- old")}
+                 "__init__.py": self.answer(text='__version__ = "99.0.0"'),
+                 "CHANGELOG.md": self.answer(text="# Log\n\n## 99.0.0\n- new\n\n## 2.2.0\n- old")}
         get = lambda url, **_kw: next(v for k, v in pages.items() if url.endswith(k))  # noqa: E731
         with mock.patch.object(updater.requests, "get", get), \
                 mock.patch.object(config, "VERSION_PATH", self.home / "VERSION"):
             info = updater.check(cfg)
             self.assertEqual((info["version"], info["notes"], info["available"], info["message"]),
-                             ("2.3.0", "- new", True, "2.2: more"))
+                             ("99.0.0", "- new", True, "2.2: more"))
             (self.home / "VERSION").write_text(json.dumps({"sha": sha}))
             self.assertFalse(updater.check(cfg)["available"])
             pages[f"commits/{cfg['update']['branch']}"] = self.answer(404)
